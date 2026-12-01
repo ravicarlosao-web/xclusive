@@ -1734,6 +1734,183 @@ paths:
               schema:
                 $ref: "#/components/schemas/BoasVindasConfig"
 
+  /users/{username}/destaques:
+    get:
+      operationId: getDestaquesDoPerfil
+      tags: [users]
+      summary: Destaques da criadora (coleções de publicações que já existem), como o visualizador os pode ver
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Destaques ativos com o título e a capa (bloqueada quando o visualizador não tem acesso ao post da capa)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaquesDoPerfil"
+        "403":
+          description: Conta privada
+        "404":
+          description: Criadora não encontrada
+
+  /users/{username}/destaques/{id}:
+    get:
+      operationId: getDestaque
+      tags: [users]
+      summary: Itens de um destaque (publicações com o MESMO acesso do post original)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: A coleção com as publicações visíveis para o visualizador (as exclusivas sem acesso vêm bloqueadas, sem URL)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaqueColecao"
+        "404":
+          description: Não encontrado
+
+  /creator/destaques:
+    get:
+      operationId: getMeusDestaques
+      tags: [creator]
+      summary: Os destaques da criadora (todos, com os itens) e os limites
+      responses:
+        "200":
+          description: Destaques
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaquesGestao"
+        "403":
+          description: Só criadoras
+    post:
+      operationId: createDestaque
+      tags: [creator]
+      summary: Criar um destaque (título e, opcionalmente, publicações e capa)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DestaqueCriar"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaqueGestaoResposta"
+        "400":
+          description: Dados inválidos
+        "403":
+          description: Só criadoras (ou publicações de outra conta)
+        "409":
+          description: Limite de destaques
+
+  /creator/destaques/ordem:
+    put:
+      operationId: reordenarDestaques
+      tags: [creator]
+      summary: Definir a ordem dos destaques (todos os ids, uma vez cada)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DestaquesOrdemInput"
+      responses:
+        "200":
+          description: Nova ordem
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaquesGestao"
+
+  /creator/destaques/{id}:
+    patch:
+      operationId: updateDestaque
+      tags: [creator]
+      summary: Renomear, ativar/desativar ou escolher a capa
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DestaqueAtualizar"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaqueGestaoResposta"
+    delete:
+      operationId: deleteDestaque
+      tags: [creator]
+      summary: Apagar um destaque (as publicações não se apagam)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Apagado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+
+  /creator/destaques/{id}/itens:
+    put:
+      operationId: setDestaqueItens
+      tags: [creator]
+      summary: Definir as publicações do destaque, pela ordem da lista (adicionar, remover e reordenar)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DestaqueItensInput"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestaqueGestaoResposta"
+
   /creator/earnings:
     get:
       operationId: getCreatorEarnings
@@ -2961,6 +3138,177 @@ components:
         midiaTipo: { type: string, enum: [nenhuma, imagem] }
         midiaUrl: { type: [string, "null"] }
         ativa: { type: boolean }
+
+    DestaqueCapa:
+      type: object
+      required: [url, tipo, bloqueada]
+      properties:
+        url:
+          type: ["string", "null"]
+          description: Nunca vem preenchida quando a capa está bloqueada para o visualizador
+        tipo:
+          type: ["string", "null"]
+          enum: [imagem, video, null]
+        bloqueada:
+          type: boolean
+
+    DestaquePublico:
+      type: object
+      required: [id, titulo, ordem, totalItens, capa]
+      properties:
+        id:
+          type: integer
+        titulo:
+          type: string
+        ordem:
+          type: integer
+        totalItens:
+          type: integer
+        capa:
+          $ref: "#/components/schemas/DestaqueCapa"
+
+    DestaquesDoPerfil:
+      type: object
+      required: [destaques]
+      properties:
+        destaques:
+          type: array
+          items:
+            $ref: "#/components/schemas/DestaquePublico"
+
+    DestaqueColecao:
+      type: object
+      required: [id, titulo, ativo, total, posts]
+      properties:
+        id:
+          type: integer
+        titulo:
+          type: string
+        ativo:
+          type: boolean
+        total:
+          type: integer
+        posts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+
+    DestaqueItemGestao:
+      type: object
+      required: [postId, ordem, legenda, tipo, exclusivo, mais18, miniatura]
+      properties:
+        postId:
+          type: integer
+        ordem:
+          type: integer
+        legenda:
+          type: ["string", "null"]
+        tipo:
+          type: string
+        exclusivo:
+          type: boolean
+        mais18:
+          type: boolean
+        miniatura:
+          type: ["object", "null"]
+          required: [url, tipo]
+          properties:
+            url:
+              type: string
+            tipo:
+              type: string
+              enum: [imagem, video]
+
+    DestaqueGestao:
+      type: object
+      required: [id, titulo, ativo, ordem, capaPostId, itens]
+      properties:
+        id:
+          type: integer
+        titulo:
+          type: string
+        ativo:
+          type: boolean
+        ordem:
+          type: integer
+        capaPostId:
+          type: ["integer", "null"]
+        itens:
+          type: array
+          items:
+            $ref: "#/components/schemas/DestaqueItemGestao"
+
+    DestaqueLimites:
+      type: object
+      required: [maxDestaques, maxItens, tituloMax]
+      properties:
+        maxDestaques:
+          type: integer
+        maxItens:
+          type: integer
+        tituloMax:
+          type: integer
+
+    DestaquesGestao:
+      type: object
+      required: [destaques, limites]
+      properties:
+        destaques:
+          type: array
+          items:
+            $ref: "#/components/schemas/DestaqueGestao"
+        limites:
+          $ref: "#/components/schemas/DestaqueLimites"
+
+    DestaqueGestaoResposta:
+      type: object
+      required: [destaque, limites]
+      properties:
+        destaque:
+          $ref: "#/components/schemas/DestaqueGestao"
+        limites:
+          $ref: "#/components/schemas/DestaqueLimites"
+
+    DestaquesOrdemInput:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+
+    DestaqueCriar:
+      type: object
+      required: [titulo]
+      properties:
+        titulo:
+          type: string
+        postIds:
+          type: array
+          items:
+            type: integer
+        capaPostId:
+          type: ["integer", "null"]
+
+    DestaqueAtualizar:
+      type: object
+      properties:
+        titulo:
+          type: string
+        ativo:
+          type: boolean
+        capaPostId:
+          type: ["integer", "null"]
+
+    DestaqueItensInput:
+      type: object
+      required: [postIds]
+      properties:
+        postIds:
+          type: array
+          items:
+            type: integer
 
     CreatorStats:
       type: object

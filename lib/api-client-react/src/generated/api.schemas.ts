@@ -1011,6 +1011,124 @@ export interface BoasVindasInput {
   ativa?: boolean;
 }
 
+/**
+ * @nullable
+ */
+export type DestaqueCapaTipo = typeof DestaqueCapaTipo[keyof typeof DestaqueCapaTipo] | null;
+
+
+export const DestaqueCapaTipo = {
+  imagem: 'imagem',
+  video: 'video',
+} as const;
+
+export interface DestaqueCapa {
+  /**
+     * Nunca vem preenchida quando a capa está bloqueada para o visualizador
+     * @nullable
+     */
+  url: string | null;
+  /** @nullable */
+  tipo: DestaqueCapaTipo;
+  bloqueada: boolean;
+}
+
+export interface DestaquePublico {
+  id: number;
+  titulo: string;
+  ordem: number;
+  totalItens: number;
+  capa: DestaqueCapa;
+}
+
+export interface DestaquesDoPerfil {
+  destaques: DestaquePublico[];
+}
+
+export interface DestaqueColecao {
+  id: number;
+  titulo: string;
+  ativo: boolean;
+  total: number;
+  posts: Post[];
+}
+
+export type DestaqueItemGestaoMiniaturaTipo = typeof DestaqueItemGestaoMiniaturaTipo[keyof typeof DestaqueItemGestaoMiniaturaTipo];
+
+
+export const DestaqueItemGestaoMiniaturaTipo = {
+  imagem: 'imagem',
+  video: 'video',
+} as const;
+
+/**
+ * @nullable
+ */
+export type DestaqueItemGestaoMiniatura = {
+  url: string;
+  tipo: DestaqueItemGestaoMiniaturaTipo;
+} | null;
+
+export interface DestaqueItemGestao {
+  postId: number;
+  ordem: number;
+  /** @nullable */
+  legenda: string | null;
+  tipo: string;
+  exclusivo: boolean;
+  mais18: boolean;
+  /** @nullable */
+  miniatura: DestaqueItemGestaoMiniatura;
+}
+
+export interface DestaqueGestao {
+  id: number;
+  titulo: string;
+  ativo: boolean;
+  ordem: number;
+  /** @nullable */
+  capaPostId: number | null;
+  itens: DestaqueItemGestao[];
+}
+
+export interface DestaqueLimites {
+  maxDestaques: number;
+  maxItens: number;
+  tituloMax: number;
+}
+
+export interface DestaquesGestao {
+  destaques: DestaqueGestao[];
+  limites: DestaqueLimites;
+}
+
+export interface DestaqueGestaoResposta {
+  destaque: DestaqueGestao;
+  limites: DestaqueLimites;
+}
+
+export interface DestaquesOrdemInput {
+  ids: number[];
+}
+
+export interface DestaqueCriar {
+  titulo: string;
+  postIds?: number[];
+  /** @nullable */
+  capaPostId?: number | null;
+}
+
+export interface DestaqueAtualizar {
+  titulo?: string;
+  ativo?: boolean;
+  /** @nullable */
+  capaPostId?: number | null;
+}
+
+export interface DestaqueItensInput {
+  postIds: number[];
+}
+
 export interface CreatorStats {
   ganhosMes: number;
   totalSubscritores: number;
@@ -1209,6 +1327,10 @@ page?: number;
 };
 
 export type DeleteBoasVindas200 = {
+  ok: boolean;
+};
+
+export type DeleteDestaque200 = {
   ok: boolean;
 };
 
