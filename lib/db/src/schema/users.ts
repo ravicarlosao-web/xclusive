@@ -1,4 +1,4 @@
-import { pgTable, serial, text, boolean, timestamp, pgEnum, varchar, numeric, check, integer, index, uniqueIndex, unique } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, boolean, timestamp, pgEnum, varchar, numeric, check, integer, index, uniqueIndex, unique, jsonb } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -19,6 +19,8 @@ export const usersTable = pgTable("users", {
   avatarUrl: text("avatar_url"),
   capaUrl: text("capa_url"),
   link: text("link"),
+  /** Redes sociais da criadora, só a forma canónica sem «https://»: {"instagram": "instagram.com/ana", "tiktok": "tiktok.com/@ana", …}. Ver artifacts/api-server/src/lib/redesSociais.ts. */
+  redesSociais: jsonb("redes_sociais").notNull().default(sql`'{}'::jsonb`),
   tipoConta: tipoContaEnum("tipo_conta").notNull().default("pessoal"),
   verificado: boolean("verificado").notNull().default(false),
   privado: boolean("privado").notNull().default(false),
@@ -87,6 +89,7 @@ export const usersTable = pgTable("users", {
   check("users_username_minusculas_chk", sql`${table.username} = lower(${table.username})`),
   check("users_banida_inativa_chk", sql`${table.banidaEm} IS NULL OR ${table.ativo} = false`),
   check("users_encerrada_inativa_chk", sql`${table.encerradaEm} IS NULL OR ${table.ativo} = false`),
+  check("users_redes_sociais_obj_chk", sql`jsonb_typeof(${table.redesSociais}) = 'object'`),
   check("users_saldo_nao_negativo", sql`${table.saldo} >= 0`),
   check("users_ganhos_nao_negativo", sql`${table.ganhos} >= 0`),
   check("users_preferencia_mais18_check", sql`${table.preferenciaMais18} IN ('ver', 'filtrar')`),

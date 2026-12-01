@@ -20,6 +20,7 @@ import { bloqueadoEntre } from "../lib/permissaoMensagem";
 import { lerPostsDoAutor } from "../lib/feed";
 import { identificadorBloqueado, MSG_PEDIDO_RECUSADO } from "../lib/banimento";
 import { seguirUtilizador } from "../lib/seguir";
+import { validarRedes, aplicarAlteracoes, redesPublicas } from "../lib/redesSociais";
 import { MAIS18_TEXTO_VERSAO, PREFERENCIAS_MAIS18, IDADE_MINIMA_VER, idadeEmAnos } from "../lib/mais18";
 
 const updateProfileSchema = z.object({
@@ -34,6 +35,8 @@ const updateProfileSchema = z.object({
   privado: z.boolean().optional(),
   // Quem pode escrever-me: só criadores podem escolher algo diferente de "todos" (ver PATCH /users/me)
   quemPodeEscrever: z.enum(["todos", "seguidores_assinantes", "assinantes"]).optional(),
+  // Redes sociais (só criadoras): {rede: link ou @utilizador}; "" ou null remove; o que não vem mantém-se. A validação a sério é no handler (erro por campo).
+  redesSociais: z.record(z.string().max(40), z.union([z.string().max(1000), z.null()])).optional(),
 });
 
 const kycSubmissionSchema = z.object({
@@ -246,7 +249,7 @@ router.get(["/users/top-creators", "/creators/top"], requireAuth, async (req: Au
 router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   // tipoConta foi removido intencionalmente — use POST /users/me/tornar-criador
-  const { nomeExibicao, bio, link, avatarUrl, capaUrl, privado, quemPodeEscrever } = req.body;
+  const { nomeExibicao, bio, link, avatarUrl, capaUrl, privado, quemPodeEscrever, redesSociais } = req.body;
 
   const updates: Record<string, any> = {};
   if (nomeExibicao !== undefined) updates.nomeExibicao = nomeExibicao;
@@ -275,6 +278,20 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
     }
     updates.quemPodeEscrever = quemPodeEscrever;
   }
+  if (redesSociais !== undefined) {
+    // Só criadoras guardam redes; tudo é validado e normalizado AQUI (o cliente só ajuda). Erro por campo, nada é gravado se algum falhar.
+    const [atual] = await db.select({ tipoConta: usersTable.tipoConta, redesSociais: usersTable.redesSociais }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+    if (atual?.tipoConta !== "criador") {
+      res.status(403).json({ error: "Só as criadoras podem acrescentar redes sociais ao perfil.", codigo: "so_criadores" });
+      return;
+    }
+    const v = validarRedes(redesSociais);
+    if (!v.ok) {
+      res.status(400).json({ error: Object.values(v.erros)[0], codigo: "redes_invalidas", erros: v.erros });
+      return;
+    }
+    updates.redesSociais = aplicarAlteracoes(atual.redesSociais, v.alteracoes);
+  }
   const [user] = await db.update(usersTable).set(updates).where(eq(usersTable.id, userId)).returning();
 
   const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, userId), utilizadorAtivo(followsTable.seguidorId)));
@@ -289,6 +306,7 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
     avatarUrl: urlMedia(user.avatarUrl),
     capaUrl: urlMedia(user.capaUrl),
     link: linkSeguro(user.link),
+    redesSociais: redesPublicas(user),
     tipoConta: user.tipoConta,
     verificado: user.verificado,
     privado: user.privado,
@@ -638,6 +656,7 @@ router.get("/users/:username", requireAuth, async (req: AuthRequest, res): Promi
     avatarUrl: urlMedia(user.avatarUrl),
     capaUrl: urlMedia(user.capaUrl),
     link: linkSeguro(user.link),
+    redesSociais: redesPublicas(user),
     tipoConta: user.tipoConta,
     verificado: user.verificado,
     privado: user.privado,

@@ -2122,7 +2122,7 @@ components:
     # USERS
     UserProfile:
       type: object
-      required: [id, username, nomeExibicao, tipoConta, verificado, privado, totalSeguidores, totalSeguindo, totalPublicacoes, criadoEm]
+      required: [id, username, nomeExibicao, redesSociais, tipoConta, verificado, privado, totalSeguidores, totalSeguindo, totalPublicacoes, criadoEm]
       properties:
         id:
           type: integer
@@ -2138,6 +2138,11 @@ components:
           type: ["string", "null"]
         link:
           type: ["string", "null"]
+        redesSociais:
+          description: Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https://, nos domínios permitidos.
+          type: array
+          items:
+            $ref: "#/components/schemas/RedeSocial"
         tipoConta:
           type: string
           enum: [pessoal, criador]
@@ -2193,6 +2198,30 @@ components:
         totalSeguidores:
           type: integer
 
+    RedeSocial:
+      type: object
+      required: [rede, nome, url]
+      properties:
+        rede:
+          type: string
+          enum: [instagram, tiktok, youtube, snapchat, x]
+        nome:
+          type: string
+        url:
+          type: string
+
+    RedesSociaisUpdate:
+      description: >-
+        Rede → link ou @utilizador (o servidor normaliza e valida; só criadoras). Texto vazio ou null remove a rede; o que não vem mantém-se.
+        Erro 400 com `erros` por rede.
+      type: object
+      properties:
+        instagram: { type: ["string", "null"] }
+        tiktok: { type: ["string", "null"] }
+        youtube: { type: ["string", "null"] }
+        snapchat: { type: ["string", "null"] }
+        x: { type: ["string", "null"] }
+
     ProfileUpdate:
       type: object
       properties:
@@ -2215,6 +2244,8 @@ components:
           description: Só criadores podem escolher um valor diferente de "todos" (403 para os restantes).
           type: string
           enum: [todos, seguidores_assinantes, assinantes]
+        redesSociais:
+          $ref: "#/components/schemas/RedesSociaisUpdate"
 
     PaginatedUsers:
       type: object

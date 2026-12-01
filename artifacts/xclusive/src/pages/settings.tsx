@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { RedesSociaisCampos, type ValoresRedes, type ErrosRedes } from '@/components/settings/RedesSociaisCampos';
+import type { RedeId } from '@/lib/redesSociais';
 import { useUpdateProfile } from '@workspace/api-client-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -59,6 +61,11 @@ export default function Settings() {
   const [nomeExibicao, setNomeExibicao] = useState(user?.nomeExibicao || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [link, setLink] = useState(user?.link || '');
+  // Redes sociais (só criadoras): valor de cada campo = o link guardado (https://…) ou o que a pessoa escreve; erros por campo vêm do servidor.
+  const redesIniciais = (): ValoresRedes => { const v = { instagram: '', tiktok: '', youtube: '', snapchat: '', x: '' } as ValoresRedes; for (const r of user?.redesSociais ?? []) if (r.rede in v) v[r.rede as RedeId] = r.url; return v; };
+  const [redes, setRedes] = useState<ValoresRedes>(redesIniciais);
+  const [errosRedes, setErrosRedes] = useState<ErrosRedes>({});
+  const mostrarRedes = user?.tipoConta === 'criador' && !isMockMode;
   // «Conta privada» deixou de ser editável (a regra só protege parte do conteúdo); o valor atual continua a ser reenviado para não alterar contas existentes.
   const [privado] = useState(user?.privado || false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
@@ -66,10 +73,18 @@ export default function Settings() {
 
   const handleSaveProfile = async () => {
     try {
-      await updateProfile.mutateAsync({ data: { nomeExibicao, bio, link, privado } });
+      setErrosRedes({});
+      const r = await updateProfile.mutateAsync({ data: { nomeExibicao, bio, link, privado, ...(mostrarRedes ? { redesSociais: redes } : {}) } });
+      if (mostrarRedes) { const v = { instagram: '', tiktok: '', youtube: '', snapchat: '', x: '' } as ValoresRedes; for (const x of r.redesSociais ?? []) if (x.rede in v) v[x.rede as RedeId] = x.url; setRedes(v); }   // mostra o que o servidor guardou (forma canónica)
       toast({ title: 'Perfil atualizado com sucesso' });
     } catch (error) {
-      toast({ variant: 'destructive', title: 'Erro ao atualizar perfil' });
+      const erros = (error as { data?: { erros?: ErrosRedes } } | null)?.data?.erros;
+      if (erros && typeof erros === 'object') {
+        setErrosRedes(erros);
+        toast({ variant: 'destructive', title: 'Corrige as redes sociais assinaladas' });
+      } else {
+        toast({ variant: 'destructive', title: 'Erro ao atualizar perfil' });
+      }
     }
   };
 
@@ -204,6 +219,7 @@ export default function Settings() {
                     className="bg-secondary/50"
                   />
                 </div>
+                {mostrarRedes && <RedesSociaisCampos valores={redes} erros={errosRedes} onChange={(rede, v) => { setRedes((a) => ({ ...a, [rede]: v })); setErrosRedes((e) => ({ ...e, [rede]: undefined })); }} desativado={updateProfile.isPending} />}
               </div>
 
               <Button 

@@ -92,6 +92,23 @@ export interface LegalConfig {
   paginaLevantamentos: string;
 }
 
+export type RedeSocialRede = typeof RedeSocialRede[keyof typeof RedeSocialRede];
+
+
+export const RedeSocialRede = {
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+  youtube: 'youtube',
+  snapchat: 'snapchat',
+  x: 'x',
+} as const;
+
+export interface RedeSocial {
+  rede: RedeSocialRede;
+  nome: string;
+  url: string;
+}
+
 export type UserProfileTipoConta = typeof UserProfileTipoConta[keyof typeof UserProfileTipoConta];
 
 
@@ -136,6 +153,8 @@ export interface UserProfile {
   capaUrl?: string | null;
   /** @nullable */
   link?: string | null;
+  /** Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https://, nos domínios permitidos. */
+  redesSociais: RedeSocial[];
   tipoConta: UserProfileTipoConta;
   verificado: boolean;
   privado: boolean;
@@ -327,6 +346,22 @@ export interface UserSummary {
   totalSeguidores?: number;
 }
 
+/**
+ * Rede → link ou @utilizador (o servidor normaliza e valida; só criadoras). Texto vazio ou null remove a rede; o que não vem mantém-se. Erro 400 com `erros` por rede.
+ */
+export interface RedesSociaisUpdate {
+  /** @nullable */
+  instagram?: string | null;
+  /** @nullable */
+  tiktok?: string | null;
+  /** @nullable */
+  youtube?: string | null;
+  /** @nullable */
+  snapchat?: string | null;
+  /** @nullable */
+  x?: string | null;
+}
+
 export type ProfileUpdateTipoConta = typeof ProfileUpdateTipoConta[keyof typeof ProfileUpdateTipoConta];
 
 
@@ -357,6 +392,7 @@ export interface ProfileUpdate {
   privado?: boolean;
   /** Só criadores podem escolher um valor diferente de "todos" (403 para os restantes). */
   quemPodeEscrever?: ProfileUpdateQuemPodeEscrever;
+  redesSociais?: RedesSociaisUpdate;
 }
 
 export interface PaginatedUsers {

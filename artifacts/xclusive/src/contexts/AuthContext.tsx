@@ -233,6 +233,7 @@ function mockUserToProfile(u: MockUser): UserProfile {
     capaUrl: u.capaUrl,
     bio: u.bio,
     link: u.link,
+    redesSociais: [],
     totalSeguidores: u.totalSeguidores,
     totalSeguindo: u.totalSeguindo,
     totalPublicacoes: u.totalPublicacoes,
