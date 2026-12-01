@@ -7,6 +7,7 @@
  */
 import type { ProfileUpdateQuemPodeEscrever } from './profileUpdateQuemPodeEscrever';
 import type { ProfileUpdateTipoConta } from './profileUpdateTipoConta';
+import type { RedesSociaisUpdate } from './redesSociaisUpdate';
 
 export interface ProfileUpdate {
   nomeExibicao?: string;
@@ -18,4 +19,5 @@ export interface ProfileUpdate {
   privado?: boolean;
   /** Só criadores podem escolher um valor diferente de "todos" (403 para os restantes). */
   quemPodeEscrever?: ProfileUpdateQuemPodeEscrever;
+  redesSociais?: RedesSociaisUpdate;
 }

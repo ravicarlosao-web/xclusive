@@ -49,6 +49,11 @@ export const RegisterResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -86,6 +91,11 @@ export const LoginResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -143,6 +153,11 @@ export const GoogleLoginResponse = zod.union([zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -205,6 +220,11 @@ export const GoogleCompleteResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -282,6 +302,11 @@ export const GetMeResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -436,7 +461,14 @@ export const UpdateProfileBody = zod.object({
   "capaUrl": zod.string().optional(),
   "tipoConta": zod.enum(['pessoal', 'criador']).optional(),
   "privado": zod.boolean().optional(),
-  "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só criadores podem escolher um valor diferente de \"todos\" (403 para os restantes).')
+  "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só criadores podem escolher um valor diferente de \"todos\" (403 para os restantes).'),
+  "redesSociais": zod.object({
+  "instagram": zod.string().nullish(),
+  "tiktok": zod.string().nullish(),
+  "youtube": zod.string().nullish(),
+  "snapchat": zod.string().nullish(),
+  "x": zod.string().nullish()
+}).optional().describe('Rede → link ou @utilizador (o servidor normaliza e valida; só criadoras). Texto vazio ou null remove a rede; o que não vem mantém-se. Erro 400 com `erros` por rede.')
 })
 
 export const UpdateProfileResponse = zod.object({
@@ -447,6 +479,11 @@ export const UpdateProfileResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),
@@ -523,6 +560,11 @@ export const GetUserProfileResponse = zod.object({
   "avatarUrl": zod.string().nullish(),
   "capaUrl": zod.string().nullish(),
   "link": zod.string().nullish(),
+  "redesSociais": zod.array(zod.object({
+  "rede": zod.enum(['instagram', 'tiktok', 'youtube', 'snapchat', 'x']),
+  "nome": zod.string(),
+  "url": zod.string()
+})).describe('Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https:\/\/, nos domínios permitidos.'),
   "tipoConta": zod.enum(['pessoal', 'criador']),
   "verificado": zod.boolean(),
   "privado": zod.boolean(),

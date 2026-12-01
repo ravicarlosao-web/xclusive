@@ -308,6 +308,7 @@ export default function Profile() {
           verificado={profile.verificado}
           bio={profile.bio}
           link={profile.link}
+          redes={profile.redesSociais}
           aoVivo={!!activeStream}
           acoes={isMe ? (
             <>

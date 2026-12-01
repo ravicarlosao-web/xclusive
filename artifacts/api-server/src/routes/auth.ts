@@ -1,4 +1,5 @@
 import { agendarSeguirOficial } from "../lib/seguirOficial";
+import { redesPublicas } from "../lib/redesSociais";
 import { linkSeguro } from "../lib/linkSeguro";
 import { Router, type Response } from "express";
 import { db, usersTable, followsTable, revokedTokensTable, userLegalAcceptancesTable } from "@workspace/db";
@@ -734,6 +735,7 @@ export function formatUser(user: any, totalPublicacoes: number, totalSeguidores:
     avatarUrl: urlMedia(user.avatarUrl),
     capaUrl: urlMedia(user.capaUrl),
     link: linkSeguro(user.link),
+    redesSociais: redesPublicas(user),
     tipoConta: user.tipoConta,
     verificado: user.verificado,
     privado: user.privado,

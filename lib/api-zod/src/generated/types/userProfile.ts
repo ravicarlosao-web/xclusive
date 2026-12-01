@@ -5,6 +5,7 @@
  * Xclusive API
  * OpenAPI spec version: 0.1.0
  */
+import type { RedeSocial } from './redeSocial';
 import type { UserProfilePreferenciaMais18 } from './userProfilePreferenciaMais18';
 import type { UserProfileQuemPodeEscrever } from './userProfileQuemPodeEscrever';
 import type { UserProfileTipoConta } from './userProfileTipoConta';
@@ -21,6 +22,8 @@ export interface UserProfile {
   capaUrl?: string | null;
   /** @nullable */
   link?: string | null;
+  /** Redes sociais da criadora (só as válidas; vazio para contas pessoais). A URL é sempre https://, nos domínios permitidos. */
+  redesSociais: RedeSocial[];
   tipoConta: UserProfileTipoConta;
   verificado: boolean;
   privado: boolean;
