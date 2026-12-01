@@ -77,6 +77,8 @@ import type {
   MensagemResposta,
   Message,
   MessageInput,
+  MostrarOnlineInput,
+  MostrarOnlineResposta,
   OkResposta,
   PaginatedComments,
   PaginatedMessages,
@@ -1684,6 +1686,77 @@ export const useUpdateProfile = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateProfileMutationOptions(options));
+    }
+
+export const getSetMostrarOnlineUrl = () => {
+
+
+
+
+  return `/api/users/me/mostrar-online`
+}
+
+/**
+ * @summary Escolher se o perfil mostra o ponto verde «online» (só a própria criadora)
+ */
+export const setMostrarOnline = async (mostrarOnlineInput: MostrarOnlineInput, options?: Parameters<typeof customFetch>[1]): Promise<MostrarOnlineResposta> => {
+
+  return customFetch<MostrarOnlineResposta>(getSetMostrarOnlineUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(mostrarOnlineInput)
+  }
+);}
+
+
+
+
+
+export const getSetMostrarOnlineMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMostrarOnline>>, TError,{data: BodyType<MostrarOnlineInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setMostrarOnline>>, TError,{data: BodyType<MostrarOnlineInput>}, TContext> => {
+
+const mutationKey = ['setMostrarOnline'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setMostrarOnline>>, {data: BodyType<MostrarOnlineInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setMostrarOnline(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetMostrarOnlineMutationResult = NonNullable<Awaited<ReturnType<typeof setMostrarOnline>>>
+    export type SetMostrarOnlineMutationBody = BodyType<MostrarOnlineInput>
+    export type SetMostrarOnlineMutationError = ErrorType<void>
+
+    /**
+ * @summary Escolher se o perfil mostra o ponto verde «online» (só a própria criadora)
+ */
+export const useSetMostrarOnline = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMostrarOnline>>, TError,{data: BodyType<MostrarOnlineInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setMostrarOnline>>,
+        TError,
+        {data: BodyType<MostrarOnlineInput>},
+        TContext
+      > => {
+      return useMutation(getSetMostrarOnlineMutationOptions(options));
     }
 
 export const getGetBlockedUsersUrl = (params?: GetBlockedUsersParams,) => {

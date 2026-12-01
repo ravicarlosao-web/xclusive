@@ -22,16 +22,23 @@ export function BotaoRedondo({ rotulo, children, onClick, href, ativo, destaque,
 }
 
 /** Avatar sobreposto à base do banner (anel do tema), ações redondas à direita, e por baixo nome, @handle, bio e ligação. */
-export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, link, redes, aoVivo, acoes, destaquesDe }: {
-  nome: string; username: string; avatarUrl?: string | null; verificado: boolean; bio?: string | null; link?: string | null; redes?: RedeSocialPublica[] | null; aoVivo: boolean; acoes: ReactNode; destaquesDe?: string;
+export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, link, redes, aoVivo, acoes, destaquesDe, online }: {
+  nome: string; username: string; avatarUrl?: string | null; verificado: boolean; bio?: string | null; link?: string | null; redes?: RedeSocialPublica[] | null; aoVivo: boolean; acoes: ReactNode; destaquesDe?: string; online?: boolean;
 }) {
   return (
     <div className="px-4 pb-4">
       <div className="flex items-end justify-between gap-3">
-        <Avatar className="-mt-10 h-20 w-20 shrink-0 border-0 ring-4 ring-background sm:-mt-12 sm:h-24 sm:w-24" data-testid="perfil-avatar">
-          <AvatarImage src={avatarUrl || ''} alt="" className="object-cover" />
-          <AvatarFallback className="text-3xl">{nome[0]}</AvatarFallback>
-        </Avatar>
+        <div className="relative -mt-10 shrink-0 sm:-mt-12">
+          <Avatar className="h-20 w-20 border-0 ring-4 ring-background sm:h-24 sm:w-24" data-testid="perfil-avatar">
+            <AvatarImage src={avatarUrl || ''} alt="" className="object-cover" />
+            <AvatarFallback className="text-3xl">{nome[0]}</AvatarFallback>
+          </Avatar>
+          {online === true && (
+            <span title="Online agora" data-testid="perfil-online" className="absolute bottom-[5px] right-[5px] h-3 w-3 rounded-full bg-green-500 ring-2 ring-background sm:bottom-[7px] sm:right-[7px] sm:h-3.5 sm:w-3.5">
+              <span className="sr-only">Online agora</span>
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2" data-testid="perfil-acoes">{acoes}</div>
       </div>
 

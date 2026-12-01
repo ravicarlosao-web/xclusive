@@ -41,5 +41,9 @@ export interface UserProfile {
   preferenciaMais18Em?: Date | null;
   /** Só na própria conta (/auth/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de "todos". */
   quemPodeEscrever?: UserProfileQuemPodeEscrever;
+  /** Só no perfil público (GET /users/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida. */
+  online?: boolean;
+  /** Só na própria conta (/auth/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito). */
+  mostrarOnline?: boolean;
   criadoEm: Date;
 }

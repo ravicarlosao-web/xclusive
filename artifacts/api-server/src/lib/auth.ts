@@ -1,3 +1,4 @@
+import { registarAtividade } from "./presenca";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "crypto";
@@ -237,6 +238,9 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
   req.username = payload.username;
   req.tokenJti = payload.jti;
   req.tokenExp = payload.exp;
+  // Presença: só em pedidos autenticados BEM-SUCEDIDOS (resposta < 400); a escrita é limitada e nunca atrasa nem falha o pedido.
+  const idAtividade = payload.userId;
+  res.once("finish", () => { if (res.statusCode < 400) registarAtividade(idAtividade); });
   next();
 }
 

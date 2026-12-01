@@ -22,6 +22,7 @@ import { DefinirPassword } from '@/components/settings/DefinirPassword';
 import { GoogleConta } from '@/components/settings/GoogleConta';
 import { VerificarEmail } from '@/components/settings/VerificarEmail';
 import { useEmailVerificado } from '@/hooks/useEmailVerificado';
+import { MostrarOnline } from '@/components/settings/MostrarOnline';
 import { QuemPodeEscrever, ContasBloqueadas } from '@/components/mensagens/PrivacidadeMensagens';
 import { useTema } from '@/hooks/useTema';
 import { cn } from '@/lib/utils';
@@ -242,6 +243,7 @@ export default function Settings() {
             {!isMockMode && user && (
               <div className="space-y-8 pt-4 border-t border-border" data-testid="privacidade-mensagens">
                 {user.tipoConta === 'criador' && <QuemPodeEscrever atual={user.quemPodeEscrever} />}
+                {user.tipoConta === 'criador' && <MostrarOnline atual={user.mostrarOnline} />}
                 <ContasBloqueadas />
               </div>
             )}

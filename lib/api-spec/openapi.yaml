@@ -544,6 +544,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/UserProfile"
 
+  /users/me/mostrar-online:
+    patch:
+      operationId: setMostrarOnline
+      tags: [users]
+      summary: Escolher se o perfil mostra o ponto verde «online» (só a própria criadora)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MostrarOnlineInput"
+      responses:
+        "200":
+          description: Preferência guardada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MostrarOnlineResposta"
+        "400":
+          description: Pedido inválido
+        "403":
+          description: Só as criadoras (código so_criadoras)
+
   /users/me/blocks:
     get:
       operationId: getBlockedUsers
@@ -2348,9 +2371,30 @@ components:
           description: Só na própria conta (/auth/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de "todos".
           type: string
           enum: [todos, seguidores_assinantes, assinantes]
+        online:
+          description: Só no perfil público (GET /users/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.
+          type: boolean
+        mostrarOnline:
+          description: Só na própria conta (/auth/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).
+          type: boolean
         criadoEm:
           type: string
           format: date-time
+
+    MostrarOnlineInput:
+      type: object
+      required: [mostrar]
+      additionalProperties: false
+      properties:
+        mostrar:
+          type: boolean
+
+    MostrarOnlineResposta:
+      type: object
+      required: [mostrarOnline]
+      properties:
+        mostrarOnline:
+          type: boolean
 
     UserSummary:
       type: object

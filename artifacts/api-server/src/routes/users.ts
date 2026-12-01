@@ -1,3 +1,4 @@
+import { onlineParaVisualizador } from "../lib/presenca";
 import { linkSeguro, LINK_PERFIL_MAX } from "../lib/linkSeguro";
 import { Router } from "express";
 import { db, usersTable, userMais18ChoicesTable, followsTable, postsTable, notificationsTable, likesTable, kycSubmissionsTable, creatorTermsAcceptancesTable } from "@workspace/db";
@@ -318,6 +319,27 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
     segueVoce: false,
     criadoEm: user.criadoEm.toISOString(),
   });
+});
+
+// ── Presença: «Mostrar quando estou online» (só a própria criadora) ──────────
+const mostrarOnlineSchema = z.object({ mostrar: z.boolean() }).strict();
+const limiteMostrarOnline = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 30,
+  message: { error: "Demasiadas alterações seguidas. Tenta novamente dentro de alguns minutos." },
+  standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `user:${(req as AuthRequest).userId}`,
+});
+router.patch("/users/me/mostrar-online", requireAuth, limiteMostrarOnline, validate(mostrarOnlineSchema), async (req: AuthRequest, res): Promise<void> => {
+  try {
+    const { mostrar } = req.body as z.infer<typeof mostrarOnlineSchema>;
+    const [u] = await db.select({ tipoConta: usersTable.tipoConta }).from(usersTable).where(eq(usersTable.id, req.userId!)).limit(1);
+    if (!u || u.tipoConta !== "criador") { res.status(403).json({ error: "Só as criadoras podem escolher se mostram quando estão online.", codigo: "so_criadoras" }); return; }
+    await db.update(usersTable).set({ mostrarOnline: mostrar }).where(eq(usersTable.id, req.userId!));
+    res.json({ mostrarOnline: mostrar });
+  } catch (err) {
+    (req as any).log?.error({ err: erroSeguro(err) }, "Erro ao guardar mostrar-online");
+    res.status(500).json({ error: "Erro interno." });
+  }
 });
 
 // ── Preferência de conteúdo +18 ──────────────────────────────────────────────
@@ -660,6 +682,8 @@ router.get("/users/:username", requireAuth, async (req: AuthRequest, res): Promi
     tipoConta: user.tipoConta,
     verificado: user.verificado,
     privado: user.privado,
+    // Só um booleano (nunca a hora do último acesso). Falso: conta pessoal, suspensa, presença desligada, perfil privado sem acesso ou bloqueio entre as contas.
+    online: await onlineParaVisualizador(user, viewerId, podeVerConteudo),
     // Contagens ocultadas para contas privadas a não-seguidores
     totalSeguidores: podeVerConteudo ? (seguidores || 0) : null,
     totalSeguindo: podeVerConteudo ? (seguindo || 0) : null,
