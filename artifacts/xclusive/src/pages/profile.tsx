@@ -309,6 +309,7 @@ export default function Profile() {
           bio={profile.bio}
           link={profile.link}
           redes={profile.redesSociais}
+          destaquesDe={profile.tipoConta === 'criador' ? profile.username : undefined}
           aoVivo={!!activeStream}
           acoes={isMe ? (
             <>

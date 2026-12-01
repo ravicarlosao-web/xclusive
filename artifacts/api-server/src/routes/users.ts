@@ -61,7 +61,7 @@ const router = Router();
  * Nota: estaASeguir já calculado na rota de perfil — passa-o directamente.
  * Para rotas que ainda não calcularam, usa checkFollow=true para fazer a query.
  */
-async function canViewPrivateContent(
+export async function canViewPrivateContent(
   user: { id: number; privado: boolean | null },
   viewerId: number | undefined,
   estaASeguirPrecomputed?: boolean,

@@ -34,8 +34,17 @@ import type {
   CreatorStats,
   CurrentUser,
   DeleteBoasVindas200,
+  DeleteDestaque200,
   DenunciaMensagemInput,
   DenunciaMensagemResultado,
+  DestaqueAtualizar,
+  DestaqueColecao,
+  DestaqueCriar,
+  DestaqueGestaoResposta,
+  DestaqueItensInput,
+  DestaquesDoPerfil,
+  DestaquesGestao,
+  DestaquesOrdemInput,
   EarningPoint,
   Enquete,
   ErroApi,
@@ -5714,6 +5723,599 @@ export const useSetBoasVindasAtiva = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getSetBoasVindasAtivaMutationOptions(options));
+    }
+
+export const getGetDestaquesDoPerfilUrl = (username: string,) => {
+
+
+
+
+  return `/api/users/${username}/destaques`
+}
+
+/**
+ * @summary Destaques da criadora (coleções de publicações que já existem), como o visualizador os pode ver
+ */
+export const getDestaquesDoPerfil = async (username: string, options?: Parameters<typeof customFetch>[1]): Promise<DestaquesDoPerfil> => {
+
+  return customFetch<DestaquesDoPerfil>(getGetDestaquesDoPerfilUrl(username),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDestaquesDoPerfilQueryKey = (username: string,) => {
+    return [
+    `/api/users/${username}/destaques`
+    ] as const;
+    }
+
+
+export const getGetDestaquesDoPerfilQueryOptions = <TData = Awaited<ReturnType<typeof getDestaquesDoPerfil>>, TError = ErrorType<void>>(username: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDestaquesDoPerfil>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDestaquesDoPerfilQueryKey(username);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDestaquesDoPerfil>>> = ({ signal }) => getDestaquesDoPerfil(username, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: username !== null && username !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDestaquesDoPerfil>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDestaquesDoPerfilQueryResult = NonNullable<Awaited<ReturnType<typeof getDestaquesDoPerfil>>>
+export type GetDestaquesDoPerfilQueryError = ErrorType<void>
+
+
+/**
+ * @summary Destaques da criadora (coleções de publicações que já existem), como o visualizador os pode ver
+ */
+
+export function useGetDestaquesDoPerfil<TData = Awaited<ReturnType<typeof getDestaquesDoPerfil>>, TError = ErrorType<void>>(
+ username: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDestaquesDoPerfil>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDestaquesDoPerfilQueryOptions(username,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDestaqueUrl = (username: string,
+    id: number,) => {
+
+
+
+
+  return `/api/users/${username}/destaques/${id}`
+}
+
+/**
+ * @summary Itens de um destaque (publicações com o MESMO acesso do post original)
+ */
+export const getDestaque = async (username: string,
+    id: number, options?: Parameters<typeof customFetch>[1]): Promise<DestaqueColecao> => {
+
+  return customFetch<DestaqueColecao>(getGetDestaqueUrl(username,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDestaqueQueryKey = (username: string,
+    id: number,) => {
+    return [
+    `/api/users/${username}/destaques/${id}`
+    ] as const;
+    }
+
+
+export const getGetDestaqueQueryOptions = <TData = Awaited<ReturnType<typeof getDestaque>>, TError = ErrorType<void>>(username: string,
+    id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDestaque>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDestaqueQueryKey(username,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDestaque>>> = ({ signal }) => getDestaque(username,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: username !== null && username !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDestaque>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDestaqueQueryResult = NonNullable<Awaited<ReturnType<typeof getDestaque>>>
+export type GetDestaqueQueryError = ErrorType<void>
+
+
+/**
+ * @summary Itens de um destaque (publicações com o MESMO acesso do post original)
+ */
+
+export function useGetDestaque<TData = Awaited<ReturnType<typeof getDestaque>>, TError = ErrorType<void>>(
+ username: string,
+    id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDestaque>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDestaqueQueryOptions(username,id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMeusDestaquesUrl = () => {
+
+
+
+
+  return `/api/creator/destaques`
+}
+
+/**
+ * @summary Os destaques da criadora (todos, com os itens) e os limites
+ */
+export const getMeusDestaques = async ( options?: Parameters<typeof customFetch>[1]): Promise<DestaquesGestao> => {
+
+  return customFetch<DestaquesGestao>(getGetMeusDestaquesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMeusDestaquesQueryKey = () => {
+    return [
+    `/api/creator/destaques`
+    ] as const;
+    }
+
+
+export const getGetMeusDestaquesQueryOptions = <TData = Awaited<ReturnType<typeof getMeusDestaques>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeusDestaques>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMeusDestaquesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMeusDestaques>>> = ({ signal }) => getMeusDestaques({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMeusDestaques>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMeusDestaquesQueryResult = NonNullable<Awaited<ReturnType<typeof getMeusDestaques>>>
+export type GetMeusDestaquesQueryError = ErrorType<void>
+
+
+/**
+ * @summary Os destaques da criadora (todos, com os itens) e os limites
+ */
+
+export function useGetMeusDestaques<TData = Awaited<ReturnType<typeof getMeusDestaques>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeusDestaques>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMeusDestaquesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDestaqueUrl = () => {
+
+
+
+
+  return `/api/creator/destaques`
+}
+
+/**
+ * @summary Criar um destaque (título e, opcionalmente, publicações e capa)
+ */
+export const createDestaque = async (destaqueCriar: DestaqueCriar, options?: Parameters<typeof customFetch>[1]): Promise<DestaqueGestaoResposta> => {
+
+  return customFetch<DestaqueGestaoResposta>(getCreateDestaqueUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(destaqueCriar)
+  }
+);}
+
+
+
+
+
+export const getCreateDestaqueMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDestaque>>, TError,{data: BodyType<DestaqueCriar>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDestaque>>, TError,{data: BodyType<DestaqueCriar>}, TContext> => {
+
+const mutationKey = ['createDestaque'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDestaque>>, {data: BodyType<DestaqueCriar>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createDestaque(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDestaqueMutationResult = NonNullable<Awaited<ReturnType<typeof createDestaque>>>
+    export type CreateDestaqueMutationBody = BodyType<DestaqueCriar>
+    export type CreateDestaqueMutationError = ErrorType<void>
+
+    /**
+ * @summary Criar um destaque (título e, opcionalmente, publicações e capa)
+ */
+export const useCreateDestaque = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDestaque>>, TError,{data: BodyType<DestaqueCriar>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createDestaque>>,
+        TError,
+        {data: BodyType<DestaqueCriar>},
+        TContext
+      > => {
+      return useMutation(getCreateDestaqueMutationOptions(options));
+    }
+
+export const getReordenarDestaquesUrl = () => {
+
+
+
+
+  return `/api/creator/destaques/ordem`
+}
+
+/**
+ * @summary Definir a ordem dos destaques (todos os ids, uma vez cada)
+ */
+export const reordenarDestaques = async (destaquesOrdemInput: DestaquesOrdemInput, options?: Parameters<typeof customFetch>[1]): Promise<DestaquesGestao> => {
+
+  return customFetch<DestaquesGestao>(getReordenarDestaquesUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(destaquesOrdemInput)
+  }
+);}
+
+
+
+
+
+export const getReordenarDestaquesMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reordenarDestaques>>, TError,{data: BodyType<DestaquesOrdemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reordenarDestaques>>, TError,{data: BodyType<DestaquesOrdemInput>}, TContext> => {
+
+const mutationKey = ['reordenarDestaques'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reordenarDestaques>>, {data: BodyType<DestaquesOrdemInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  reordenarDestaques(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReordenarDestaquesMutationResult = NonNullable<Awaited<ReturnType<typeof reordenarDestaques>>>
+    export type ReordenarDestaquesMutationBody = BodyType<DestaquesOrdemInput>
+    export type ReordenarDestaquesMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Definir a ordem dos destaques (todos os ids, uma vez cada)
+ */
+export const useReordenarDestaques = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reordenarDestaques>>, TError,{data: BodyType<DestaquesOrdemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reordenarDestaques>>,
+        TError,
+        {data: BodyType<DestaquesOrdemInput>},
+        TContext
+      > => {
+      return useMutation(getReordenarDestaquesMutationOptions(options));
+    }
+
+export const getUpdateDestaqueUrl = (id: number,) => {
+
+
+
+
+  return `/api/creator/destaques/${id}`
+}
+
+/**
+ * @summary Renomear, ativar/desativar ou escolher a capa
+ */
+export const updateDestaque = async (id: number,
+    destaqueAtualizar: DestaqueAtualizar, options?: Parameters<typeof customFetch>[1]): Promise<DestaqueGestaoResposta> => {
+
+  return customFetch<DestaqueGestaoResposta>(getUpdateDestaqueUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(destaqueAtualizar)
+  }
+);}
+
+
+
+
+
+export const getUpdateDestaqueMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDestaque>>, TError,{id: number;data: BodyType<DestaqueAtualizar>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDestaque>>, TError,{id: number;data: BodyType<DestaqueAtualizar>}, TContext> => {
+
+const mutationKey = ['updateDestaque'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDestaque>>, {id: number;data: BodyType<DestaqueAtualizar>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDestaque(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDestaqueMutationResult = NonNullable<Awaited<ReturnType<typeof updateDestaque>>>
+    export type UpdateDestaqueMutationBody = BodyType<DestaqueAtualizar>
+    export type UpdateDestaqueMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Renomear, ativar/desativar ou escolher a capa
+ */
+export const useUpdateDestaque = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDestaque>>, TError,{id: number;data: BodyType<DestaqueAtualizar>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDestaque>>,
+        TError,
+        {id: number;data: BodyType<DestaqueAtualizar>},
+        TContext
+      > => {
+      return useMutation(getUpdateDestaqueMutationOptions(options));
+    }
+
+export const getDeleteDestaqueUrl = (id: number,) => {
+
+
+
+
+  return `/api/creator/destaques/${id}`
+}
+
+/**
+ * @summary Apagar um destaque (as publicações não se apagam)
+ */
+export const deleteDestaque = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<DeleteDestaque200> => {
+
+  return customFetch<DeleteDestaque200>(getDeleteDestaqueUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteDestaqueMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDestaque>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteDestaque>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteDestaque'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteDestaque>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteDestaque(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteDestaqueMutationResult = NonNullable<Awaited<ReturnType<typeof deleteDestaque>>>
+
+    export type DeleteDestaqueMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Apagar um destaque (as publicações não se apagam)
+ */
+export const useDeleteDestaque = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDestaque>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteDestaque>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteDestaqueMutationOptions(options));
+    }
+
+export const getSetDestaqueItensUrl = (id: number,) => {
+
+
+
+
+  return `/api/creator/destaques/${id}/itens`
+}
+
+/**
+ * @summary Definir as publicações do destaque, pela ordem da lista (adicionar, remover e reordenar)
+ */
+export const setDestaqueItens = async (id: number,
+    destaqueItensInput: DestaqueItensInput, options?: Parameters<typeof customFetch>[1]): Promise<DestaqueGestaoResposta> => {
+
+  return customFetch<DestaqueGestaoResposta>(getSetDestaqueItensUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(destaqueItensInput)
+  }
+);}
+
+
+
+
+
+export const getSetDestaqueItensMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDestaqueItens>>, TError,{id: number;data: BodyType<DestaqueItensInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setDestaqueItens>>, TError,{id: number;data: BodyType<DestaqueItensInput>}, TContext> => {
+
+const mutationKey = ['setDestaqueItens'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setDestaqueItens>>, {id: number;data: BodyType<DestaqueItensInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setDestaqueItens(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetDestaqueItensMutationResult = NonNullable<Awaited<ReturnType<typeof setDestaqueItens>>>
+    export type SetDestaqueItensMutationBody = BodyType<DestaqueItensInput>
+    export type SetDestaqueItensMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Definir as publicações do destaque, pela ordem da lista (adicionar, remover e reordenar)
+ */
+export const useSetDestaqueItens = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDestaqueItens>>, TError,{id: number;data: BodyType<DestaqueItensInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setDestaqueItens>>,
+        TError,
+        {id: number;data: BodyType<DestaqueItensInput>},
+        TContext
+      > => {
+      return useMutation(getSetDestaqueItensMutationOptions(options));
     }
 
 export const getGetCreatorEarningsUrl = (params?: GetCreatorEarningsParams,) => {

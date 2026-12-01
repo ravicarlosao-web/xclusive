@@ -2033,6 +2033,289 @@ export const SetBoasVindasAtivaResponse = zod.object({
 
 
 /**
+ * @summary Destaques da criadora (coleções de publicações que já existem), como o visualizador os pode ver
+ */
+export const GetDestaquesDoPerfilParams = zod.object({
+  "username": zod.coerce.string()
+})
+
+export const GetDestaquesDoPerfilResponse = zod.object({
+  "destaques": zod.array(zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ordem": zod.int(),
+  "totalItens": zod.int(),
+  "capa": zod.object({
+  "url": zod.string().nullable().describe('Nunca vem preenchida quando a capa está bloqueada para o visualizador'),
+  "tipo": zod.union([zod.literal('imagem'),zod.literal('video'),zod.literal(null)]).nullable(),
+  "bloqueada": zod.boolean()
+})
+}))
+})
+
+
+/**
+ * @summary Itens de um destaque (publicações com o MESMO acesso do post original)
+ */
+export const GetDestaqueParams = zod.object({
+  "username": zod.coerce.string(),
+  "id": zod.coerce.number().int()
+})
+
+export const GetDestaqueResponse = zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "total": zod.int(),
+  "posts": zod.array(zod.object({
+  "id": zod.int(),
+  "autor": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}),
+  "legenda": zod.string().nullish(),
+  "localizacao": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
+  "media": zod.array(zod.object({
+  "id": zod.int(),
+  "url": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video']),
+  "ordem": zod.int(),
+  "bloqueado": zod.boolean().optional()
+})).optional(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional().describe('Conteúdo +18 (marcado pela criadora). Só quem escolheu \"ver\" nas definições o vê; a autora vê sempre o seu.'),
+  "mais18Bloqueado": zod.boolean().optional().describe('Só para a autora - a equipa marcou o post como +18 (infração ativa) e ela não o pode desmarcar.'),
+  "bloqueado": zod.boolean().optional(),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalCurtidas": zod.int(),
+  "totalComentarios": zod.int(),
+  "curtido": zod.boolean(),
+  "guardado": zod.boolean(),
+  "criadoEm": zod.coerce.date(),
+  "enquete": zod.object({
+  "id": zod.int(),
+  "audiencia": zod.enum(['todos', 'seguidores']),
+  "terminaEm": zod.coerce.date(),
+  "encerrada": zod.boolean(),
+  "totalVotos": zod.int(),
+  "opcoes": zod.array(zod.object({
+  "id": zod.int(),
+  "texto": zod.string(),
+  "votos": zod.int().nullable(),
+  "percentagem": zod.int().nullable()
+})),
+  "meuVoto": zod.int().nullable(),
+  "podeVotar": zod.boolean(),
+  "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}))
+})
+
+
+/**
+ * @summary Os destaques da criadora (todos, com os itens) e os limites
+ */
+export const GetMeusDestaquesResponse = zod.object({
+  "destaques": zod.array(zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "ordem": zod.int(),
+  "capaPostId": zod.int().nullable(),
+  "itens": zod.array(zod.object({
+  "postId": zod.int(),
+  "ordem": zod.int(),
+  "legenda": zod.string().nullable(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean(),
+  "miniatura": zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}).nullable()
+}))
+})),
+  "limites": zod.object({
+  "maxDestaques": zod.int(),
+  "maxItens": zod.int(),
+  "tituloMax": zod.int()
+})
+})
+
+
+/**
+ * @summary Criar um destaque (título e, opcionalmente, publicações e capa)
+ */
+export const CreateDestaqueBody = zod.object({
+  "titulo": zod.string(),
+  "postIds": zod.array(zod.int()).optional(),
+  "capaPostId": zod.int().nullish()
+})
+
+export const CreateDestaqueResponse = zod.object({
+  "destaque": zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "ordem": zod.int(),
+  "capaPostId": zod.int().nullable(),
+  "itens": zod.array(zod.object({
+  "postId": zod.int(),
+  "ordem": zod.int(),
+  "legenda": zod.string().nullable(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean(),
+  "miniatura": zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}).nullable()
+}))
+}),
+  "limites": zod.object({
+  "maxDestaques": zod.int(),
+  "maxItens": zod.int(),
+  "tituloMax": zod.int()
+})
+})
+
+
+/**
+ * @summary Definir a ordem dos destaques (todos os ids, uma vez cada)
+ */
+export const ReordenarDestaquesBody = zod.object({
+  "ids": zod.array(zod.int())
+})
+
+export const ReordenarDestaquesResponse = zod.object({
+  "destaques": zod.array(zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "ordem": zod.int(),
+  "capaPostId": zod.int().nullable(),
+  "itens": zod.array(zod.object({
+  "postId": zod.int(),
+  "ordem": zod.int(),
+  "legenda": zod.string().nullable(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean(),
+  "miniatura": zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}).nullable()
+}))
+})),
+  "limites": zod.object({
+  "maxDestaques": zod.int(),
+  "maxItens": zod.int(),
+  "tituloMax": zod.int()
+})
+})
+
+
+/**
+ * @summary Renomear, ativar/desativar ou escolher a capa
+ */
+export const UpdateDestaqueParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const UpdateDestaqueBody = zod.object({
+  "titulo": zod.string().optional(),
+  "ativo": zod.boolean().optional(),
+  "capaPostId": zod.int().nullish()
+})
+
+export const UpdateDestaqueResponse = zod.object({
+  "destaque": zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "ordem": zod.int(),
+  "capaPostId": zod.int().nullable(),
+  "itens": zod.array(zod.object({
+  "postId": zod.int(),
+  "ordem": zod.int(),
+  "legenda": zod.string().nullable(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean(),
+  "miniatura": zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}).nullable()
+}))
+}),
+  "limites": zod.object({
+  "maxDestaques": zod.int(),
+  "maxItens": zod.int(),
+  "tituloMax": zod.int()
+})
+})
+
+
+/**
+ * @summary Apagar um destaque (as publicações não se apagam)
+ */
+export const DeleteDestaqueParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteDestaqueResponse = zod.object({
+  "ok": zod.boolean()
+})
+
+
+/**
+ * @summary Definir as publicações do destaque, pela ordem da lista (adicionar, remover e reordenar)
+ */
+export const SetDestaqueItensParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const SetDestaqueItensBody = zod.object({
+  "postIds": zod.array(zod.int())
+})
+
+export const SetDestaqueItensResponse = zod.object({
+  "destaque": zod.object({
+  "id": zod.int(),
+  "titulo": zod.string(),
+  "ativo": zod.boolean(),
+  "ordem": zod.int(),
+  "capaPostId": zod.int().nullable(),
+  "itens": zod.array(zod.object({
+  "postId": zod.int(),
+  "ordem": zod.int(),
+  "legenda": zod.string().nullable(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean(),
+  "miniatura": zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}).nullable()
+}))
+}),
+  "limites": zod.object({
+  "maxDestaques": zod.int(),
+  "maxItens": zod.int(),
+  "tituloMax": zod.int()
+})
+})
+
+
+/**
  * @summary Ganhos do criador ao longo do tempo
  */
 export const getCreatorEarningsQueryPeriodDefault = `30d`;

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
 import { RedesSociais, type RedeSocialPublica } from './RedesSociais';
+import { DestaquesFila } from './DestaquesFila';
 /** Botão redondo só com ícone (alvo de toque de 44 px) e nome acessível. */
 export function BotaoRedondo({ rotulo, children, onClick, href, ativo, destaque, desativado, testid }: {
   rotulo: string; children: ReactNode; onClick?: () => void; href?: string; ativo?: boolean; destaque?: 'primario' | 'live'; desativado?: boolean; testid?: string;
@@ -21,8 +22,8 @@ export function BotaoRedondo({ rotulo, children, onClick, href, ativo, destaque,
 }
 
 /** Avatar sobreposto à base do banner (anel do tema), ações redondas à direita, e por baixo nome, @handle, bio e ligação. */
-export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, link, redes, aoVivo, acoes }: {
-  nome: string; username: string; avatarUrl?: string | null; verificado: boolean; bio?: string | null; link?: string | null; redes?: RedeSocialPublica[] | null; aoVivo: boolean; acoes: ReactNode;
+export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, link, redes, aoVivo, acoes, destaquesDe }: {
+  nome: string; username: string; avatarUrl?: string | null; verificado: boolean; bio?: string | null; link?: string | null; redes?: RedeSocialPublica[] | null; aoVivo: boolean; acoes: ReactNode; destaquesDe?: string;
 }) {
   return (
     <div className="px-4 pb-4">
@@ -48,6 +49,7 @@ export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, l
         </a>
       )}
       <RedesSociais redes={redes} />
+      {destaquesDe && <DestaquesFila username={destaquesDe} />}
     </div>
   );
 }

@@ -17,3 +17,4 @@ export * from "./adminLogin";
 export * from "./adminTotp";
 export * from "./kursipay";
 export * from "./boasVindas";
+export * from "./destaques";
