@@ -65,6 +65,8 @@ export const RegisterResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 })
 })
@@ -107,6 +109,8 @@ export const LoginResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 })
 })
@@ -169,6 +173,8 @@ export const GoogleLoginResponse = zod.union([zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 })
 }),zod.object({
@@ -236,6 +242,8 @@ export const GoogleCompleteResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 })
 })
@@ -318,6 +326,8 @@ export const GetMeResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 }).and(zod.object({
   "emailVerificado": zod.boolean().optional().describe('O email da conta já foi verificado.'),
@@ -495,7 +505,21 @@ export const UpdateProfileResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
+})
+
+
+/**
+ * @summary Escolher se o perfil mostra o ponto verde «online» (só a própria criadora)
+ */
+export const SetMostrarOnlineBody = zod.object({
+  "mostrar": zod.boolean()
+})
+
+export const SetMostrarOnlineResponse = zod.object({
+  "mostrarOnline": zod.boolean()
 })
 
 
@@ -576,6 +600,8 @@ export const GetUserProfileResponse = zod.object({
   "preferenciaMais18": zod.union([zod.literal('ver'),zod.literal('filtrar'),zod.literal(null)]).nullish().describe('Só na própria conta (\/auth\/me, login, registo). null = ainda não escolheu.'),
   "preferenciaMais18Em": zod.coerce.date().nullish(),
   "quemPodeEscrever": zod.enum(['todos', 'seguidores_assinantes', 'assinantes']).optional().describe('Só na própria conta (\/auth\/me, login, registo). Quem pode iniciar ou continuar mensagens contigo. Só criadores têm valores diferentes de \"todos\".'),
+  "online": zod.boolean().optional().describe('Só no perfil público (GET \/users\/{username}). true só se a conta é de criadora, está ativa, tem «mostrar online» ligado e esteve ativa há menos de 3 minutos; false em todos os outros casos (conta pessoal, perfil privado sem acesso, bloqueio entre as contas). A hora do último acesso nunca é devolvida.'),
+  "mostrarOnline": zod.boolean().optional().describe('Só na própria conta (\/auth\/me, login, registo). Preferência «Mostrar quando estou online» (ligada por defeito).'),
   "criadoEm": zod.coerce.date()
 })
 

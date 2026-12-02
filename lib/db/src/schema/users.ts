@@ -24,6 +24,10 @@ export const usersTable = pgTable("users", {
   tipoConta: tipoContaEnum("tipo_conta").notNull().default("pessoal"),
   verificado: boolean("verificado").notNull().default(false),
   privado: boolean("privado").notNull().default(false),
+  /** Último pedido autenticado bem-sucedido (no máximo 1 escrita por minuto). Só serve para o ponto «online» (3 min); nunca sai da API. */
+  ultimoAcessoEm: timestamp("ultimo_acesso_em"),
+  /** A criadora aceita mostrar o ponto verde «online» no perfil (ligado por defeito). */
+  mostrarOnline: boolean("mostrar_online").notNull().default(true),
   dataNascimento: text("data_nascimento"),
   ativo: boolean("ativo").notNull().default(true),
   role: varchar("role", { length: 20 }).notNull().default("user"),

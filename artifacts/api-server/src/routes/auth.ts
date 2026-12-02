@@ -744,6 +744,8 @@ export function formatUser(user: any, totalPublicacoes: number, totalSeguidores:
     preferenciaMais18Em: user.preferenciaMais18Em?.toISOString?.() ?? null,
     // Quem pode escrever-me (só da própria conta)
     quemPodeEscrever: user.quemPodeEscrever ?? "todos",
+    // Preferência «mostrar quando estou online» (só da própria conta)
+    mostrarOnline: user.mostrarOnline !== false,
     // Email verificado (só da própria conta; o momento exato não se expõe)
     emailVerificado: !!user.emailVerificadoEm,
     // false = conta criada com o Google que ainda não definiu palavra-passe (só da própria conta)

@@ -87,6 +87,8 @@ export * from './messageGorjeta';
 export * from './messageInput';
 export * from './messageInputTipo';
 export * from './messageTipo';
+export * from './mostrarOnlineInput';
+export * from './mostrarOnlineResposta';
 export * from './notification';
 export * from './notificationTipo';
 export * from './okResposta';
