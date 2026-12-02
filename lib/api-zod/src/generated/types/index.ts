@@ -19,6 +19,8 @@ export * from './boasVindasInput';
 export * from './boasVindasInputMidiaTipo';
 export * from './changePasswordInput';
 export * from './colecaoCriadora';
+export * from './colecaoResumoLista';
+export * from './colecoesResumo';
 export * from './comment';
 export * from './commentInput';
 export * from './compradoItem';

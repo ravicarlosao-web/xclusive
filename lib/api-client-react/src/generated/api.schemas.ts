@@ -419,6 +419,20 @@ export interface AssinaturasResposta {
   proximoCursor: number | null;
 }
 
+export interface ColecaoResumoLista {
+  total: number;
+  /**
+     * Até 3 URLs de avatar de criadoras de itens DISPONÍVEIS (nunca de indisponíveis).
+     * @maxItems 3
+     */
+  avatares: string[];
+}
+
+export interface ColecoesResumo {
+  assinaturas: ColecaoResumoLista;
+  comprado: ColecaoResumoLista;
+}
+
 export type CompradoMiniaturaTipo = typeof CompradoMiniaturaTipo[keyof typeof CompradoMiniaturaTipo];
 
 

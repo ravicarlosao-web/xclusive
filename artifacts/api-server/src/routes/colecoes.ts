@@ -1,12 +1,13 @@
 import { Router } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { requireAuth, type AuthRequest } from "../lib/auth";
-import { minhasAssinaturas, meuComprado, type FiltroAssinaturas } from "../lib/colecoes";
+import { minhasAssinaturas, meuComprado, resumoColecoes, type FiltroAssinaturas } from "../lib/colecoes";
 import { erroSeguro } from "../lib/erroSeguro";
 
 /**
  * Coleções (só LEITURA, só do próprio utilizador: o id vem SEMPRE da sessão, nunca do pedido).
  *  - GET /me/assinaturas?estado=todos|ativas|expiradas&cursor=  → as criadoras a que subscreveu (mais recente primeiro) + contagens por estado
+ *  - GET /me/colecoes/resumo                                   → contagem e até 3 avatares (itens disponíveis) de cada lista
  *  - GET /me/comprado?cursor=                                   → os conteúdos (posts PPV) que comprou, do mais recente para o mais antigo
  */
 const router = Router();
@@ -51,6 +52,17 @@ router.get("/me/comprado", requireAuth, limiteColecoes, async (req: AuthRequest,
     res.json(r);
   } catch (err) {
     (req as any).log?.error(erroSeguro(err), "Erro ao listar compras");
+    res.status(500).json({ error: "Erro interno." });
+  }
+});
+
+router.get("/me/colecoes/resumo", requireAuth, limiteColecoes, async (req: AuthRequest, res): Promise<void> => {
+  try {
+    const r = await resumoColecoes(req.userId!);
+    res.set("Cache-Control", "no-store");
+    res.json(r);
+  } catch (err) {
+    (req as any).log?.error(erroSeguro(err), "Erro ao resumir coleções");
     res.status(500).json({ error: "Erro interno." });
   }
 });

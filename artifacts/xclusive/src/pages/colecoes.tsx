@@ -1,40 +1,38 @@
 import { useEffect } from 'react';
-import { useLocation } from 'wouter';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useAuth } from '@/contexts/AuthContext';
-import { ColunaDescobrir } from '@/components/feed/ColunaDescobrir';
+import { Link, useLocation } from 'wouter';
+import { ArrowLeft } from 'lucide-react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { ListasColecoes, type ListaId } from '@/components/colecoes/ListasColecoes';
 import { Assinaturas } from '@/components/colecoes/Assinaturas';
 import { Comprado } from '@/components/colecoes/Comprado';
 
-/** Coleções (só leitura): /colecoes → /colecoes/assinaturas · /colecoes/comprado. Cada separador é uma rota. */
+const TITULOS: Record<ListaId, string> = { assinaturas: 'Assinaturas', comprado: 'Comprado' };
+
+/**
+ * Coleções: um hub de duas colunas (como as Mensagens: sem coluna lateral direita).
+ *  lg+  : listas à esquerda (~320 px) e detalhe à direita; /colecoes redireciona para /colecoes/assinaturas.
+ *  <lg  : /colecoes mostra só as listas; /colecoes/assinaturas e /colecoes/comprado mostram só o detalhe (seta de voltar às listas).
+ */
 export default function Colecoes() {
   const [location, setLocation] = useLocation();
-  const { isMockMode } = useAuth();
-  const separador = location.startsWith('/colecoes/comprado') ? 'comprado' : 'assinaturas';
-  useEffect(() => { if (location === '/colecoes' || location === '/colecoes/') setLocation('/colecoes/assinaturas', { replace: true }); }, [location, setLocation]);
-  useEffect(() => { document.title = separador === 'comprado' ? 'Coleções · Comprado' : 'Coleções · Assinaturas'; }, [separador]);
+  const largo = useMediaQuery('(min-width: 1024px)');
+  const lista: ListaId | null = location.startsWith('/colecoes/comprado') ? 'comprado' : location.startsWith('/colecoes/assinaturas') ? 'assinaturas' : null;
+  useEffect(() => { if (largo && lista === null) setLocation('/colecoes/assinaturas', { replace: true }); }, [largo, lista, setLocation]);
+  useEffect(() => { document.title = lista ? `Coleções · ${TITULOS[lista]}` : 'Coleções'; }, [lista]);
+  const voltarAtras = () => { if (window.history.length > 1) window.history.back(); else setLocation('/home'); };
 
   return (
-    // Mesmo contentor e mesma coluna central do Início, Explorar e Notificações (+ a coluna direita de descoberta em lg+)
-    <div className="flex justify-center w-full max-w-screen-xl mx-auto gap-12 px-0 sm:px-4 md:pr-1.5">
-    <div className="w-full min-w-0 max-w-[640px] shrink sm:border-x sm:border-border min-h-[100dvh]" data-testid="colecoes-pagina">
-      <Tabs value={separador} onValueChange={(v) => setLocation(`/colecoes/${v}`)}>
-      <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 pt-4 backdrop-blur">
-        <h1 className="text-xl font-bold">Coleções</h1>
-        <div className="mt-2">
-          <TabsList aria-label="Coleções" className="grid h-auto w-full grid-cols-2 gap-0 rounded-none bg-transparent p-0">
-            {[['assinaturas', 'Assinaturas'], ['comprado', 'Comprado']].map(([v, r]) => (
-              <TabsTrigger key={v} value={v} data-testid={`separador-${v}`}
-                className="min-h-[44px] rounded-none border-b-2 border-transparent bg-transparent px-2 py-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none focus-visible:ring-2 focus-visible:ring-ring">{r}</TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-      </header>
-      <TabsContent value="assinaturas" className="pb-8 pt-3 focus-visible:outline-none"><Assinaturas /></TabsContent>
-      <TabsContent value="comprado" className="pb-8 pt-3 focus-visible:outline-none"><Comprado /></TabsContent>
-      </Tabs>
-    </div>
-    <ColunaDescobrir semDados={isMockMode} />
+    <div className="flex min-h-[100dvh] flex-col bg-background lg:h-[100dvh] lg:flex-row" data-testid="colecoes-pagina">
+      {(largo || lista === null) && <ListasColecoes ativa={lista} onVoltar={voltarAtras} />}
+      {lista && (
+        <section aria-labelledby="colecoes-titulo-id" data-testid="colecoes-detalhe" className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto">
+          <header className="sticky top-0 z-10 flex h-16 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur lg:px-4">
+            <Link href="/colecoes" aria-label="Voltar às listas" data-testid="colecoes-voltar" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></Link>
+            {largo ? <h2 id="colecoes-titulo-id" className="px-2 text-lg font-bold lg:px-0" data-testid="colecoes-titulo">{TITULOS[lista]}</h2> : <h1 id="colecoes-titulo-id" className="px-2 text-lg font-bold" data-testid="colecoes-titulo">{TITULOS[lista]}</h1>}
+          </header>
+          <div className="pb-8 pt-3">{lista === 'comprado' ? <Comprado /> : <Assinaturas />}</div>
+        </section>
+      )}
     </div>
   );
 }
