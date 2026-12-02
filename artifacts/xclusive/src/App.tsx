@@ -25,6 +25,8 @@ import Notifications from '@/pages/notifications';
 import Settings from '@/pages/settings';
 import Monetization from '@/pages/monetization';
 import BoasVindas from '@/pages/boas-vindas';
+import Colecoes from '@/pages/colecoes';
+import { guardarDestinoDepoisDoLogin } from '@/lib/voltarDepoisLogin';
 import Destaque from '@/pages/destaque';
 import DestaquesGestao from '@/pages/destaques-gestao';
 import Onboarding from '@/pages/onboarding';
@@ -79,10 +81,11 @@ function FullscreenProtectedRoute({ component: Component, path }: { component: a
 
 function ProtectedRoute({ component: Component, ...rest }: { component: any, path: string }) {
   const { isAuthenticated, isLoading, erroLigacao, tentarNovamente } = useAuth();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated && !erroLigacao) {
+      guardarDestinoDepoisDoLogin(location);   // só /colecoes…: depois de entrar, volta aqui
       setLocation('/login');
     }
   }, [isLoading, isAuthenticated, erroLigacao, setLocation]);
@@ -153,6 +156,9 @@ function Router() {
       <Route path="/mensagens">{(params) => <ProtectedRoute component={MessagesList} path="/mensagens" />}</Route>
       <Route path="/mensagens/:id">{(params) => <ProtectedRoute component={MessageThread} path="/mensagens/:id" />}</Route>
       <Route path="/notificacoes">{(params) => <ProtectedRoute component={Notifications} path="/notificacoes" />}</Route>
+      <Route path="/colecoes">{() => <ProtectedRoute component={Colecoes} path="/colecoes" />}</Route>
+      <Route path="/colecoes/assinaturas">{() => <ProtectedRoute component={Colecoes} path="/colecoes/assinaturas" />}</Route>
+      <Route path="/colecoes/comprado">{() => <ProtectedRoute component={Colecoes} path="/colecoes/comprado" />}</Route>
       <Route path="/perfil/:username/destaques/:id">{() => <ProtectedRoute component={Destaque} path="/perfil/:username/destaques/:id" />}</Route>
       <Route path="/perfil/:username">{(params) => <ProtectedRoute component={Profile} path="/perfil/:username" />}</Route>
       <Route path="/definicoes">{(params) => <ProtectedRoute component={Settings} path="/definicoes" />}</Route>

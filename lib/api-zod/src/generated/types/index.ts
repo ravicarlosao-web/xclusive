@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './assinaturaItem';
+export * from './assinaturaItemEstado';
+export * from './assinaturasContagens';
+export * from './assinaturasResposta';
 export * from './authResponse';
 export * from './boasVindasAtivaInput';
 export * from './boasVindasConfig';
@@ -13,8 +17,14 @@ export * from './boasVindasConfigMidiaTipo';
 export * from './boasVindasInput';
 export * from './boasVindasInputMidiaTipo';
 export * from './changePasswordInput';
+export * from './colecaoCriadora';
 export * from './comment';
 export * from './commentInput';
+export * from './compradoItem';
+export * from './compradoMiniatura';
+export * from './compradoMiniaturaTipo';
+export * from './compradoPost';
+export * from './compradoResposta';
 export * from './confirmEmailInput';
 export * from './conversation';
 export * from './conversationInput';
@@ -59,6 +69,9 @@ export * from './getExploreParams';
 export * from './getFeedFiltro';
 export * from './getFeedParams';
 export * from './getMessagesParams';
+export * from './getMeuCompradoParams';
+export * from './getMinhasAssinaturasEstado';
+export * from './getMinhasAssinaturasParams';
 export * from './getNotificationsParams';
 export * from './getUserPostsParams';
 export * from './googleCompletarInput';

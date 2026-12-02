@@ -20,6 +20,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AssinaturasResposta,
   AuthResponse,
   BoasVindasAtivaInput,
   BoasVindasConfig,
@@ -27,6 +28,7 @@ import type {
   ChangePasswordInput,
   Comment,
   CommentInput,
+  CompradoResposta,
   ConfirmEmailInput,
   Conversation,
   ConversationInput,
@@ -56,6 +58,8 @@ import type {
   GetExploreParams,
   GetFeedParams,
   GetMessagesParams,
+  GetMeuCompradoParams,
+  GetMinhasAssinaturasParams,
   GetNotificationsParams,
   GetUserPostsParams,
   GoogleCompletarInput,
@@ -1758,6 +1762,174 @@ export const useSetMostrarOnline = <TError = ErrorType<void>,
       > => {
       return useMutation(getSetMostrarOnlineMutationOptions(options));
     }
+
+export const getGetMinhasAssinaturasUrl = (params?: GetMinhasAssinaturasParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/me/assinaturas?${stringifiedParams}` : `/api/me/assinaturas`
+}
+
+/**
+ * @summary As criadoras a que o utilizador autenticado subscreveu (só leitura, só as dele)
+ */
+export const getMinhasAssinaturas = async (params?: GetMinhasAssinaturasParams, options?: Parameters<typeof customFetch>[1]): Promise<AssinaturasResposta> => {
+
+  return customFetch<AssinaturasResposta>(getGetMinhasAssinaturasUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMinhasAssinaturasQueryKey = (params?: GetMinhasAssinaturasParams,) => {
+    return [
+    `/api/me/assinaturas`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMinhasAssinaturasQueryOptions = <TData = Awaited<ReturnType<typeof getMinhasAssinaturas>>, TError = ErrorType<void>>(params?: GetMinhasAssinaturasParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMinhasAssinaturas>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMinhasAssinaturasQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMinhasAssinaturas>>> = ({ signal }) => getMinhasAssinaturas(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMinhasAssinaturas>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMinhasAssinaturasQueryResult = NonNullable<Awaited<ReturnType<typeof getMinhasAssinaturas>>>
+export type GetMinhasAssinaturasQueryError = ErrorType<void>
+
+
+/**
+ * @summary As criadoras a que o utilizador autenticado subscreveu (só leitura, só as dele)
+ */
+
+export function useGetMinhasAssinaturas<TData = Awaited<ReturnType<typeof getMinhasAssinaturas>>, TError = ErrorType<void>>(
+ params?: GetMinhasAssinaturasParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMinhasAssinaturas>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMinhasAssinaturasQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMeuCompradoUrl = (params?: GetMeuCompradoParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/me/comprado?${stringifiedParams}` : `/api/me/comprado`
+}
+
+/**
+ * @summary Os conteúdos (posts PPV) que o utilizador autenticado comprou (só leitura, só os dele)
+ */
+export const getMeuComprado = async (params?: GetMeuCompradoParams, options?: Parameters<typeof customFetch>[1]): Promise<CompradoResposta> => {
+
+  return customFetch<CompradoResposta>(getGetMeuCompradoUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMeuCompradoQueryKey = (params?: GetMeuCompradoParams,) => {
+    return [
+    `/api/me/comprado`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMeuCompradoQueryOptions = <TData = Awaited<ReturnType<typeof getMeuComprado>>, TError = ErrorType<void>>(params?: GetMeuCompradoParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeuComprado>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMeuCompradoQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMeuComprado>>> = ({ signal }) => getMeuComprado(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMeuComprado>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMeuCompradoQueryResult = NonNullable<Awaited<ReturnType<typeof getMeuComprado>>>
+export type GetMeuCompradoQueryError = ErrorType<void>
+
+
+/**
+ * @summary Os conteúdos (posts PPV) que o utilizador autenticado comprou (só leitura, só os dele)
+ */
+
+export function useGetMeuComprado<TData = Awaited<ReturnType<typeof getMeuComprado>>, TError = ErrorType<void>>(
+ params?: GetMeuCompradoParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeuComprado>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMeuCompradoQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetBlockedUsersUrl = (params?: GetBlockedUsersParams,) => {
   const normalizedParams = new URLSearchParams();
