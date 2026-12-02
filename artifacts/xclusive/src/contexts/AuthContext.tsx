@@ -1,3 +1,4 @@
+import { consumirDestinoDepoisDoLogin } from '@/lib/voltarDepoisLogin';
 import { createContext, useContext, ReactNode, useEffect, useState, useCallback } from 'react';
 import { useLocation } from 'wouter';
 import {
@@ -605,7 +606,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsMockMode(false);
       setToken(response.token);
       queryClient.setQueryData(['/api/auth/me'], response.user);
-      setLocation('/home');
+      setLocation(consumirDestinoDepoisDoLogin());
       return;
     } catch (apiError: any) {
       const apiStatus: number | undefined = apiError?.response?.status ?? apiError?.status;

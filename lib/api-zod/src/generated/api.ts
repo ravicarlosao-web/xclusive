@@ -524,6 +524,73 @@ export const SetMostrarOnlineResponse = zod.object({
 
 
 /**
+ * @summary As criadoras a que o utilizador autenticado subscreveu (só leitura, só as dele)
+ */
+export const GetMinhasAssinaturasQueryParams = zod.object({
+  "estado": zod.enum(['todos', 'ativas', 'expiradas']).optional(),
+  "cursor": zod.coerce.string().optional()
+})
+
+export const GetMinhasAssinaturasResponse = zod.object({
+  "contagens": zod.object({
+  "todos": zod.int(),
+  "ativas": zod.int(),
+  "expiradas": zod.int()
+}),
+  "itens": zod.array(zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['ativa', 'cancelada', 'expirada']).describe('Estado efetivo (o que já passou da data conta como expirada).'),
+  "gratuita": zod.boolean(),
+  "inicioEm": zod.coerce.date(),
+  "renovaEm": zod.coerce.date().nullable().describe('Só nas ativas pagas.'),
+  "acessoAte": zod.coerce.date().nullable().describe('Só nas canceladas com acesso.'),
+  "terminouEm": zod.coerce.date().nullable(),
+  "disponivel": zod.boolean().describe('false se a criadora está suspensa ou há bloqueio entre as contas (sem dados da criadora).'),
+  "criadora": zod.union([zod.object({
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "verificado": zod.boolean()
+}),zod.null()])
+})),
+  "proximoCursor": zod.int().nullable()
+})
+
+
+/**
+ * @summary Os conteúdos (posts PPV) que o utilizador autenticado comprou (só leitura, só os dele)
+ */
+export const GetMeuCompradoQueryParams = zod.object({
+  "cursor": zod.coerce.string().optional()
+})
+
+export const GetMeuCompradoResponse = zod.object({
+  "itens": zod.array(zod.object({
+  "id": zod.int(),
+  "compradoEm": zod.coerce.date(),
+  "valor": zod.number(),
+  "disponivel": zod.boolean().describe('false se o post foi removido, a criadora está suspensa, há bloqueio ou o post +18 não é permitido a este utilizador (sem criadora, post nem media).'),
+  "criadora": zod.union([zod.object({
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "verificado": zod.boolean()
+}),zod.null()]),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "tipo": zod.string(),
+  "legenda": zod.string().nullable(),
+  "miniatura": zod.union([zod.object({
+  "url": zod.string(),
+  "tipo": zod.enum(['imagem', 'video'])
+}),zod.null()]).describe('Só se o utilizador tem acesso ao post (mesma regra do resto da app).')
+}),zod.null()])
+})),
+  "proximoCursor": zod.int().nullable()
+})
+
+
+/**
  * @summary Contas bloqueadas pelo utilizador autenticado
  */
 export const GetBlockedUsersQueryParams = zod.object({

@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'wouter';
 import { useAuth } from '@/contexts/AuthContext';
-import { Home, Compass, Mail, Heart, PlusSquare, BarChart, Menu, LogOut, Settings, User as UserIcon, Sparkles, Plus, Radio, Sun, Moon } from 'lucide-react';
+import { Home, Compass, Mail, Heart, PlusSquare, BarChart, Menu, LogOut, Settings, User as UserIcon, Sparkles, Plus, Radio, Sun, Moon, Library } from 'lucide-react';
 import { useTema } from '@/hooks/useTema';
 import { useDesktop } from '@/hooks/useDesktop';
 import { useScrollCentro } from '@/hooks/useScrollCentro';
@@ -47,6 +47,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { name: 'Explorar', path: '/explorar', icon: Compass },
     { name: 'Mensagens', path: '/mensagens', icon: Mail, badge: msgBadge },
     { name: 'Notificações', path: '/notificacoes', icon: Heart, badge: notifBadge },
+    // Coleções: qualquer conta com sessão (a administração usa o painel próprio)
+    ...(user && !['admin', 'superadmin'].includes(String((user as { role?: string }).role ?? '')) ? [{ name: 'Coleções', path: '/colecoes', icon: Library, badge: undefined as number | undefined }] : []),
   ];
 
   const comRodape = ROTAS_COM_RODAPE.some((r) => (r.endsWith('/') ? location.startsWith(r) : location === r || location.startsWith(r + '/')));

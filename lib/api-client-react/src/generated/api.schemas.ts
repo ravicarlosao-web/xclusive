@@ -345,6 +345,100 @@ export interface MostrarOnlineResposta {
   mostrarOnline: boolean;
 }
 
+export interface ColecaoCriadora {
+  username: string;
+  nomeExibicao: string;
+  /** @nullable */
+  avatarUrl: string | null;
+  verificado: boolean;
+}
+
+/**
+ * Estado efetivo (o que já passou da data conta como expirada).
+ */
+export type AssinaturaItemEstado = typeof AssinaturaItemEstado[keyof typeof AssinaturaItemEstado];
+
+
+export const AssinaturaItemEstado = {
+  ativa: 'ativa',
+  cancelada: 'cancelada',
+  expirada: 'expirada',
+} as const;
+
+export interface AssinaturaItem {
+  id: number;
+  /** Estado efetivo (o que já passou da data conta como expirada). */
+  estado: AssinaturaItemEstado;
+  gratuita: boolean;
+  inicioEm: string;
+  /**
+     * Só nas ativas pagas.
+     * @nullable
+     */
+  renovaEm: string | null;
+  /**
+     * Só nas canceladas com acesso.
+     * @nullable
+     */
+  acessoAte: string | null;
+  /** @nullable */
+  terminouEm: string | null;
+  /** false se a criadora está suspensa ou há bloqueio entre as contas (sem dados da criadora). */
+  disponivel: boolean;
+  criadora: ColecaoCriadora | null;
+}
+
+export interface AssinaturasContagens {
+  todos: number;
+  ativas: number;
+  expiradas: number;
+}
+
+export interface AssinaturasResposta {
+  contagens: AssinaturasContagens;
+  itens: AssinaturaItem[];
+  /** @nullable */
+  proximoCursor: number | null;
+}
+
+export type CompradoMiniaturaTipo = typeof CompradoMiniaturaTipo[keyof typeof CompradoMiniaturaTipo];
+
+
+export const CompradoMiniaturaTipo = {
+  imagem: 'imagem',
+  video: 'video',
+} as const;
+
+export interface CompradoMiniatura {
+  url: string;
+  tipo: CompradoMiniaturaTipo;
+}
+
+export interface CompradoPost {
+  id: number;
+  tipo: string;
+  /** @nullable */
+  legenda: string | null;
+  /** Só se o utilizador tem acesso ao post (mesma regra do resto da app). */
+  miniatura: CompradoMiniatura | null;
+}
+
+export interface CompradoItem {
+  id: number;
+  compradoEm: string;
+  valor: number;
+  /** false se o post foi removido, a criadora está suspensa, há bloqueio ou o post +18 não é permitido a este utilizador (sem criadora, post nem media). */
+  disponivel: boolean;
+  criadora: ColecaoCriadora | null;
+  post: CompradoPost | null;
+}
+
+export interface CompradoResposta {
+  itens: CompradoItem[];
+  /** @nullable */
+  proximoCursor: number | null;
+}
+
 export interface UserSummary {
   id: number;
   username: string;
@@ -1230,6 +1324,24 @@ export interface SubscriptionInput {
   /** Preço que o utilizador viu no UI antes de confirmar. O servidor rejeita o pedido (409) se o preço do plano tiver sido alterado entretanto, evitando débitos silenciosos por race condition. */
   precoEsperado: number;
 }
+
+export type GetMinhasAssinaturasParams = {
+estado?: GetMinhasAssinaturasEstado;
+cursor?: string;
+};
+
+export type GetMinhasAssinaturasEstado = typeof GetMinhasAssinaturasEstado[keyof typeof GetMinhasAssinaturasEstado];
+
+
+export const GetMinhasAssinaturasEstado = {
+  todos: 'todos',
+  ativas: 'ativas',
+  expiradas: 'expiradas',
+} as const;
+
+export type GetMeuCompradoParams = {
+cursor?: string;
+};
 
 export type GetBlockedUsersParams = {
 page?: number;

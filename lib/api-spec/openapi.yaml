@@ -19,6 +19,7 @@ tags:
   - name: highlights
   - name: creator
   - name: wallet
+  - name: colecoes
 
 paths:
   /healthz:
@@ -566,6 +567,58 @@ paths:
           description: Pedido inválido
         "403":
           description: Só as criadoras (código so_criadoras)
+
+  /me/assinaturas:
+    get:
+      operationId: getMinhasAssinaturas
+      tags: [colecoes]
+      summary: As criadoras a que o utilizador autenticado subscreveu (só leitura, só as dele)
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [todos, ativas, expiradas]
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Subscrições (mais recente primeiro, 20 por página) e contagens por estado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssinaturasResposta"
+        "400":
+          description: Filtro ou cursor inválido
+        "401":
+          description: Sem sessão
+
+  /me/comprado:
+    get:
+      operationId: getMeuComprado
+      tags: [colecoes]
+      summary: Os conteúdos (posts PPV) que o utilizador autenticado comprou (só leitura, só os dele)
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Compras (mais recente primeiro, 20 por página)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompradoResposta"
+        "400":
+          description: Cursor inválido
+        "401":
+          description: Sem sessão
 
   /users/me/blocks:
     get:
@@ -2395,6 +2448,137 @@ components:
       properties:
         mostrarOnline:
           type: boolean
+
+    ColecaoCriadora:
+      type: object
+      required: [username, nomeExibicao, avatarUrl, verificado]
+      properties:
+        username:
+          type: string
+        nomeExibicao:
+          type: string
+        avatarUrl:
+          type: ["string", "null"]
+        verificado:
+          type: boolean
+
+    AssinaturaItem:
+      type: object
+      required: [id, estado, gratuita, inicioEm, renovaEm, acessoAte, terminouEm, disponivel, criadora]
+      properties:
+        id:
+          type: integer
+        estado:
+          description: Estado efetivo (o que já passou da data conta como expirada).
+          type: string
+          enum: [ativa, cancelada, expirada]
+        gratuita:
+          type: boolean
+        inicioEm:
+          type: string
+          format: date-time
+        renovaEm:
+          description: Só nas ativas pagas.
+          type: ["string", "null"]
+          format: date-time
+        acessoAte:
+          description: Só nas canceladas com acesso.
+          type: ["string", "null"]
+          format: date-time
+        terminouEm:
+          type: ["string", "null"]
+          format: date-time
+        disponivel:
+          description: false se a criadora está suspensa ou há bloqueio entre as contas (sem dados da criadora).
+          type: boolean
+        criadora:
+          oneOf:
+            - $ref: "#/components/schemas/ColecaoCriadora"
+            - type: "null"
+
+    AssinaturasContagens:
+      type: object
+      required: [todos, ativas, expiradas]
+      properties:
+        todos:
+          type: integer
+        ativas:
+          type: integer
+        expiradas:
+          type: integer
+
+    AssinaturasResposta:
+      type: object
+      required: [contagens, itens, proximoCursor]
+      properties:
+        contagens:
+          $ref: "#/components/schemas/AssinaturasContagens"
+        itens:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssinaturaItem"
+        proximoCursor:
+          type: ["integer", "null"]
+
+    CompradoMiniatura:
+      type: object
+      required: [url, tipo]
+      properties:
+        url:
+          type: string
+        tipo:
+          type: string
+          enum: [imagem, video]
+
+    CompradoPost:
+      type: object
+      required: [id, tipo, legenda, miniatura]
+      properties:
+        id:
+          type: integer
+        tipo:
+          type: string
+        legenda:
+          type: ["string", "null"]
+        miniatura:
+          description: Só se o utilizador tem acesso ao post (mesma regra do resto da app).
+          oneOf:
+            - $ref: "#/components/schemas/CompradoMiniatura"
+            - type: "null"
+
+    CompradoItem:
+      type: object
+      required: [id, compradoEm, valor, disponivel, criadora, post]
+      properties:
+        id:
+          type: integer
+        compradoEm:
+          type: string
+          format: date-time
+        valor:
+          type: number
+        disponivel:
+          description: false se o post foi removido, a criadora está suspensa, há bloqueio ou o post +18 não é permitido a este utilizador (sem criadora, post nem media).
+          type: boolean
+        criadora:
+          oneOf:
+            - $ref: "#/components/schemas/ColecaoCriadora"
+            - type: "null"
+        post:
+          oneOf:
+            - $ref: "#/components/schemas/CompradoPost"
+            - type: "null"
+
+    CompradoResposta:
+      type: object
+      required: [itens, proximoCursor]
+      properties:
+        itens:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompradoItem"
+        proximoCursor:
+          type: ["integer", "null"]
 
     UserSummary:
       type: object

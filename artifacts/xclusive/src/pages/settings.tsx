@@ -54,7 +54,7 @@ export default function Settings() {
   const updateProfile = useUpdateProfile();
   const { toast } = useToast();
   const { tema, definir: definirTema } = useTema();
-  const [seccao, setSeccao] = useState<string>('profile');
+  const [seccao, setSeccao] = useState<string>(() => { try { const a = new URLSearchParams(window.location.search).get('aba'); return a === 'subscricoes' ? a : 'profile'; } catch { return 'profile'; } });   // «Gerir» das Coleções leva à aba das subscrições
   // lg para cima: o menu das secções vai para a coluna direita; abaixo: fila de pílulas por baixo do cabeçalho
   const largo = useMediaQuery('(min-width: 1024px)');
   const colunaRef = useColunaParada<HTMLElement>(largo);
