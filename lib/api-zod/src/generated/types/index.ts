@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './assinaturaCriadora';
 export * from './assinaturaItem';
 export * from './assinaturaItemEstado';
 export * from './assinaturasContagens';

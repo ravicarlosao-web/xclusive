@@ -1,9 +1,11 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
-import { db, usersTable, userBlocksTable, subscriptionsTable, purchasesTable, postsTable } from "@workspace/db";
+import { db, usersTable, userBlocksTable, subscriptionsTable, subscriptionPlansTable, purchasesTable, postsTable } from "@workspace/db";
 import { lerVisualizador, postVisivelPara } from "./conteudoMais18";
 import { formatarPostsEmLote } from "./feed";
 import { eContaAdmin } from "./contasPublicas";
 import { urlMedia } from "./storage";
+import { onlineParaVisualizador } from "./presenca";
+import { canViewPrivateContent } from "../routes/users";
 
 /**
  * «Coleções» (só leitura): as subscrições e as compras (PPV) de QUEM TEM SESSÃO. Nunca aceita id de outro utilizador.
@@ -14,8 +16,10 @@ export const COLECOES = { PAGINA: 20 } as const;
 export type FiltroAssinaturas = "todos" | "ativas" | "expiradas";
 
 export interface CriadoraResumo { username: string; nomeExibicao: string; avatarUrl: string | null; verificado: boolean }
+/** Nas assinaturas, a criadora traz ainda o id (para abrir a conversa), a capa pública e o booleano «online» (nunca a hora do último acesso). */
+export interface CriadoraAssinatura extends CriadoraResumo { id: number; capaUrl: string | null; online: boolean }
 
-type LinhaCriadora = { id: number; username: string; nomeExibicao: string; avatarUrl: string | null; verificado: boolean; ativo: boolean; role: string };
+type LinhaCriadora = { id: number; username: string; nomeExibicao: string; avatarUrl: string | null; capaUrl: string | null; verificado: boolean; ativo: boolean; role: string; tipoConta: string; privado: boolean | null; mostrarOnline: boolean; ultimoAcessoEm: Date | null };
 
 const resumo = (u: LinhaCriadora): CriadoraResumo => ({ username: u.username, nomeExibicao: u.nomeExibicao, avatarUrl: urlMedia(u.avatarUrl), verificado: u.verificado });
 
@@ -29,10 +33,16 @@ async function bloqueadasEntre(userId: number, ids: number[]): Promise<Set<numbe
 
 async function criadorasDisponiveis(userId: number, ids: number[]): Promise<Map<number, LinhaCriadora>> {
   if (ids.length === 0) return new Map();
-  const us = await db.select({ id: usersTable.id, username: usersTable.username, nomeExibicao: usersTable.nomeExibicao, avatarUrl: usersTable.avatarUrl, verificado: usersTable.verificado, ativo: usersTable.ativo, role: usersTable.role })
+  const us = await db.select({ id: usersTable.id, username: usersTable.username, nomeExibicao: usersTable.nomeExibicao, avatarUrl: usersTable.avatarUrl, capaUrl: usersTable.capaUrl, verificado: usersTable.verificado, ativo: usersTable.ativo, role: usersTable.role, tipoConta: usersTable.tipoConta, privado: usersTable.privado, mostrarOnline: usersTable.mostrarOnline, ultimoAcessoEm: usersTable.ultimoAcessoEm })
     .from(usersTable).where(inArray(usersTable.id, ids));
   const bloq = await bloqueadasEntre(userId, ids);
   return new Map(us.filter((u) => u.ativo && !eContaAdmin(u) && !bloq.has(u.id)).map((u) => [u.id, u]));
+}
+
+/** Capa pública, avatar e «online» (mesma função e regras da presença do perfil: criadora ativa, «mostrar online» ligado, perfil privado acessível, sem bloqueio). */
+async function comoAssinatura(userId: number, u: LinhaCriadora): Promise<CriadoraAssinatura> {
+  const podeVer = await canViewPrivateContent({ id: u.id, privado: u.privado }, userId);
+  return { ...resumo(u), id: u.id, capaUrl: urlMedia(u.capaUrl), online: await onlineParaVisualizador(u, userId, podeVer) };
 }
 
 export async function minhasAssinaturas(userId: number, filtro: FiltroAssinaturas, cursor: number | null) {
@@ -53,6 +63,11 @@ export async function minhasAssinaturas(userId: number, filtro: FiltroAssinatura
   const pagina = filtradas.slice(0, COLECOES.PAGINA);
   const proximoCursor = filtradas.length > COLECOES.PAGINA ? pagina[pagina.length - 1].s.id : null;
   const criadoras = await criadorasDisponiveis(userId, [...new Set(pagina.map((x) => x.s.criadorId))]);
+  const planos = new Map<number, number>();
+  const planoIds = [...new Set(pagina.map((x) => x.s.planoId).filter((x): x is number => x !== null))];
+  if (planoIds.length) for (const p of await db.select({ id: subscriptionPlansTable.id, preco: subscriptionPlansTable.preco }).from(subscriptionPlansTable).where(inArray(subscriptionPlansTable.id, planoIds))) planos.set(p.id, parseFloat(String(p.preco)));
+  const presenca = new Map<number, CriadoraAssinatura>();
+  for (const [id, u] of criadoras) presenca.set(id, await comoAssinatura(userId, u));
   const itens = pagina.map(({ s, temAcesso, estado }) => {
     const c = criadoras.get(s.criadorId);
     const fim = s.renovacaoEm;
@@ -64,8 +79,10 @@ export async function minhasAssinaturas(userId: number, filtro: FiltroAssinatura
       renovaEm: estado === "ativa" && fim ? fim.toISOString() : null,
       acessoAte: estado === "cancelada" && fim ? fim.toISOString() : null,
       terminouEm: !temAcesso && fim ? fim.toISOString() : null,
+      // Preço mensal do plano da subscrição; null = gratuita (sem data de fim) ou sem plano. Só nas disponíveis.
+      precoMensal: c && fim && s.planoId !== null ? (planos.get(s.planoId) ?? null) : null,
       disponivel: !!c,
-      criadora: c ? resumo(c) : null,
+      criadora: c ? presenca.get(s.criadorId)! : null,
     };
   });
   return { contagens, itens, proximoCursor };
