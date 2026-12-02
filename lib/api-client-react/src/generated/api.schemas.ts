@@ -354,6 +354,19 @@ export interface ColecaoCriadora {
 }
 
 /**
+ * A criadora de uma assinatura disponível. «online» é só um booleano (mesma regra da presença do perfil); a hora do último acesso nunca é devolvida.
+ */
+export type AssinaturaCriadora = ColecaoCriadora & ({
+  id: number;
+  /**
+     * A mesma capa que o perfil público já expõe.
+     * @nullable
+     */
+  capaUrl: string | null;
+  online: boolean;
+});
+
+/**
  * Estado efetivo (o que já passou da data conta como expirada).
  */
 export type AssinaturaItemEstado = typeof AssinaturaItemEstado[keyof typeof AssinaturaItemEstado];
@@ -370,6 +383,11 @@ export interface AssinaturaItem {
   /** Estado efetivo (o que já passou da data conta como expirada). */
   estado: AssinaturaItemEstado;
   gratuita: boolean;
+  /**
+     * Preço mensal (Kz) do plano da subscrição. null se gratuita, sem plano ou indisponível.
+     * @nullable
+     */
+  precoMensal: number | null;
   inicioEm: string;
   /**
      * Só nas ativas pagas.
@@ -385,7 +403,7 @@ export interface AssinaturaItem {
   terminouEm: string | null;
   /** false se a criadora está suspensa ou há bloqueio entre as contas (sem dados da criadora). */
   disponivel: boolean;
-  criadora: ColecaoCriadora | null;
+  criadora: AssinaturaCriadora | null;
 }
 
 export interface AssinaturasContagens {

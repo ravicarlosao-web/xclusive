@@ -541,6 +541,7 @@ export const GetMinhasAssinaturasResponse = zod.object({
   "id": zod.int(),
   "estado": zod.enum(['ativa', 'cancelada', 'expirada']).describe('Estado efetivo (o que já passou da data conta como expirada).'),
   "gratuita": zod.boolean(),
+  "precoMensal": zod.number().nullable().describe('Preço mensal (Kz) do plano da subscrição. null se gratuita, sem plano ou indisponível.'),
   "inicioEm": zod.coerce.date(),
   "renovaEm": zod.coerce.date().nullable().describe('Só nas ativas pagas.'),
   "acessoAte": zod.coerce.date().nullable().describe('Só nas canceladas com acesso.'),
@@ -551,7 +552,11 @@ export const GetMinhasAssinaturasResponse = zod.object({
   "nomeExibicao": zod.string(),
   "avatarUrl": zod.string().nullable(),
   "verificado": zod.boolean()
-}),zod.null()])
+}).and(zod.object({
+  "id": zod.int(),
+  "capaUrl": zod.string().nullable().describe('A mesma capa que o perfil público já expõe.'),
+  "online": zod.boolean()
+})).describe('A criadora de uma assinatura disponível. «online» é só um booleano (mesma regra da presença do perfil); a hora do último acesso nunca é devolvida.'),zod.null()])
 })),
   "proximoCursor": zod.int().nullable()
 })

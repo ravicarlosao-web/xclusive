@@ -5,14 +5,19 @@
  * Xclusive API
  * OpenAPI spec version: 0.1.0
  */
+import type { AssinaturaCriadora } from './assinaturaCriadora';
 import type { AssinaturaItemEstado } from './assinaturaItemEstado';
-import type { ColecaoCriadora } from './colecaoCriadora';
 
 export interface AssinaturaItem {
   id: number;
   /** Estado efetivo (o que já passou da data conta como expirada). */
   estado: AssinaturaItemEstado;
   gratuita: boolean;
+  /**
+     * Preço mensal (Kz) do plano da subscrição. null se gratuita, sem plano ou indisponível.
+     * @nullable
+     */
+  precoMensal: number | null;
   inicioEm: Date;
   /**
      * Só nas ativas pagas.
@@ -28,5 +33,5 @@ export interface AssinaturaItem {
   terminouEm: Date | null;
   /** false se a criadora está suspensa ou há bloqueio entre as contas (sem dados da criadora). */
   disponivel: boolean;
-  criadora: ColecaoCriadora | null;
+  criadora: AssinaturaCriadora | null;
 }

@@ -1,18 +1,23 @@
 import { useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/contexts/AuthContext';
+import { ColunaDescobrir } from '@/components/feed/ColunaDescobrir';
 import { Assinaturas } from '@/components/colecoes/Assinaturas';
 import { Comprado } from '@/components/colecoes/Comprado';
 
 /** Coleções (só leitura): /colecoes → /colecoes/assinaturas · /colecoes/comprado. Cada separador é uma rota. */
 export default function Colecoes() {
   const [location, setLocation] = useLocation();
+  const { isMockMode } = useAuth();
   const separador = location.startsWith('/colecoes/comprado') ? 'comprado' : 'assinaturas';
   useEffect(() => { if (location === '/colecoes' || location === '/colecoes/') setLocation('/colecoes/assinaturas', { replace: true }); }, [location, setLocation]);
   useEffect(() => { document.title = separador === 'comprado' ? 'Coleções · Comprado' : 'Coleções · Assinaturas'; }, [separador]);
 
   return (
-    <div className="mx-auto w-full max-w-[640px] min-h-[100dvh] sm:border-x sm:border-border" data-testid="colecoes-pagina">
+    // Mesmo contentor e mesma coluna central do Início, Explorar e Notificações (+ a coluna direita de descoberta em lg+)
+    <div className="flex justify-center w-full max-w-screen-xl mx-auto gap-12 px-0 sm:px-4 md:pr-1.5">
+    <div className="w-full min-w-0 max-w-[640px] shrink sm:border-x sm:border-border min-h-[100dvh]" data-testid="colecoes-pagina">
       <Tabs value={separador} onValueChange={(v) => setLocation(`/colecoes/${v}`)}>
       <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 pt-4 backdrop-blur">
         <h1 className="text-xl font-bold">Coleções</h1>
@@ -28,6 +33,8 @@ export default function Colecoes() {
       <TabsContent value="assinaturas" className="pb-8 pt-3 focus-visible:outline-none"><Assinaturas /></TabsContent>
       <TabsContent value="comprado" className="pb-8 pt-3 focus-visible:outline-none"><Comprado /></TabsContent>
       </Tabs>
+    </div>
+    <ColunaDescobrir semDados={isMockMode} />
     </div>
   );
 }
