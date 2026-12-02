@@ -26,6 +26,7 @@ import type {
   BoasVindasConfig,
   BoasVindasInput,
   ChangePasswordInput,
+  ColecoesResumo,
   Comment,
   CommentInput,
   CompradoResposta,
@@ -1835,6 +1836,83 @@ export function useGetMinhasAssinaturas<TData = Awaited<ReturnType<typeof getMin
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetMinhasAssinaturasQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetColecoesResumoUrl = () => {
+
+
+
+
+  return `/api/me/colecoes/resumo`
+}
+
+/**
+ * @summary Contagem e até 3 avatares de cada lista das Coleções (só leitura, só do próprio utilizador)
+ */
+export const getColecoesResumo = async ( options?: Parameters<typeof customFetch>[1]): Promise<ColecoesResumo> => {
+
+  return customFetch<ColecoesResumo>(getGetColecoesResumoUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetColecoesResumoQueryKey = () => {
+    return [
+    `/api/me/colecoes/resumo`
+    ] as const;
+    }
+
+
+export const getGetColecoesResumoQueryOptions = <TData = Awaited<ReturnType<typeof getColecoesResumo>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getColecoesResumo>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetColecoesResumoQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getColecoesResumo>>> = ({ signal }) => getColecoesResumo({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getColecoesResumo>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetColecoesResumoQueryResult = NonNullable<Awaited<ReturnType<typeof getColecoesResumo>>>
+export type GetColecoesResumoQueryError = ErrorType<void>
+
+
+/**
+ * @summary Contagem e até 3 avatares de cada lista das Coleções (só leitura, só do próprio utilizador)
+ */
+
+export function useGetColecoesResumo<TData = Awaited<ReturnType<typeof getColecoesResumo>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getColecoesResumo>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetColecoesResumoQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

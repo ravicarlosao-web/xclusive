@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Lock, MessageCircle, Share2 } from 'lucide-react';
+import { Link2, Loader2, Lock, MessageCircle, MoreVertical, Settings, Share2 } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getMinhasAssinaturas, useCreateConversation, type AssinaturaItem, type AssinaturaCriadora } from '@workspace/api-client-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,10 @@ export function textoEstado(i: Pick<AssinaturaItem, 'estado' | 'renovaEm' | 'ace
   return 'Expirada';
 }
 
+/** «11 dez» (sem o ponto da abreviatura). */
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const dataCurta = (iso: string): string => { const d = new Date(iso); return `${d.getDate()} ${MESES[d.getMonth()]}`; };
+
 function CartaoAssinatura({ item: i, criadora: c, onSubscrever }: { item: AssinaturaItem; criadora: AssinaturaCriadora; onSubscrever: () => void }) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -43,43 +48,57 @@ function CartaoAssinatura({ item: i, criadora: c, onSubscrever }: { item: Assina
 
   const expirada = i.estado === 'expirada';
   const preco = i.gratuita ? 'Gratuita' : i.precoMensal != null ? `${kz(i.precoMensal)}/mês` : null;
-  const pilula = i.estado === 'ativa' ? 'Subscrição ativa' : i.estado === 'cancelada' ? `Cancelada, acesso até ${i.acessoAte ? formatarData(i.acessoAte) : ''}`.trim() : 'Expirada';
+  const esquerda = i.estado === 'ativa' ? 'Subscrição ativa' : i.estado === 'cancelada' ? 'Cancelada' : 'Expirada';
+  const direita = i.estado === 'cancelada' ? (i.acessoAte ? `Acesso até ${dataCurta(i.acessoAte)}` : null) : expirada ? null : preco;
+  const iconeBtn = cn('flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors hover:bg-black/40', foco);
   return (
-    <article className="overflow-hidden rounded-xl border border-border bg-card" data-testid="cartao-assinatura">
-      <div className="relative h-24 bg-secondary">
+    <article className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card" data-testid="cartao-assinatura">
+      <div className={cn('relative h-[100px] shrink-0', !(c.capaUrl && !capaFalhou) && 'bg-gradient-to-br from-primary/20 via-secondary to-muted')} data-testid="cartao-faixa">
         <Link href={perfil} tabIndex={-1} aria-hidden="true" className="absolute inset-0 block" data-testid="cartao-capa-link">
           {c.capaUrl && !capaFalhou && <img src={c.capaUrl} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setCapaFalhou(true)} data-testid="cartao-capa" />}
         </Link>
-        {c.online && <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-1.5 pt-6 text-xs font-semibold text-white" data-testid="cartao-online-texto">Online agora</span>}
-        <button type="button" onClick={() => { void copiar(); }} aria-label={`Partilhar o perfil de ${c.nomeExibicao} (copiar ligação)`} data-testid="cartao-partilhar"
-          className={cn('absolute right-1.5 top-1.5 flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors hover:bg-black/40', foco)}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/45"><Share2 className="h-4 w-4" aria-hidden="true" /></span>
-        </button>
+        {c.online && <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-1.5 pt-6 pl-[110px] text-xs font-semibold text-white" data-testid="cartao-online-texto">Online agora</span>}
+        <div className="absolute right-1 top-1 flex items-center">
+          <button type="button" onClick={() => { void copiar(); }} aria-label={`Partilhar o perfil de ${c.nomeExibicao} (copiar ligação)`} data-testid="cartao-partilhar" className={iconeBtn}>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/45"><Share2 className="h-4 w-4" aria-hidden="true" /></span>
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label={`Mais opções da assinatura de ${c.nomeExibicao}`} data-testid="cartao-menu" className={iconeBtn}>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/45"><MoreVertical className="h-4 w-4" aria-hidden="true" /></span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem data-testid="cartao-gerir" onSelect={() => setLocation('/definicoes?aba=subscricoes')} className="min-h-[44px] gap-2"><Settings className="h-4 w-4" aria-hidden="true" />Gerir subscrição</DropdownMenuItem>
+              <DropdownMenuItem data-testid="cartao-copiar" onSelect={() => { void copiar(); }} className="min-h-[44px] gap-2"><Link2 className="h-4 w-4" aria-hidden="true" />Copiar ligação do perfil</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-      <div className="px-4 pb-4">
-        <div className="-mt-8 flex items-start justify-between gap-2">
-          <Link href={perfil} tabIndex={-1} aria-hidden="true" className={cn('relative block rounded-full', foco)} data-testid="cartao-avatar-link">
-            <Avatar className="h-16 w-16 border-0 ring-[3px] ring-background"><AvatarImage src={c.avatarUrl || ''} alt="" className="object-cover" /><AvatarFallback className="text-xl">{c.nomeExibicao[0]?.toUpperCase()}</AvatarFallback></Avatar>
-            {c.online && <span className="absolute bottom-[3px] right-[3px] h-3.5 w-3.5 rounded-full bg-green-500 ring-2 ring-background" data-testid="cartao-online-ponto" title="Online agora"><span className="sr-only">Online agora</span></span>}
+      <div className="flex flex-1 flex-col px-4 pb-4">
+        <div className="-mt-11 flex items-start gap-3">
+          <Link href={perfil} tabIndex={-1} aria-hidden="true" className={cn('relative block shrink-0 rounded-full', foco)} data-testid="cartao-avatar-link">
+            <Avatar className="h-[88px] w-[88px] border-0 ring-[3px] ring-background"><AvatarImage src={c.avatarUrl || ''} alt="" className="object-cover" /><AvatarFallback className="text-2xl">{c.nomeExibicao[0]?.toUpperCase()}</AvatarFallback></Avatar>
+            {c.online && <span className="absolute bottom-[6px] right-[6px] h-4 w-4 rounded-full bg-green-500 ring-2 ring-background" data-testid="cartao-online-ponto" title="Online agora"><span className="sr-only">Online agora</span></span>}
           </Link>
-          {/* Ações: «Mensagem» agora; o espaço do 2.º botão («Enviar gorjeta») fica reservado para um PR próprio */}
-          <div className="mt-10 flex items-center gap-2" data-testid="cartao-acoes">
-            <Button type="button" variant="outline" size="sm" className="min-h-[44px] gap-1.5 rounded-full" onClick={() => { void mensagem(); }} disabled={conversa.isPending} aria-label={`Enviar mensagem a ${c.nomeExibicao}`} data-testid="cartao-mensagem"><MessageCircle className="h-4 w-4" aria-hidden="true" />Mensagem</Button>
+          <Link href={perfil} className={cn('mt-[52px] block min-w-0 flex-1 rounded-md', foco)} data-testid="assinatura-link">
+            <span className="flex items-center gap-1 font-bold"><span className="truncate">{c.nomeExibicao}</span>{c.verificado && <VerifiedIcon className="h-4 w-4 shrink-0 fill-current text-primary" role="img" aria-label="Verificado" />}</span>
+            <span className="block truncate text-sm text-muted-foreground">@{c.username}</span>
+          </Link>
+        </div>
+        {/* Ações: «Mensagem» agora; o espaço do 2.º botão («Enviar gorjeta») fica reservado para um PR próprio */}
+        <div className="mt-3 flex items-center gap-2" data-testid="cartao-acoes">
+          <Button type="button" variant="outline" size="sm" className="min-h-[44px] gap-1.5 rounded-full" onClick={() => { void mensagem(); }} disabled={conversa.isPending} aria-label={`Enviar mensagem a ${c.nomeExibicao}`} data-testid="cartao-mensagem"><MessageCircle className="h-4 w-4" aria-hidden="true" />Mensagem</Button>
+          <span className="min-w-0 flex-1" data-slot="gorjeta" aria-hidden="true" />
+        </div>
+        <div className="mt-auto pt-3">
+          <div className="flex min-h-[40px] flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-full border border-primary/60 px-4 py-1.5 text-[11px] font-bold uppercase leading-tight tracking-wide text-primary" data-testid="assinatura-pilula">
+            <span data-testid="assinatura-estado">{esquerda}</span>
+            {expirada
+              ? <button type="button" onClick={onSubscrever} data-testid="assinatura-subscrever" aria-label={`Subscrever ${c.nomeExibicao}`} className={cn('-my-1 min-h-[36px] rounded-full px-2 font-bold uppercase underline-offset-2 hover:underline', foco)}>Subscrever</button>
+              : direita && <span data-testid={i.estado === 'cancelada' ? 'assinatura-acesso' : 'assinatura-preco'}>{direita}</span>}
           </div>
-        </div>
-        <Link href={perfil} className={cn('mt-2 block min-w-0 rounded-md', foco)} data-testid="assinatura-link">
-          <span className="flex items-center gap-1 font-bold"><span className="truncate">{c.nomeExibicao}</span>{c.verificado && <VerifiedIcon className="h-4 w-4 shrink-0 fill-current text-primary" role="img" aria-label="Verificado" />}</span>
-          <span className="block truncate text-sm text-muted-foreground">@{c.username}</span>
-        </Link>
-        <div className="mt-3 flex min-h-[40px] items-center justify-between gap-2 rounded-full bg-secondary px-4 text-sm" data-testid="assinatura-pilula">
-          <span className="min-w-0 truncate font-medium" data-testid="assinatura-estado">{pilula}</span>
-          {expirada
-            ? <Button size="sm" className="-mr-2 min-h-[36px] rounded-full" onClick={onSubscrever} data-testid="assinatura-subscrever" aria-label={`Subscrever ${c.nomeExibicao}`}>Subscrever</Button>
-            : preco && <span className="shrink-0 text-muted-foreground" data-testid="assinatura-preco">{preco}</span>}
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span data-testid="assinatura-renova">{i.estado === 'ativa' && i.renovaEm ? `Renova a ${formatarData(i.renovaEm)}` : '\u00a0'}</span>
-          {!expirada && <Link href="/definicoes?aba=subscricoes" className={cn('-my-3.5 inline-flex min-h-[44px] items-center rounded px-1 underline-offset-2 hover:underline', foco)} data-testid="assinatura-gerir" aria-label={`Gerir a assinatura de ${c.nomeExibicao}`}>Gerir</Link>}
+          <p className="mt-1.5 min-h-[1rem] text-center text-xs text-muted-foreground" data-testid="assinatura-renova">{i.estado === 'ativa' && i.renovaEm ? `Renova a ${formatarData(i.renovaEm)}` : '\u00a0'}</p>
         </div>
       </div>
     </article>
@@ -105,8 +124,7 @@ export function Assinaturas() {
   const total = contagens?.todos ?? 0;
 
   return (
-    <section aria-labelledby="col-ass-h" data-testid="colecoes-assinaturas">
-      <h2 id="col-ass-h" className="sr-only">Assinaturas</h2>
+    <div data-testid="colecoes-assinaturas" className="@container">
       {contagens && total > 0 && (
         <div role="group" aria-label="Filtrar assinaturas" className="mb-3 flex flex-wrap gap-2 px-4" data-testid="assinaturas-filtros">
           {(Object.keys(ROTULOS) as Filtro[]).map((f) => (
@@ -134,9 +152,9 @@ export function Assinaturas() {
       )}
       {q.isSuccess && total > 0 && itens.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground" data-testid="assinaturas-filtro-vazio">Não há assinaturas neste filtro.</p>}
 
-      <ul className="grid grid-cols-1 gap-3.5 px-4 sm:grid-cols-2" aria-label="Assinaturas" data-testid="assinaturas-lista">
+      <ul className="grid grid-cols-1 gap-3.5 px-4 @[34rem]:grid-cols-2" aria-label="Assinaturas" data-testid="assinaturas-lista">
         {itens.map((i) => (
-          <li key={i.id} className="min-w-0" data-testid={i.disponivel ? `assinatura-${i.criadora!.username}` : `assinatura-indisponivel-${i.id}`}>
+          <li key={i.id} className="min-w-0 [&>*]:h-full" data-testid={i.disponivel ? `assinatura-${i.criadora!.username}` : `assinatura-indisponivel-${i.id}`}>
             {i.disponivel && i.criadora ? <CartaoAssinatura item={i} criadora={i.criadora} onSubscrever={() => setRenovar(i)} /> : (
               <div className="flex min-h-[88px] items-center gap-3 rounded-xl border border-border bg-card p-4 text-muted-foreground" data-testid="indisponivel">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-secondary"><Lock className="h-5 w-5" aria-hidden="true" /></span>
@@ -155,6 +173,6 @@ export function Assinaturas() {
         <SubscribeModal open onClose={() => setRenovar(null)} creatorUsername={renovar.criadora.username} creatorNome={renovar.criadora.nomeExibicao} creatorAvatar={renovar.criadora.avatarUrl}
           creatorVerificado={renovar.criadora.verificado} onSubscribed={() => { void queryClient.invalidateQueries({ queryKey: ['/api/me/assinaturas'] }); void queryClient.invalidateQueries({ queryKey: ['/api/subscriptions/me'] }); }} />
       )}
-    </section>
+    </div>
   );
 }

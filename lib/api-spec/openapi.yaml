@@ -597,6 +597,21 @@ paths:
         "401":
           description: Sem sessão
 
+  /me/colecoes/resumo:
+    get:
+      operationId: getColecoesResumo
+      tags: [colecoes]
+      summary: Contagem e até 3 avatares de cada lista das Coleções (só leitura, só do próprio utilizador)
+      responses:
+        "200":
+          description: Resumo das listas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColecoesResumo"
+        "401":
+          description: Sem sessão
+
   /me/comprado:
     get:
       operationId: getMeuComprado
@@ -2537,6 +2552,28 @@ components:
             $ref: "#/components/schemas/AssinaturaItem"
         proximoCursor:
           type: ["integer", "null"]
+
+    ColecaoResumoLista:
+      type: object
+      required: [total, avatares]
+      properties:
+        total:
+          type: integer
+        avatares:
+          description: Até 3 URLs de avatar de criadoras de itens DISPONÍVEIS (nunca de indisponíveis).
+          type: array
+          maxItems: 3
+          items:
+            type: string
+
+    ColecoesResumo:
+      type: object
+      required: [assinaturas, comprado]
+      properties:
+        assinaturas:
+          $ref: "#/components/schemas/ColecaoResumoLista"
+        comprado:
+          $ref: "#/components/schemas/ColecaoResumoLista"
 
     CompradoMiniatura:
       type: object

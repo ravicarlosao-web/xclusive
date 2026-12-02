@@ -116,3 +116,18 @@ export async function meuComprado(userId: number, cursor: number | null) {
   });
   return { itens, proximoCursor };
 }
+
+/**
+ * Resumo para o painel das listas (Assinaturas, Comprado): a contagem e até 3 avatares de criadoras de itens DISPONÍVEIS (as mesmas regras de
+ * visibilidade, bloqueio, suspensão e +18 das duas listas, por reutilizarem as mesmas funções). Nunca avatares de indisponíveis, nunca horas.
+ */
+export async function resumoColecoes(userId: number) {
+  const a = await minhasAssinaturas(userId, "todos", null);
+  const c = await meuComprado(userId, null);
+  const avatares = (urls: Array<string | null | undefined>): string[] => [...new Set(urls.filter((u): u is string => !!u))].slice(0, 3);
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(purchasesTable).where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv")));
+  return {
+    assinaturas: { total: a.contagens.todos, avatares: avatares(a.itens.filter((i) => i.disponivel).map((i) => i.criadora?.avatarUrl)) },
+    comprado: { total: n, avatares: avatares(c.itens.filter((i) => i.disponivel).map((i) => i.criadora?.avatarUrl)) },
+  };
+}

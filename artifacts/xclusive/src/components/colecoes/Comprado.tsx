@@ -41,8 +41,7 @@ export function Comprado() {
   }
 
   return (
-    <section aria-labelledby="col-comp-h" data-testid="colecoes-comprado">
-      <h2 id="col-comp-h" className="sr-only">Comprado</h2>
+    <div data-testid="colecoes-comprado">
       {q.isLoading && <p role="status" className="p-6 text-center text-sm text-muted-foreground" data-testid="colecoes-a-carregar"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" aria-hidden="true" />A carregar…</p>}
       {q.isError && (
         <div role="alert" className="m-4 rounded-xl border border-border p-4 text-center" data-testid="colecoes-erro">
@@ -80,6 +79,6 @@ export function Comprado() {
       </ul>
       {q.hasNextPage && <div className="flex justify-center p-4"><Button variant="outline" className="min-h-[44px]" disabled={q.isFetchingNextPage} onClick={() => { void q.fetchNextPage(); }} data-testid="comprado-mais">{q.isFetchingNextPage ? 'A carregar…' : 'Carregar mais'}</Button></div>}
       <PostDetailModal post={post} onClose={() => setPost(null)} />
-    </section>
+    </div>
   );
 }

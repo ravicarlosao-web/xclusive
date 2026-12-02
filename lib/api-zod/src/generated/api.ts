@@ -563,6 +563,27 @@ export const GetMinhasAssinaturasResponse = zod.object({
 
 
 /**
+ * @summary Contagem e até 3 avatares de cada lista das Coleções (só leitura, só do próprio utilizador)
+ */
+export const getColecoesResumoResponseAssinaturasAvataresMax = 3;
+
+export const getColecoesResumoResponseCompradoAvataresMax = 3;
+
+
+
+export const GetColecoesResumoResponse = zod.object({
+  "assinaturas": zod.object({
+  "total": zod.int(),
+  "avatares": zod.array(zod.string()).max(getColecoesResumoResponseAssinaturasAvataresMax).describe('Até 3 URLs de avatar de criadoras de itens DISPONÍVEIS (nunca de indisponíveis).')
+}),
+  "comprado": zod.object({
+  "total": zod.int(),
+  "avatares": zod.array(zod.string()).max(getColecoesResumoResponseCompradoAvataresMax).describe('Até 3 URLs de avatar de criadoras de itens DISPONÍVEIS (nunca de indisponíveis).')
+})
+})
+
+
+/**
  * @summary Os conteúdos (posts PPV) que o utilizador autenticado comprou (só leitura, só os dele)
  */
 export const GetMeuCompradoQueryParams = zod.object({
