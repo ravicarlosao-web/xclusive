@@ -16,6 +16,7 @@ import { BlocoConsentimento } from '@/components/auth/BlocoConsentimento';
 import { ContinuarComGoogle } from '@/components/auth/ContinuarComGoogle';
 import { AuthSplitLayout, AuthHeader, AuthLogoMobile } from '@/components/AuthSplitLayout';
 import { AvisoConsentimento } from '@/components/auth/AvisoConsentimento';
+import { montarTelefone, telefoneValido } from '@/lib/telefone';
 
 // ── Country / phone prefix config ──────────────────────────────────────────
 const COUNTRIES = [
@@ -39,7 +40,7 @@ const registerSchema = z.object({
     .regex(/^[a-zA-Z0-9_]+$/, 'Apenas letras, números e underscores'),
   password: z.string().min(8, 'A palavra-passe deve ter pelo menos 8 caracteres'),
   dataNascimento: z.string().min(1, 'Data de nascimento é obrigatória'),
-  telefone: z.string().optional(),
+  telefone: z.string().max(32, 'Número de telefone demasiado longo').optional(),
   documentos: z.literal(true, {
     errorMap: () => ({ message: 'Tens de aceitar os documentos legais' }),
   }),
@@ -117,6 +118,11 @@ export default function Register() {
   const strengthColors = ['', 'bg-red-500', 'bg-orange-500', 'bg-yellow-500', 'bg-green-500'];
 
   const onSubmit = async (data: RegisterFormValues) => {
+    // Telefone (opcional): o formato internacional é validado aqui, no passo 2, para a mensagem aparecer no próprio campo.
+    if (!telefoneValido(country.prefix, data.telefone)) {
+      form.setError('telefone', { message: 'Número de telefone inválido. Usa só dígitos (8 a 15, com o indicativo do país).' });
+      return;
+    }
     try {
       // O aceite leva as versões vigentes dos documentos (lidas do servidor no momento do envio).
       const docs = await fetchLegalDocs();
@@ -127,7 +133,7 @@ export default function Register() {
         password: data.password,
         dataNascimento: data.dataNascimento,
         pais: country.name,
-        telefone: data.telefone ? `${country.prefix}${data.telefone}` : undefined,
+        telefone: montarTelefone(country.prefix, data.telefone) ?? undefined,
         aceite: {
           termos: docs.termos.versao,
           privacidade: docs.privacidade.versao,

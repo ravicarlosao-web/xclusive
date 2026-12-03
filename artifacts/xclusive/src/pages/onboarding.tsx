@@ -6,7 +6,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
 import { useUpdateProfile, useGetUserSuggestions, useFollowUser } from '@workspace/api-client-react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
-import { ProfileUpdateTipoConta } from '@workspace/api-client-react';
 import { Check, Camera, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -23,34 +22,44 @@ export default function Onboarding() {
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [link, setLink] = useState(user?.link || '');
-  const [tipoConta, setTipoConta] = useState<ProfileUpdateTipoConta>('pessoal');
+  // Escolha do passo 3: não se grava no servidor (a conta só passa a criadora com a verificação de identidade); «criador» leva a /tornar-criador no fim.
+  const [tipoConta, setTipoConta] = useState<'pessoal' | 'criador'>('pessoal');
   const [interests, setInterests] = useState<string[]>([]);
 
+  const destinoFinal = tipoConta === 'criador' ? '/tornar-criador' : '/home';
+
+  /** Mensagem clara para uma falha ao guardar (o servidor diz o campo em `details`); a pessoa fica no mesmo passo e pode tentar de novo. */
+  const mensagemDeErro = (err: unknown): string => {
+    const e = err as { status?: number; data?: { error?: string; details?: { campo?: string }[] } } | null;
+    const campo = e?.data?.details?.[0]?.campo;
+    if (e?.status === 400 && campo === 'link') return 'O link tem de começar por http:// ou https://.';
+    if (e?.status === 400 && campo === 'bio') return 'A biografia pode ter no máximo 500 caracteres.';
+    if (e?.status === 400 && e.data?.error && e.data.error !== 'Dados inválidos') return e.data.error;
+    if (e?.status === 429) return 'Demasiados pedidos. Tenta novamente dentro de instantes.';
+    return 'Não foi possível guardar. Verifica a ligação e tenta novamente.';
+  };
+
   const handleNext = async () => {
-    if (step === 1) {
-      if (avatarUrl) {
-        try {
-          await updateProfile.mutateAsync({ data: { avatarUrl } });
-        } catch (err) {
+    try {
+      if (step === 1) {
+        if (avatarUrl) {
           // Ex.: 400 quando o URL não é de um ficheiro carregado no Xclusive: mostra a mensagem do servidor.
-          const msg = (err as { data?: { error?: string } } | null)?.data?.error;
-          toast.error(msg || 'Não foi possível guardar a foto de perfil.');
-          return;
+          await updateProfile.mutateAsync({ data: { avatarUrl } });
         }
+        setStep(2);
+      } else if (step === 2) {
+        await updateProfile.mutateAsync({ data: { bio, link } });
+        setStep(3);
+      } else if (step === 3) {
+        setStep(4);
+      } else if (step === 4) {
+        // Ainda não há onde guardar os interesses: avança sem enviar nada.
+        setStep(5);
+      } else if (step === 5) {
+        setLocation(destinoFinal);
       }
-      setStep(2);
-    } else if (step === 2) {
-      await updateProfile.mutateAsync({ data: { bio, link } });
-      setStep(3);
-    } else if (step === 3) {
-      await updateProfile.mutateAsync({ data: { tipoConta } });
-      setStep(4);
-    } else if (step === 4) {
-      // API might not have an interests endpoint directly in the profile update, 
-      // but we pretend it's saved or proceed to 5
-      setStep(5);
-    } else if (step === 5) {
-      setLocation('/home');
+    } catch (err) {
+      toast.error(step === 1 ? ((err as { data?: { error?: string } } | null)?.data?.error || 'Não foi possível guardar a foto de perfil.') : mensagemDeErro(err));
     }
   };
 
@@ -126,6 +135,8 @@ export default function Onboarding() {
               
               <div className="grid gap-4 mb-auto">
                 <button 
+                  type="button"
+                  aria-pressed={tipoConta === 'pessoal'}
                   onClick={() => setTipoConta('pessoal')}
                   className={`flex flex-col items-start p-4 border rounded-xl transition-all ${tipoConta === 'pessoal' ? 'border-primary bg-primary/10' : 'border-border bg-secondary/50 hover:bg-secondary'}`}
                 >
@@ -133,11 +144,14 @@ export default function Onboarding() {
                   <span className="text-sm text-muted-foreground text-left">Quero descobrir conteúdo, seguir criadores e interagir com os meus amigos.</span>
                 </button>
                 <button 
+                  type="button"
+                  aria-pressed={tipoConta === 'criador'}
                   onClick={() => setTipoConta('criador')}
                   className={`flex flex-col items-start p-4 border rounded-xl transition-all ${tipoConta === 'criador' ? 'border-primary bg-primary/10' : 'border-border bg-secondary/50 hover:bg-secondary'}`}
                 >
                   <span className="font-bold mb-1 text-primary">Criador</span>
                   <span className="text-sm text-muted-foreground text-left">Quero partilhar o meu conteúdo, criar subscrições exclusivas e ganhar dinheiro.</span>
+                  {tipoConta === 'criador' && <span className="text-xs text-muted-foreground text-left mt-2" data-testid="onboarding-criador-aviso">No fim, vais verificar a tua identidade para ativar a conta de criador (podes fazê-lo mais tarde).</span>}
                 </button>
               </div>
             </div>
@@ -166,7 +180,7 @@ export default function Onboarding() {
           )}
 
           {step === 5 && (
-            <Step5Suggestions onComplete={() => setLocation('/home')} />
+            <Step5Suggestions onComplete={() => setLocation(destinoFinal)} />
           )}
 
           {step < 5 && (

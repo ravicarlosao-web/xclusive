@@ -293,7 +293,12 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
     }
     updates.redesSociais = aplicarAlteracoes(atual.redesSociais, v.alteracoes);
   }
-  const [user] = await db.update(usersTable).set(updates).where(eq(usersTable.id, userId)).returning();
+  // Pedido sem nenhum campo a alterar (ex.: clientes antigos que ainda enviam só `tipoConta`, que é ignorado de propósito): não há UPDATE
+  // (o Drizzle recusa um `set({})` com «No values to set» e isso dava 500). Devolve-se o perfil como está.
+  const [user] = Object.keys(updates).length > 0
+    ? await db.update(usersTable).set(updates).where(eq(usersTable.id, userId)).returning()
+    : await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+  if (!user) { res.status(404).json({ error: "Utilizador não encontrado" }); return; }
 
   const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, userId), utilizadorAtivo(followsTable.seguidorId)));
   const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, userId), utilizadorAtivo(followsTable.seguidoId)));
