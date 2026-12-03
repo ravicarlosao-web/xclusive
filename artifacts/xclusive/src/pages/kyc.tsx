@@ -10,12 +10,14 @@ import { Progress } from '@/components/ui/progress';
 import { CameraCapture } from '@/components/shared/CameraCapture';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Shield, ChevronLeft, ChevronRight, CheckCircle2, Star, BarChart3, Clock, AlertTriangle, Camera, FileText, ScanFace, ClipboardList, Sparkles, X, Eye, Loader2, RefreshCw, Info, Smile } from 'lucide-react';
+import { Shield, ChevronLeft, ChevronRight, CheckCircle2, Star, BarChart3, Clock, Hourglass, UserRound, AlertTriangle, Camera, FileText, ScanFace, ClipboardList, Sparkles, X, Eye, Loader2, RefreshCw, Info, Smile } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchLegalDocs } from './legal/useLegalDocs';
 import { VerificarEmail } from '@/components/settings/VerificarEmail';
 import { useEmailVerificado } from '@/hooks/useEmailVerificado';
-import { lerLocal } from '@/lib/armazenamento';
+import { tokenParaEnviar } from '@/lib/kycSessao';
+import { formatarData } from '@/lib/subscricoes';
+import { useKycEstado } from '@/hooks/useKycEstado';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
@@ -124,19 +126,12 @@ export default function KYCPage() {
   // O email tem de estar verificado para pedir para ser criador (o servidor também recusa). Em modo de demonstração não há API.
   const { estado: estadoEmail, recarregar: recarregarEmail } = useEmailVerificado(!isMockMode);
   const emailPorVerificar = !isMockMode && estadoEmail !== 'verificado';
-  // Resultado da última verificação (só API real): aviso de recusa com motivo, ou "em análise", no passo inicial.
-  const [kycAnterior, setKycAnterior] = useState<{ estado: string; motivo: string | null } | null>(null);
-  useEffect(() => {
-    if (isMockMode) return;
-    const token = lerLocal('xclusive_token');
-    if (!token) return;
-    let vivo = true;
-    fetch(`${import.meta.env.BASE_URL}api/users/me/kyc`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vivo && d && typeof d.estado === 'string') setKycAnterior({ estado: d.estado, motivo: typeof d.motivo === 'string' ? d.motivo : null }); })
-      .catch(() => {});
-    return () => { vivo = false; };
-  }, [isMockMode]);
+  // Resultado da última verificação (só API real): aviso de recusa com motivo, ou "em análise" com a data de envio, no passo inicial.
+  const { data: kycAnterior } = useKycEstado(!isMockMode);
+  const pendente = !isMockMode && (kycAnterior?.estado === 'pendente' || (user?.tipoConta === 'criador' && user.verificado === false));
+  const jaCriadora = !isMockMode && user?.tipoConta === 'criador' && user.verificado === true;
+  // Sessão expirada no envio: mantém-se tudo (dados e fotos) neste ecrã, para voltar a tentar sem perder nada.
+  const [sessaoExpirada, setSessaoExpirada] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Aceite dos Termos para Criadoras (obrigatório, além do consentimento do KYC). `tocouTermos`: só mostra o erro depois de mexer na caixa.
   const [aceiteTermos, setAceiteTermos] = useState(false);
@@ -164,6 +159,7 @@ export default function KYCPage() {
   useEffect(() => () => { if (livenessChallengeTimer.current) clearTimeout(livenessChallengeTimer.current); }, []);
 
   const goTo = (s: Step) => {
+    void tokenParaEnviar().catch(() => {});   // mantém o token vivo ao longo dos passos (dura 15 min); nunca termina a sessão nem navega se falhar
     setStep(s);
     irAoTopo('smooth');
   };
@@ -196,15 +192,19 @@ export default function KYCPage() {
   };
 
   const startLiveness = () => {
+    if (livenessChallengeTimer.current) clearTimeout(livenessChallengeTimer.current);
     setLivenessChallenge(0);
     setLivenessDone(false);
+    setCaptureSignal(0);   // ao voltar a este passo, o sinal antigo não pode disparar a captura antes dos desafios
     livenessChallengeTimer.current = setTimeout(() => {
       advanceLiveness(0);
     }, LIVENESS_CHALLENGES[0].delay);
   };
 
   useEffect(() => {
-    if (step === 'liveness') startLiveness();
+    if (step !== 'liveness') return;
+    startLiveness();
+    return () => { if (livenessChallengeTimer.current) clearTimeout(livenessChallengeTimer.current); };   // sair do passo cancela o temporizador do 1.º desafio
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
@@ -226,38 +226,44 @@ export default function KYCPage() {
         await new Promise(r => setTimeout(r, 2200));
         updateTipoConta('criador');
       } else {
-        // Modo real: chamar o backend — única via para promover a criador
-        const token = lerLocal('xclusive_token');
-        // Versão vigente dos Termos para Criadoras, lida do servidor no momento do envio.
-        const docs = await fetchLegalDocs();
-        const res = await fetch(`${import.meta.env.BASE_URL}api/users/me/tornar-criador`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            nomeCompleto: data.nomeCompleto,
-            dataNascimento: data.dataNascimento,
-            tipoDocumento: data.tipoDocumento,
-            numeroDocumento: data.numeroDocumento,
-            paisEmissao: data.paisEmissao,
-            // Fotos: enviar '[captured]' enquanto object-storage não está implementado
-            documentoFoto: data.documentoFoto ?? '[captured]',
-            selfieFoto: data.selfieFoto ?? '[captured]',
-            livenessFoto: data.livenessFoto ?? '[captured]',
-            aceiteCriadora: { versao: docs.criadoras.versao },
-          }),
+        // Modo real: chamar o backend — única via para promover a criador. O token é renovado se estiver perto de expirar.
+        const docs = await fetchLegalDocs();   // versão vigente dos Termos para Criadoras, lida do servidor no momento do envio
+        const corpo = JSON.stringify({
+          nomeCompleto: data.nomeCompleto,
+          dataNascimento: data.dataNascimento,
+          tipoDocumento: data.tipoDocumento,
+          numeroDocumento: data.numeroDocumento,
+          paisEmissao: data.paisEmissao,
+          documentoFoto: data.documentoFoto ?? '[captured]',
+          selfieFoto: data.selfieFoto ?? '[captured]',
+          livenessFoto: data.livenessFoto ?? '[captured]',
+          aceiteCriadora: { versao: docs.criadoras.versao },
         });
+        const enviar = async (forcar: boolean) => {
+          const token = await tokenParaEnviar(forcar);
+          return fetch(`${import.meta.env.BASE_URL}api/users/me/tornar-criador`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: corpo,
+          });
+        };
+        let res = await enviar(false);
+        if (res.status === 401) res = await enviar(true);   // token expirado a meio: força a renovação e repete uma vez
 
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            setSessaoExpirada(true);
+            toast({ variant: 'destructive', title: 'A tua sessão terminou', description: 'Os teus dados e fotos continuam aqui. Entra de novo noutro separador e volta a tocar em «Submeter Pedido».' });
+            return;
+          }
+          if (res.status === 409 && body?.codigo === 'pedido_pendente') { updateTipoConta('criador'); goTo('success'); return; }   // já está em análise (ex.: enviado noutro separador)
           if (res.status === 403 && body?.codigo === 'email_nao_verificado') { void recarregarEmail(); goTo('intro'); }
           const msg = body?.error ?? 'Erro ao submeter. Tenta novamente.';
           toast({ variant: 'destructive', title: 'Erro na verificação', description: msg });
           return;
         }
-
+        setSessaoExpirada(false);
         // Atualizar o contexto local para refletir tipoConta=criador sem precisar de re-login
         updateTipoConta('criador');
       }
@@ -337,7 +343,7 @@ export default function KYCPage() {
             {kycAnterior?.estado === 'pendente' && (
               <div role="status" data-testid="kyc-aviso-analise" className="rounded-2xl border border-border bg-secondary/50 p-4 text-sm">
                 <p className="font-semibold">A tua verificação de identidade está em análise.</p>
-                <p className="text-muted-foreground">Receberás uma notificação com o resultado.</p>
+                <p className="text-muted-foreground">{kycAnterior.submetidoEm ? `Pedido enviado a ${formatarData(kycAnterior.submetidoEm)}. ` : ''}Receberás uma notificação com o resultado.</p>
               </div>
             )}
 
@@ -398,14 +404,25 @@ export default function KYCPage() {
               </div>
             )}
 
-            <Button
-              onClick={() => goTo('personal')}
-              disabled={emailPorVerificar}
-              data-testid="kyc-comecar"
-              className="w-full h-13 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl shadow-none dark:shadow-[0_0_30px_rgba(255,62,114,0.25)] gap-2"
-            >
-              Começar Verificação <ChevronRight className="w-5 h-5" />
-            </Button>
+            {pendente ? (
+              <div className="w-full rounded-2xl border border-border bg-secondary/60 p-4 text-center space-y-1" data-testid="kyc-pedido-em-analise" role="status">
+                <p className="flex items-center justify-center gap-2 text-base font-bold"><Hourglass className="w-5 h-5 text-primary" aria-hidden="true" /> Pedido em análise</p>
+                <p className="text-sm text-muted-foreground">{kycAnterior?.submetidoEm ? `Enviado a ${formatarData(kycAnterior.submetidoEm)}. ` : ''}Não precisas de enviar mais nada: receberás uma notificação com o resultado.</p>
+              </div>
+            ) : jaCriadora ? (
+              <Link href="/definicoes/monetizacao">
+                <Button data-testid="kyc-ja-criadora" className="w-full h-13 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl gap-2"><BarChart3 className="w-5 h-5" /> A tua conta já é de criadora — Painel</Button>
+              </Link>
+            ) : (
+              <Button
+                onClick={() => goTo('personal')}
+                disabled={emailPorVerificar}
+                data-testid="kyc-comecar"
+                className="w-full h-13 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl shadow-none dark:shadow-[0_0_30px_rgba(255,62,114,0.25)] gap-2"
+              >
+                Começar Verificação <ChevronRight className="w-5 h-5" />
+              </Button>
+            )}
           </div>
         )}
 
@@ -507,7 +524,7 @@ export default function KYCPage() {
             {/* Privacy note */}
             <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-3 flex gap-2">
               <Info className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-blue-800 dark:text-blue-300/80">Os teus dados são encriptados e armazenados de forma segura, sendo usados apenas para verificação de identidade.</p>
+              <p className="text-xs text-blue-800 dark:text-blue-300/80">Os teus dados são guardados de forma segura e só ficam acessíveis à equipa autorizada, que os usa apenas para verificar a tua identidade.</p>
             </div>
 
             <Button
@@ -609,7 +626,7 @@ export default function KYCPage() {
           <div className="space-y-5 animate-in fade-in-0 slide-in-from-right-4 duration-300">
             <div>
               <h2 className="text-xl font-bold">Prova que és real</h2>
-              <p className="text-sm text-muted-foreground mt-1">Segue os desafios em tempo real. <strong className="text-foreground">Não são aceites gravações nem fotos.</strong></p>
+              <p className="text-sm text-muted-foreground mt-1">Segue os desafios em tempo real, a olhar para a câmara.</p>
             </div>
 
             {/* Challenge indicator */}
@@ -641,7 +658,7 @@ export default function KYCPage() {
                   </div>
                 </div>
               )}
-              <Progress value={((livenessChallenge) / LIVENESS_CHALLENGES.length) * 100} className="h-1.5" />
+              <Progress value={((livenessChallenge) / LIVENESS_CHALLENGES.length) * 100} className="h-1.5" aria-label="Progresso dos desafios" />
             </div>
 
             {/* Camera (face only, no capture button) */}
@@ -746,8 +763,8 @@ export default function KYCPage() {
               className="flex items-start gap-3 bg-secondary/40 border border-border rounded-2xl p-4 cursor-pointer"
               onClick={() => setData(d => ({ ...d, consentimento: !d.consentimento }))}
             >
-              <Checkbox checked={data.consentimento} className="mt-0.5 shrink-0" onCheckedChange={(v) => setData(d => ({ ...d, consentimento: !!v }))} />
-              <p className="text-sm text-muted-foreground leading-relaxed select-none">
+              <Checkbox checked={data.consentimento} className="relative mt-0.5 shrink-0 after:absolute after:-inset-4 after:content-['']" data-testid="consentimento-kyc" aria-labelledby="consentimento-texto" onCheckedChange={(v) => setData(d => ({ ...d, consentimento: v === true }))} onClick={(e) => e.stopPropagation()} />
+              <p id="consentimento-texto" className="text-sm text-muted-foreground leading-relaxed select-none">
                 Confirmo que as informações fornecidas são <strong className="text-foreground">verdadeiras e precisas</strong>, que o documento é válido, e que tenho 18 ou mais anos de idade. Autorizo a Xclusive a processar os meus dados para fins de verificação de identidade.
               </p>
             </div>
@@ -758,8 +775,8 @@ export default function KYCPage() {
                 className="flex items-start gap-3 bg-secondary/40 border border-border rounded-2xl p-4 cursor-pointer"
                 onClick={() => { setTocouTermos(true); setAceiteTermos(v => !v); }}
               >
-                <Checkbox checked={aceiteTermos} className="mt-0.5 shrink-0" data-testid="aceite-termos-criadoras" onCheckedChange={(v) => { setTocouTermos(true); setAceiteTermos(v === true); }} onClick={(e) => e.stopPropagation()} />
-                <p className="text-sm text-muted-foreground leading-relaxed select-none">
+                <Checkbox checked={aceiteTermos} className="relative mt-0.5 shrink-0 after:absolute after:-inset-4 after:content-['']" aria-labelledby="termos-texto" data-testid="aceite-termos-criadoras" onCheckedChange={(v) => { setTocouTermos(true); setAceiteTermos(v === true); }} onClick={(e) => e.stopPropagation()} />
+                <p id="termos-texto" className="text-sm text-muted-foreground leading-relaxed select-none">
                   Li e aceito os{' '}
                   <a href="/termos-criadoras" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline" onClick={(e) => e.stopPropagation()}>Termos para Criadoras</a>.
                 </p>
@@ -769,8 +786,14 @@ export default function KYCPage() {
               )}
             </div>
 
+            {sessaoExpirada && (
+              <p role="alert" data-testid="kyc-sessao-expirada" className="rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-foreground">
+                A tua sessão terminou. Os teus dados e fotos continuam aqui: entra de novo noutro separador e volta a tocar em «Submeter Pedido».
+              </p>
+            )}
             <Button
               onClick={handleSubmit}
+              aria-describedby={!data.consentimento || !aceiteTermos ? 'submeter-ajuda' : undefined}
               disabled={!data.consentimento || !aceiteTermos || submitting}
               className="w-full h-13 font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl disabled:opacity-40 gap-2"
             >
@@ -780,6 +803,11 @@ export default function KYCPage() {
                 <><Shield className="w-5 h-5" /> Submeter Pedido</>
               )}
             </Button>
+            {(!data.consentimento || !aceiteTermos) && (
+              <p id="submeter-ajuda" data-testid="submeter-ajuda" className="text-sm text-muted-foreground text-center">
+                {!data.consentimento && !aceiteTermos ? 'Para submeter, marca as duas caixas acima: a confirmação dos dados e os Termos para Criadoras.' : !data.consentimento ? 'Falta marcar a caixa de confirmação dos dados.' : 'Falta aceitar os Termos para Criadoras.'}
+              </p>
+            )}
           </div>
         )}
 
@@ -790,36 +818,34 @@ export default function KYCPage() {
           <div className="flex flex-col items-center text-center gap-6 pt-6 animate-in fade-in-0 zoom-in-95 duration-500">
             {/* Animated checkmark */}
             <div className="relative">
-              <div className="w-28 h-28 rounded-full bg-gradient-to-br from-primary/30 to-green-500/20 border-2 border-green-500/40 flex items-center justify-center shadow-none dark:shadow-[0_0_60px_rgba(34,197,94,0.2)]">
-                <CheckCircle2 className="w-14 h-14 text-green-700 dark:text-green-400" />
-              </div>
-              <div className="absolute -top-1 -right-1 w-8 h-8 rounded-full bg-primary flex items-center justify-center border-2 border-background">
-                <Sparkles className="w-4 h-4 text-white" />
+              <div className="w-28 h-28 rounded-full bg-gradient-to-br from-primary/20 to-secondary border-2 border-primary/30 flex items-center justify-center shadow-none dark:shadow-[0_0_60px_rgba(255,62,114,0.15)]">
+                <Hourglass className="w-14 h-14 text-primary" aria-hidden="true" />
               </div>
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-2xl font-extrabold">Verificação enviada!</h2>
-              <p className="text-muted-foreground max-w-xs mx-auto">A tua conta de criador foi ativada. Podes começar a publicar conteúdo exclusivo já.</p>
+              <h2 className="text-2xl font-extrabold">Pedido enviado, em análise</h2>
+              <p className="text-muted-foreground max-w-xs mx-auto">Recebemos os teus documentos. A equipa vai rever o teu pedido e receberás uma notificação na app com o resultado.</p>
+              <p className="text-sm text-muted-foreground max-w-xs mx-auto">Até seres aprovada, ainda não podes publicar conteúdo. Se o pedido não for aprovado, dizemos-te o motivo e podes voltar a tentar.</p>
             </div>
 
-            {/* Timeline */}
-            <div className="w-full max-w-xs space-y-0">
+            {/* Timeline: só o 1.º passo está feito; a revisão está a decorrer */}
+            <div className="w-full max-w-xs space-y-0" data-testid="kyc-linha-do-tempo">
               {[
-                { label: 'Dados submetidos', done: true, active: false },
-                { label: 'Identidade verificada', done: true, active: false },
-                { label: 'Conta de criador ativada', done: true, active: false },
+                { label: 'Dados e fotos enviados', done: true, active: false },
+                { label: 'Revisão pela equipa', done: false, active: true },
+                { label: 'Resultado por notificação', done: false, active: false },
               ].map((item, i) => (
                 <div key={i} className="flex gap-3 items-start">
                   <div className="flex flex-col items-center">
                     <div className={cn('w-7 h-7 rounded-full flex items-center justify-center shrink-0',
-                      item.done ? 'bg-green-500/20 border-2 border-green-500' : 'bg-secondary border-2 border-border',
+                      item.done ? 'bg-green-500/20 border-2 border-green-500' : item.active ? 'bg-primary/10 border-2 border-primary' : 'bg-secondary border-2 border-border',
                     )}>
-                      {item.done && <CheckCircle2 className="w-4 h-4 text-green-700 dark:text-green-400" />}
+                      {item.done ? <CheckCircle2 className="w-4 h-4 text-green-700 dark:text-green-400" aria-hidden="true" /> : item.active ? <Hourglass className="w-3.5 h-3.5 text-primary" aria-hidden="true" /> : null}
                     </div>
-                    {i < 2 && <div className="w-0.5 h-6 bg-green-500/40" />}
+                    {i < 2 && <div className={cn('w-0.5 h-6', item.done ? 'bg-green-500/40' : 'bg-border')} />}
                   </div>
-                  <p className={cn('text-sm mt-1', item.done ? 'text-foreground font-medium' : 'text-muted-foreground')}>{item.label}</p>
+                  <p className={cn('text-sm mt-1', item.done || item.active ? 'text-foreground font-medium' : 'text-muted-foreground')}>{item.label}{item.active ? ' (a decorrer)' : ''}</p>
                 </div>
               ))}
             </div>
@@ -837,7 +863,7 @@ export default function KYCPage() {
                 onClick={() => setLocation(user ? `/perfil/${user.username}` : '/home')}
                 className="w-full h-13 font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl gap-2"
               >
-                <VerifiedIcon className="w-5 h-5" /> Ver o meu perfil de criador
+                <UserRound className="w-5 h-5" aria-hidden="true" /> Ver o meu perfil
               </Button>
               <Button
                 onClick={() => setLocation('/definicoes/monetizacao')}

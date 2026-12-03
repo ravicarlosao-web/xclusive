@@ -387,6 +387,8 @@ app.use("/api/live/admission", express.raw({ type: "application/json", limit: "1
 app.post("/api/webhooks/kursipay", express.raw({ type: () => true, limit: "64kb" }), kursipayWebhookHandler);
 // O pedido de carregamento manual leva um comprovativo PDF (≤ ≈5 MB): corpo de 8 MB SÓ nesta rota (o resto continua com o limite global). Tem de vir ANTES do parser global.
 app.post("/api/wallet/topup", express.json({ limit: CORPO_MAX }));
+// KYC: 3 imagens JPEG de câmara (~0,2–0,7 MB cada, em base64 ~1,3×). 10 MB dá margem de ~3× ao tamanho real (antes valia o limite global de 50 MB).
+app.use("/api/users/me/tornar-criador", express.json({ limit: "10mb" }));
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: false, limit: "2mb" }));
 app.use(cookieParser());
