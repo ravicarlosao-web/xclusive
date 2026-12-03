@@ -97,6 +97,15 @@ export function validarDataNascimento(valor: string, agora: Date = new Date()): 
 /** Regra da palavra-passe (registo, redefinição e alteração). */
 const passwordRegra = z.string().min(8, "Password deve ter pelo menos 8 caracteres").max(128);
 
+/** Comprimentos aceites para o país (nome) e o telefone tal como o ecrã o envia (com espaços e símbolos). */
+export const PAIS_MAX = 40;
+export const TELEFONE_MAX = 32;
+/** Telefone internacional (E.164): «+» e 8 a 15 dígitos, depois de tirar espaços, pontos, hífens e parênteses. Vazio também passa (campo opcional). */
+export function telefoneValido(v: string): boolean {
+  if (v === "") return true;
+  return /^\+\d{8,15}$/.test(v.replace(/[\s().-]/g, ""));
+}
+
 export const registerSchema = z.object({
   nomeCompleto: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
   email: z.email("Email inválido").max(255),
@@ -122,8 +131,9 @@ export const registerSchema = z.object({
   }),
   // Só por compatibilidade com clientes antigos (PWA em cache) que ainda enviam o campo: o servidor IGNORA-O. Ninguém se regista como criadora; só «Tornar-se Criador» (KYC + Termos para Criadoras) cria criadoras.
   tipoConta: z.enum(["pessoal", "criador"]).optional(),
-  pais: z.string().max(10).optional(),
-  telefone: z.string().max(20).optional(),
+  // País (nome, como na lista do ecrã: o maior tem 13 letras) e telefone (E.164: «+» e 8 a 15 dígitos; aceitam-se espaços, pontos, hífens e parênteses). Não são guardados.
+  pais: z.string().max(PAIS_MAX).optional(),
+  telefone: z.string().max(TELEFONE_MAX).refine(telefoneValido, "Número de telefone inválido.").optional(),
 });
 
 const loginSchema = z.object({

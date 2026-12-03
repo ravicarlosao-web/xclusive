@@ -7,7 +7,7 @@ import { CORPO_MAX } from "./lib/carregamento";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
-import { logger } from "./lib/logger";
+import { logger, serializarErro } from "./lib/logger";
 import { verifyToken } from "./lib/auth";
 
 const app: Express = express();
@@ -364,6 +364,7 @@ app.use(
   pinoHttp({
     logger,
     serializers: {
+      err: serializarErro,   // nunca o erro bruto (pode trazer o corpo do pedido): ver lib/logger.ts
       req(req) {
         // As rotas dos casos internos nunca aparecem nos logs (nem o nome nem o id do caso).
         const caminho = req.url?.split("?")[0];
@@ -401,13 +402,38 @@ app.use("/api", router);
 // ou lançados em handlers async (Express 5 propaga automaticamente).
 // Nunca expõe stack traces ao cliente — apenas loga internamente.
 import type { ErrorRequestHandler } from "express";
+// Erros que vêm do pedido (e não do servidor): respondem 4xx com mensagem genérica e NUNCA ecoam nem registam o conteúdo do pedido.
+// Só se regista o tipo do erro, a rota (sem query) e o código. Cobre os erros do analisador do corpo (JSON inválido, corpo grande,
+// codificação/charset não suportados, pedido abortado), caminhos mal codificados e a recusa do CORS.
+const ERROS_DO_PEDIDO: Record<string, { status: number; error: string; codigo: string }> = {
+  "entity.parse.failed": { status: 400, error: "Pedido inválido.", codigo: "corpo_invalido" },
+  "entity.too.large": { status: 413, error: "O ficheiro é demasiado grande.", codigo: "corpo_demasiado_grande" },
+  "encoding.unsupported": { status: 415, error: "Tipo de conteúdo não suportado.", codigo: "tipo_nao_suportado" },
+  "charset.unsupported": { status: 415, error: "Tipo de conteúdo não suportado.", codigo: "tipo_nao_suportado" },
+  "request.aborted": { status: 400, error: "Pedido interrompido.", codigo: "pedido_interrompido" },
+  "request.size.invalid": { status: 400, error: "Pedido inválido.", codigo: "corpo_invalido" },
+  "parameters.too.many": { status: 413, error: "O pedido é demasiado grande.", codigo: "corpo_demasiado_grande" },
+  "stream.encoding.set": { status: 400, error: "Pedido inválido.", codigo: "corpo_invalido" },
+};
+function classificarErroDoPedido(err: unknown): { tipo: string; status: number; error: string; codigo: string } | null {
+  const e = err as { type?: unknown; status?: unknown; statusCode?: unknown; name?: unknown; message?: unknown } | null;
+  if (typeof e?.type === "string" && ERROS_DO_PEDIDO[e.type]) return { tipo: e.type, ...ERROS_DO_PEDIDO[e.type] };
+  if (e?.status === 413) return { tipo: "entity.too.large", ...ERROS_DO_PEDIDO["entity.too.large"] };
+  if (e?.name === "URIError") return { tipo: "uri.malformed", status: 400, error: "Pedido inválido.", codigo: "pedido_invalido" };
+  if (typeof e?.message === "string" && e.message.startsWith("CORS:")) return { tipo: "cors", status: 403, error: "Origem não permitida.", codigo: "origem_nao_permitida" };
+  const st = typeof e?.status === "number" ? e.status : typeof e?.statusCode === "number" ? e.statusCode : 0;
+  if (st >= 400 && st < 500) return { tipo: "pedido." + st, status: st, error: "Pedido inválido.", codigo: "pedido_invalido" };
+  return null;
+}
+
 const globalErrorHandler: ErrorRequestHandler = (err, req, res, _next) => {
-  // Corpo acima do limite (ex.: comprovativo > 8 MB em /wallet/topup): recusa clara, não um erro interno.
-  if ((err as { status?: number })?.status === 413 || (err as { type?: string })?.type === "entity.too.large") {
-    if (!res.headersSent) res.status(413).json({ error: "O ficheiro é demasiado grande.", codigo: "corpo_demasiado_grande" });
+  const doPedido = classificarErroDoPedido(err);
+  if (doPedido) {
+    (req as any).log?.warn({ tipo: doPedido.tipo, rota: String(req.path ?? "").slice(0, 200), codigo: doPedido.codigo, status: doPedido.status }, "Pedido recusado");
+    if (!res.headersSent) res.status(doPedido.status).json({ error: doPedido.error, codigo: doPedido.codigo });
     return;
   }
-  (req as any).log?.error({ err }, "Erro não tratado");
+  (req as any).log?.error({ err }, "Erro não tratado");   // o serializador (lib/logger.ts) limpa o erro
   if (!res.headersSent) {
     res.status(500).json({ error: "Erro interno." });
   }
