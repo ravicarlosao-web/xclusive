@@ -30,12 +30,12 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
         <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="aceite-documentos" />
       </FormControl>
       <div className="space-y-1 leading-none">
-        <FormLabel className="text-sm font-normal text-muted-foreground">
+        <FormLabel className="text-sm font-normal leading-6 text-muted-foreground">
           Li e aceito os{' '}
           {DOCS_ACEITE.map((d, i) => (
             <span key={d.key}>
               {i > 0 && (i === DOCS_ACEITE.length - 1 ? ' e a ' : ', a ')}
-              <a href={rotaDoc(d.key)} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{d.nome}</a>
+              <a href={rotaDoc(d.key)} target="_blank" rel="noopener noreferrer" className="py-[3px] text-primary hover:underline">{d.nome}</a>
             </span>
           ))}
           .
@@ -52,11 +52,11 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
         <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="cookies-aceite" />
       </FormControl>
       <div className="space-y-1 leading-none">
-        <FormLabel className="text-sm font-normal text-muted-foreground">
+        <FormLabel className="text-sm font-normal leading-6 text-muted-foreground">
           Aceito a utilização de{' '}
-          <a href={rotaDoc('cookies')} target="_blank" rel="noopener noreferrer" data-testid="cookies-ligacao" className="text-primary hover:underline">cookies</a>{' '}
+          <a href={rotaDoc('cookies')} target="_blank" rel="noopener noreferrer" data-testid="cookies-ligacao" className="py-[3px] text-primary hover:underline">cookies</a>{' '}
           e de armazenamento local no meu dispositivo, estritamente necessários ao funcionamento da plataforma (manter a sessão iniciada, guardar as minhas preferências e garantir a segurança), nos termos da{' '}
-          <a href={rotaDoc('privacidade')} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Política de Privacidade</a>.
+          <a href={rotaDoc('privacidade')} target="_blank" rel="noopener noreferrer" className="py-[3px] text-primary hover:underline">Política de Privacidade</a>.
         </FormLabel>
         <FormMessage />
       </div>
@@ -70,7 +70,7 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
         <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="maioridade" />
       </FormControl>
       <div className="space-y-1 leading-none">
-        <FormLabel className="text-sm font-normal text-muted-foreground">Declaro ter 18 anos ou mais.</FormLabel>
+        <FormLabel className="text-sm font-normal leading-6 text-muted-foreground">Declaro ter 18 anos ou mais.</FormLabel>
         <FormMessage />
       </div>
     </FormItem>

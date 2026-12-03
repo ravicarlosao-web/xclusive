@@ -137,7 +137,8 @@ export default function Onboarding() {
 
           {step < TOTAL_PASSOS && (
             <Button
-              className="w-full mt-6 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white"
+              className="w-full mt-6 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white sticky bottom-20 md:bottom-3 z-10 shadow-lg"
+              data-testid="onboarding-continuar"
               onClick={handleNext}
               disabled={updateProfile.isPending}
             >
@@ -209,7 +210,8 @@ function Sugestoes({ onComplete }: { onComplete: () => void }) {
       </div>
 
       <Button 
-        className="w-full mt-6 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white" 
+        className="w-full mt-6 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white sticky bottom-20 md:bottom-3 z-10 shadow-lg"
+        data-testid="onboarding-continuar"
         onClick={onComplete}
       >
         Concluir

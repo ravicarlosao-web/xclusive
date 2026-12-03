@@ -8,7 +8,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, ChevronDown } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { fetchLegalDocs } from './legal/useLegalDocs';
@@ -16,22 +16,10 @@ import { BlocoConsentimento } from '@/components/auth/BlocoConsentimento';
 import { ContinuarComGoogle } from '@/components/auth/ContinuarComGoogle';
 import { AuthSplitLayout, AuthHeader, AuthLogoMobile } from '@/components/AuthSplitLayout';
 import { AvisoConsentimento } from '@/components/auth/AvisoConsentimento';
-import { montarTelefone, telefoneValido } from '@/lib/telefone';
 import { mensagemDeErro, TempoEsgotadoError } from '@/lib/erroApi';
 import { escreverSessao, lerSessao, removerSessao } from '@/lib/armazenamento';
-import { ATRIBUTOS_EMAIL, ATRIBUTOS_USERNAME, CLASSE_CAMPO, CampoPalavraPasse } from '@/components/auth/CamposAuth';
-
-// ── Country / phone prefix config ──────────────────────────────────────────
-const COUNTRIES = [
-  { code: 'AO', name: 'Angola', flag: '🇦🇴', prefix: '+244', placeholder: '9xx xxx xxx' },
-  { code: 'MZ', name: 'Moçambique', flag: '🇲🇿', prefix: '+258', placeholder: '8x xxx xxxx' },
-  { code: 'ZA', name: 'África do Sul', flag: '🇿🇦', prefix: '+27', placeholder: '7x xxx xxxx' },
-  { code: 'PT', name: 'Portugal', flag: '🇵🇹', prefix: '+351', placeholder: '9xx xxx xxx' },
-  { code: 'BR', name: 'Brasil', flag: '🇧🇷', prefix: '+55', placeholder: '(xx) xxxxx-xxxx' },
-  { code: 'OTHER', name: 'Outro país', flag: '🌍', prefix: '+', placeholder: 'número de telefone' },
-] as const;
-
-type CountryCode = typeof COUNTRIES[number]['code'];
+import { ATRIBUTOS_EMAIL, ATRIBUTOS_USERNAME, CLASSE_CAMPO, CampoPalavraPasse, PASSWORD_MAX, RegrasPalavraPasse } from '@/components/auth/CamposAuth';
+import { AjudaCriarConta, faltaParaCriarConta } from '@/components/auth/AjudaCriarConta';
 
 // ── Zod schema ──────────────────────────────────────────────────────────────
 const registerSchema = z.object({
@@ -44,7 +32,6 @@ const registerSchema = z.object({
     .regex(/^[a-zA-Z0-9_]+$/, 'Apenas letras, números e underscores'),
   password: z.string().min(8, 'A palavra-passe deve ter pelo menos 8 caracteres'),
   dataNascimento: z.string().min(1, 'Data de nascimento é obrigatória'),
-  telefone: z.string().max(32, 'Número de telefone demasiado longo').optional(),
   documentos: z.literal(true, {
     errorMap: () => ({ message: 'Tens de aceitar os documentos legais' }),
   }),
@@ -87,8 +74,6 @@ export default function Register() {
   const { register } = useAuth();
   const { toast } = useToast();
   const [passwordStrength, setPasswordStrength] = useState(0);
-  const [selectedCountry, setSelectedCountry] = useState<CountryCode>('AO');
-  const [countryDropOpen, setCountryDropOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   // Falha de envio que a pessoa pode repetir no próprio ecrã (tempo esgotado): mostra o aviso com «Tentar de novo».
   const [tempoEsgotado, setTempoEsgotado] = useState(false);
@@ -103,8 +88,6 @@ export default function Register() {
     return () => { vivo = false; };
   }, []);
 
-  const country = COUNTRIES.find(c => c.code === selectedCountry)!;
-
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
@@ -112,7 +95,6 @@ export default function Register() {
       ...lerRascunho(),
       password: '',
       dataNascimento: '',
-      telefone: '',
     },
   });
 
@@ -144,11 +126,6 @@ export default function Register() {
   const strengthColors = ['', 'bg-red-500', 'bg-orange-500', 'bg-yellow-500', 'bg-green-500'];
 
   const onSubmit = async (data: RegisterFormValues) => {
-    // Telefone (opcional): o formato internacional é validado aqui, no passo 2, para a mensagem aparecer no próprio campo.
-    if (!telefoneValido(country.prefix, data.telefone)) {
-      form.setError('telefone', { message: 'Número de telefone inválido. Usa só dígitos (8 a 15, com o indicativo do país).' });
-      return;
-    }
     try {
       // O aceite leva as versões vigentes dos documentos (lidas do servidor no momento do envio).
       const docs = await fetchLegalDocs();
@@ -158,8 +135,6 @@ export default function Register() {
         username: data.username,
         password: data.password,
         dataNascimento: data.dataNascimento,
-        pais: country.name,
-        telefone: montarTelefone(country.prefix, data.telefone) ?? undefined,
         aceite: {
           termos: docs.termos.versao,
           privacidade: docs.privacidade.versao,
@@ -293,8 +268,9 @@ export default function Register() {
                   <FormItem>
                     <FormLabel>Palavra-passe</FormLabel>
                     <FormControl>
-                      <CampoPalavraPasse placeholder="Cria uma palavra-passe segura" autoComplete="new-password" {...field} />
+                      <CampoPalavraPasse placeholder="Cria uma palavra-passe segura" autoComplete="new-password" maxLength={PASSWORD_MAX} {...field} />
                     </FormControl>
+                    <RegrasPalavraPasse id="regras-palavra-passe-registo" valor={watchPassword ?? ''} />
                     {watchPassword && (
                       <>
                         <div className="flex items-center gap-1 mt-2 h-1.5">
@@ -312,80 +288,21 @@ export default function Register() {
                   </FormItem>
                 )} />
 
-                <Button
-                  type="button"
-                  onClick={goToStep2}
-                  className="w-full h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl mt-2"
-                >
-                  Continuar
-                </Button>
+                <div className="sticky bottom-0 z-10 -mx-2 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-background/95 backdrop-blur-sm" data-testid="registo-barra-acao">
+                  <Button
+                    type="button"
+                    onClick={goToStep2}
+                    className="w-full h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl"
+                  >
+                    Continuar
+                  </Button>
+                </div>
               </>
             )}
 
-            {/* ── STEP 2: Country, phone, account type ── */}
+            {/* ── STEP 2: aceites ── */}
             {step === 2 && (
               <>
-                {/* Country selector */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-sm font-medium">País</label>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setCountryDropOpen(o => !o)}
-                      className="w-full flex items-center justify-between gap-3 h-12 px-3 rounded-lg bg-secondary/50 border border-input text-sm hover:bg-secondary transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="text-lg">{country.flag}</span>
-                        <span>{country.name}</span>
-                      </span>
-                      <ChevronDown className={cn('w-4 h-4 text-muted-foreground transition-transform', countryDropOpen && 'rotate-180')} />
-                    </button>
-
-                    {countryDropOpen && (
-                      <div className="absolute z-50 top-full mt-1 w-full bg-card border border-border rounded-xl shadow-2xl overflow-hidden">
-                        {COUNTRIES.map(c => (
-                          <button
-                            key={c.code}
-                            type="button"
-                            onClick={() => { setSelectedCountry(c.code); setCountryDropOpen(false); }}
-                            className={cn(
-                              'w-full flex items-center gap-3 px-4 min-h-[44px] text-sm text-left hover:bg-secondary transition-colors',
-                              selectedCountry === c.code && 'bg-primary/10 text-primary'
-                            )}
-                          >
-                            <span className="text-lg">{c.flag}</span>
-                            <span>{c.name}</span>
-                            <span className="ml-auto text-muted-foreground text-xs">{c.prefix}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Phone number */}
-                <FormField control={form.control} name="telefone" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Telefone <span className="text-muted-foreground font-normal">(opcional)</span></FormLabel>
-                    <FormControl>
-                      <div className="flex gap-2">
-                        <div className="flex items-center h-12 px-3 rounded-lg bg-secondary/50 border border-input text-sm shrink-0 text-muted-foreground gap-1.5">
-                          <span>{country.flag}</span>
-                          <span>{country.prefix}</span>
-                        </div>
-                        <Input
-                          type="tel"
-                          placeholder={country.placeholder}
-                          autoComplete="tel-national"
-                          className={`${CLASSE_CAMPO} flex-1`}
-                          {...field}
-                        />
-                      </div>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-
                 <BlocoConsentimento control={form.control} />
 
                 {tempoEsgotado && (
@@ -395,24 +312,29 @@ export default function Register() {
                   </div>
                 )}
 
-                <div className="flex gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setStep(1)}
-                    className="flex-1 h-12 font-semibold rounded-xl border-border"
-                  >
-                    Voltar
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="flex-1 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl"
-                    disabled={form.formState.isSubmitting || watchDocumentos !== true || watchCookies !== true || watchMaioridade !== true}
-                  >
-                    {form.formState.isSubmitting ? (
-                      <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> A criar...</>
-                    ) : 'Criar conta'}
-                  </Button>
+                {/* Barra de ação colada ao fundo do ecrã: no telemóvel na horizontal (ecrã baixo) o botão principal fica sempre à vista. */}
+                <div className="sticky bottom-0 z-10 -mx-2 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-background/95 backdrop-blur-sm space-y-2" data-testid="registo-barra-acao">
+                  <AjudaCriarConta id="criar-conta-ajuda" documentos={watchDocumentos} cookies={watchCookies} maioridade={watchMaioridade} />
+                  <div className="flex gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setStep(1)}
+                      className="flex-1 h-12 font-semibold rounded-xl border-border"
+                    >
+                      Voltar
+                    </Button>
+                    <Button
+                      type="submit"
+                      className="flex-1 h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl"
+                      aria-describedby="criar-conta-ajuda"
+                      disabled={form.formState.isSubmitting || faltaParaCriarConta({ documentos: watchDocumentos, cookies: watchCookies, maioridade: watchMaioridade }).length > 0}
+                    >
+                      {form.formState.isSubmitting ? (
+                        <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> A criar...</>
+                      ) : 'Criar conta'}
+                    </Button>
+                  </div>
                 </div>
               </>
             )}
