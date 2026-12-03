@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Check, Circle, Eye, EyeOff } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -31,3 +31,25 @@ export const CampoPalavraPasse = forwardRef<HTMLInputElement, Omit<React.Compone
   );
 });
 CampoPalavraPasse.displayName = 'CampoPalavraPasse';
+
+/** Regras da palavra-passe EXATAMENTE como o servidor as aplica (`passwordRegra` em routes/auth.ts): 8 a 128 caracteres. Nada mais é exigido (a «força» do registo é só uma sugestão). */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+
+/** Lista visível ANTES de falhar, com o que já cumpre em tempo real (região viva para leitores de ecrã). */
+export function RegrasPalavraPasse({ valor, id }: { valor: string; id: string }) {
+  const comprimento = [...(valor ?? '')].length;
+  const minimo = comprimento >= PASSWORD_MIN;
+  return (
+    <ul id={id} data-testid="regras-palavra-passe" aria-live="polite" className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <li data-testid="regra-minimo" data-cumprida={minimo} className={cn('flex items-center gap-1.5', minimo && 'text-green-700 dark:text-green-400')}>
+        {minimo ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Circle className="h-3.5 w-3.5" aria-hidden="true" />}
+        <span>Pelo menos {PASSWORD_MIN} caracteres{minimo ? ' (cumprido)' : comprimento > 0 ? ` (faltam ${PASSWORD_MIN - comprimento})` : ''}</span>
+      </li>
+      <li className="flex items-center gap-1.5">
+        <Circle className="h-3.5 w-3.5 opacity-0" aria-hidden="true" />
+        <span>No máximo {PASSWORD_MAX} caracteres</span>
+      </li>
+    </ul>
+  );
+}

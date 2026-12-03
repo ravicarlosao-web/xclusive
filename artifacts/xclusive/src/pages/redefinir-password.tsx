@@ -3,7 +3,7 @@ import { Link } from 'wouter';
 import { ArrowLeft, KeyRound, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { mensagemDeErro } from '@/lib/erroApi';
-import { CampoPalavraPasse } from '@/components/auth/CamposAuth';
+import { CampoPalavraPasse, PASSWORD_MAX, RegrasPalavraPasse } from '@/components/auth/CamposAuth';
 import { Label } from '@/components/ui/label';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
 
@@ -88,11 +88,12 @@ export default function RedefinirPassword() {
               <form onSubmit={submeter} className="space-y-5" noValidate>
                 <div className="space-y-2">
                   <Label htmlFor="nova-password">Nova palavra-passe</Label>
-                  <CampoPalavraPasse id="nova-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <CampoPalavraPasse id="nova-password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <RegrasPalavraPasse id="regras-palavra-passe-nova" valor={password} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="confirmar-password">Confirma a palavra-passe</Label>
-                  <CampoPalavraPasse id="confirmar-password" autoComplete="new-password" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
+                  <CampoPalavraPasse id="confirmar-password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
                 </div>
                 {erro && <p role="alert" className="text-sm text-destructive" data-testid="redefinir-erro">{erro}</p>}
                 <Button type="submit" disabled={aEnviar} className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold text-base">Guardar palavra-passe</Button>

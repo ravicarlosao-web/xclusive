@@ -2,8 +2,33 @@ import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { ArrowLeft, CheckCircle2, AlertTriangle, Loader2, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { VerificarEmail as BlocoVerificarEmail } from '@/components/settings/VerificarEmail';
+import { useEmailVerificado } from '@/hooks/useEmailVerificado';
 
 type Estado = 'a_verificar' | 'sucesso' | 'invalido' | 'rede';
+
+/** Ligação inválida/expirada: pede-se um novo email AQUI (reenvio com o limite do servidor: 60 s entre pedidos e 3 por hora). Sem sessão, convida a entrar. */
+function PedirNovoEmail() {
+  const { estado, recarregar } = useEmailVerificado();
+  if (estado === 'carregando') return <p role="status" className="text-sm text-muted-foreground" data-testid="verificar-pedir-a-carregar">A verificar a tua sessão…</p>;
+  if (estado === 'verificado') {
+    return (
+      <div className="space-y-4" data-testid="verificar-ja-verificado">
+        <p className="text-sm">O teu email já está verificado.</p>
+        <Link href="/tornar-criador"><Button className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold">Continuar para ser criador</Button></Link>
+      </div>
+    );
+  }
+  if (estado === 'por_verificar') {
+    return <div className="text-left" data-testid="verificar-pedir-novo"><BlocoVerificarEmail estado="por_verificar" aoAtualizar={() => { void recarregar(); }} aoVerificarOutraVez={() => { void recarregar(); }} /></div>;
+  }
+  return (
+    <div className="space-y-4" data-testid="verificar-entrar-para-pedir">
+      <p className="text-sm text-muted-foreground">Entra na tua conta para pedires um novo email de verificação.</p>
+      <Link href="/login"><Button className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold">Entrar</Button></Link>
+    </div>
+  );
+}
 
 /** Confirmação do email com a ligação enviada por email (/verificar-email?token=…). O token sai do endereço assim que é lido. Funciona sem sessão. */
 export default function VerificarEmail() {
@@ -65,8 +90,8 @@ export default function VerificarEmail() {
             <div data-testid="verificar-invalido">
               <div className="w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center mx-auto mb-6"><AlertTriangle className="w-8 h-8 text-destructive" aria-hidden="true" /></div>
               <h1 className="text-2xl font-bold mb-2">Ligação inválida ou expirada</h1>
-              <p className="text-muted-foreground mb-8">Esta ligação já foi usada, expirou ou não está correta. Pede um novo email de verificação nas Definições.</p>
-              <Link href="/definicoes"><Button className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold" data-testid="verificar-pedir-novo">Pedir novo email</Button></Link>
+              <p className="text-muted-foreground mb-8">Esta ligação já foi usada, expirou ou não está correta. Pede um novo email de verificação.</p>
+              <PedirNovoEmail />
             </div>
           )}
           {estado === 'rede' && (

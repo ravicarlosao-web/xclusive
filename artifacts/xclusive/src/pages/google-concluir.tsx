@@ -11,6 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthSplitLayout, AuthHeader } from '@/components/AuthSplitLayout';
 import { BlocoConsentimento } from '@/components/auth/BlocoConsentimento';
+import { AjudaCriarConta, faltaParaCriarConta } from '@/components/auth/AjudaCriarConta';
 import { TextoAdvogado } from '@/components/auth/TextoAdvogado';
 import { CHAVE_GOOGLE_NOME } from '@/components/auth/ContinuarComGoogle';
 import { fetchLegalDocs } from './legal/useLegalDocs';
@@ -87,10 +88,13 @@ export default function GoogleConcluir() {
               {erro.sessaoExpirada && <Link href="/login" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline" data-testid="google-concluir-voltar">Voltar ao início de sessão</Link>}
             </div>
           )}
-          <Button type="submit" className="w-full h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl"
-            disabled={form.formState.isSubmitting || form.watch('documentos') !== true || form.watch('cookies') !== true || form.watch('maioridade') !== true} data-testid="google-concluir-enviar">
-            {form.formState.isSubmitting ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> A criar...</> : 'Criar conta'}
-          </Button>
+          <div className="sticky bottom-0 z-10 -mx-2 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-background/95 backdrop-blur-sm space-y-2" data-testid="registo-barra-acao">
+            <AjudaCriarConta id="google-criar-conta-ajuda" documentos={form.watch('documentos')} cookies={form.watch('cookies')} maioridade={form.watch('maioridade')} />
+            <Button type="submit" aria-describedby="google-criar-conta-ajuda" className="w-full h-12 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-xl"
+              disabled={form.formState.isSubmitting || faltaParaCriarConta({ documentos: form.watch('documentos'), cookies: form.watch('cookies'), maioridade: form.watch('maioridade') }).length > 0} data-testid="google-concluir-enviar">
+              {form.formState.isSubmitting ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> A criar...</> : 'Criar conta'}
+            </Button>
+          </div>
         </form>
       </Form>
       <div className="text-center text-sm text-muted-foreground pt-4 border-t border-border">

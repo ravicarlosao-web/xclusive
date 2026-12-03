@@ -100,15 +100,6 @@ const passwordRegra = z.string().min(8, "Password deve ter pelo menos 8 caracter
 /** Email recebido: espaços nas pontas são tirados ANTES de validar (o teclado do telemóvel acrescenta um espaço ao autocompletar); o formato continua a ser validado com o mesmo rigor. */
 const emailSchema = z.preprocess((v) => (typeof v === "string" ? v.trim() : v), z.email("Email inválido").max(255));
 
-/** Comprimentos aceites para o país (nome) e o telefone tal como o ecrã o envia (com espaços e símbolos). */
-export const PAIS_MAX = 40;
-export const TELEFONE_MAX = 32;
-/** Telefone internacional (E.164): «+» e 8 a 15 dígitos, depois de tirar espaços, pontos, hífens e parênteses. Vazio também passa (campo opcional). */
-export function telefoneValido(v: string): boolean {
-  if (v === "") return true;
-  return /^\+\d{8,15}$/.test(v.replace(/[\s().-]/g, ""));
-}
-
 export const registerSchema = z.object({
   nomeCompleto: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
   email: emailSchema,
@@ -134,9 +125,9 @@ export const registerSchema = z.object({
   }),
   // Só por compatibilidade com clientes antigos (PWA em cache) que ainda enviam o campo: o servidor IGNORA-O. Ninguém se regista como criadora; só «Tornar-se Criador» (KYC + Termos para Criadoras) cria criadoras.
   tipoConta: z.enum(["pessoal", "criador"]).optional(),
-  // País (nome, como na lista do ecrã: o maior tem 13 letras) e telefone (E.164: «+» e 8 a 15 dígitos; aceitam-se espaços, pontos, hífens e parênteses). Não são guardados.
-  pais: z.string().max(PAIS_MAX).optional(),
-  telefone: z.string().max(TELEFONE_MAX).refine(telefoneValido, "Número de telefone inválido.").optional(),
+  // `pais` e `telefone`: já não são pedidos pelo ecrã nem guardados (a tabela users não tem essas colunas). Clientes antigos em cache ainda os enviam: aceitam-se qualquer que seja o valor e IGNORAM-SE.
+  pais: z.unknown().optional(),
+  telefone: z.unknown().optional(),
 });
 
 const loginSchema = z.object({
