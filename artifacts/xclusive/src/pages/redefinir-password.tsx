@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { ArrowLeft, KeyRound, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { mensagemDeErro } from '@/lib/erroApi';
+import { CampoPalavraPasse } from '@/components/auth/CamposAuth';
 import { Label } from '@/components/ui/label';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
 
@@ -43,11 +44,10 @@ export default function RedefinirPassword() {
       if (res.ok) { setFeito(true); return; }
       const j = await res.json().catch(() => null);
       if (res.status === 400 && j?.codigo === 'token_invalido') { setTokenInvalido(true); return; }
-      if (res.status === 400) { setErro(j?.details?.[0]?.mensagem ?? 'A palavra-passe não é válida.'); return; }
-      if (res.status === 429) { setErro('Demasiadas tentativas. Tenta novamente dentro de 15 minutos.'); return; }
-      setErro('Não foi possível redefinir a palavra-passe. Tenta novamente.');
-    } catch {
-      setErro('Não foi possível contactar o servidor. Tenta novamente.');
+      if (res.status === 400) { setErro('A palavra-passe não é válida. Usa entre 8 e 128 caracteres.'); return; }
+      setErro(mensagemDeErro({ status: res.status }));
+    } catch (e) {
+      setErro(mensagemDeErro(e));
     } finally {
       setAEnviar(false);
     }
@@ -58,7 +58,7 @@ export default function RedefinirPassword() {
   return (
     <main className="min-h-[100dvh] bg-background flex flex-col">
       <div className="p-6">
-        <Link href="/login" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <Link href="/login" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Voltar ao login
         </Link>
       </div>
@@ -88,11 +88,11 @@ export default function RedefinirPassword() {
               <form onSubmit={submeter} className="space-y-5" noValidate>
                 <div className="space-y-2">
                   <Label htmlFor="nova-password">Nova palavra-passe</Label>
-                  <Input id="nova-password" type="password" autoComplete="new-password" className="h-12 bg-secondary/50" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <CampoPalavraPasse id="nova-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="confirmar-password">Confirma a palavra-passe</Label>
-                  <Input id="confirmar-password" type="password" autoComplete="new-password" className="h-12 bg-secondary/50" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
+                  <CampoPalavraPasse id="confirmar-password" autoComplete="new-password" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
                 </div>
                 {erro && <p role="alert" className="text-sm text-destructive" data-testid="redefinir-erro">{erro}</p>}
                 <Button type="submit" disabled={aEnviar} className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold text-base">Guardar palavra-passe</Button>

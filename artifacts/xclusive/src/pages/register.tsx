@@ -17,6 +17,9 @@ import { ContinuarComGoogle } from '@/components/auth/ContinuarComGoogle';
 import { AuthSplitLayout, AuthHeader, AuthLogoMobile } from '@/components/AuthSplitLayout';
 import { AvisoConsentimento } from '@/components/auth/AvisoConsentimento';
 import { montarTelefone, telefoneValido } from '@/lib/telefone';
+import { mensagemDeErro, TempoEsgotadoError } from '@/lib/erroApi';
+import { escreverSessao, lerSessao, removerSessao } from '@/lib/armazenamento';
+import { ATRIBUTOS_EMAIL, ATRIBUTOS_USERNAME, CLASSE_CAMPO, CampoPalavraPasse } from '@/components/auth/CamposAuth';
 
 // ── Country / phone prefix config ──────────────────────────────────────────
 const COUNTRIES = [
@@ -33,7 +36,8 @@ type CountryCode = typeof COUNTRIES[number]['code'];
 // ── Zod schema ──────────────────────────────────────────────────────────────
 const registerSchema = z.object({
   nomeCompleto: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
-  email: z.string().email('Email inválido'),
+  // Sem espaços nas pontas (o teclado do telemóvel acrescenta um ao autocompletar): tira-se antes de validar.
+  email: z.string().trim().email('Email inválido'),
   username: z
     .string()
     .min(3, 'Username deve ter pelo menos 3 caracteres')
@@ -68,6 +72,17 @@ async function lerRegistosAbertos(): Promise<boolean | null> {
   }
 }
 
+/** Tempo máximo à espera do servidor ao criar a conta. */
+export const TEMPO_LIMITE_REGISTO_MS = 20000;
+/** Rascunho do registo: SÓ email e username, por separador (sessionStorage). NUNCA a palavra-passe nem a data de nascimento. */
+const CHAVE_RASCUNHO = 'xclusive_registo_rascunho';
+function lerRascunho(): { email: string; username: string } {
+  try {
+    const o = JSON.parse(lerSessao(CHAVE_RASCUNHO) ?? '{}') as { email?: unknown; username?: unknown };
+    return { email: typeof o.email === 'string' ? o.email.slice(0, 255) : '', username: typeof o.username === 'string' ? o.username.slice(0, 50) : '' };
+  } catch { return { email: '', username: '' }; }
+}
+
 export default function Register() {
   const { register } = useAuth();
   const { toast } = useToast();
@@ -75,6 +90,9 @@ export default function Register() {
   const [selectedCountry, setSelectedCountry] = useState<CountryCode>('AO');
   const [countryDropOpen, setCountryDropOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
+  // Falha de envio que a pessoa pode repetir no próprio ecrã (tempo esgotado): mostra o aviso com «Tentar de novo».
+  const [tempoEsgotado, setTempoEsgotado] = useState(false);
+  const [tinhaTempoEsgotado, setTinhaTempoEsgotado] = useState(false);
   // Registos: 'a-carregar' (carregamento curto, sem piscar o formulário), 'abertos' ou 'fechados' (pelo admin).
   // Se o estado não puder ser lido, mostra o formulário e é o servidor que decide no envio.
   const [estadoRegistos, setEstadoRegistos] = useState<'a-carregar' | 'abertos' | 'fechados'>('a-carregar');
@@ -91,13 +109,21 @@ export default function Register() {
     resolver: zodResolver(registerSchema),
     defaultValues: {
       nomeCompleto: '',
-      email: '',
-      username: '',
+      ...lerRascunho(),
       password: '',
       dataNascimento: '',
       telefone: '',
     },
   });
+
+  // Guarda só email e username (nunca a palavra-passe nem a data de nascimento) para sobreviver a atualizar a página.
+  const watchEmail = form.watch('email'), watchUsername = form.watch('username');
+  useEffect(() => {
+    try {
+      if (!watchEmail && !watchUsername) removerSessao(CHAVE_RASCUNHO);
+      else escreverSessao(CHAVE_RASCUNHO, JSON.stringify({ email: watchEmail ?? '', username: watchUsername ?? '' }));
+    } catch { /* sem armazenamento */ }
+  }, [watchEmail, watchUsername]);
 
   const watchPassword = form.watch('password');
   const watchMaioridade = form.watch('maioridade');
@@ -144,18 +170,32 @@ export default function Register() {
           maioridade: true,
         },
       };
-      await register(payload);
+      // Limite de tempo: passado o prazo o pedido é cancelado e a pessoa pode tentar de novo (em vez de ficar em «A criar…» para sempre).
+      const ctl = new AbortController();
+      let esgotou = false;
+      const relogio = window.setTimeout(() => { esgotou = true; ctl.abort(); }, TEMPO_LIMITE_REGISTO_MS);
+      try {
+        setTempoEsgotado(false);
+        await register(payload, { signal: ctl.signal });
+        try { removerSessao(CHAVE_RASCUNHO); } catch { /* sem armazenamento */ }
+      } catch (e) {
+        throw esgotou ? new TempoEsgotadoError() : e;
+      } finally {
+        window.clearTimeout(relogio);
+      }
     } catch (error: any) {
       // Fechados entretanto (403 registos_fechados): mostra o mesmo aviso, sem toast de erro.
       if (error?.status === 403 && error?.data?.codigo === 'registos_fechados') {
         setEstadoRegistos('fechados');
         return;
       }
+      if (error instanceof TempoEsgotadoError) { setTempoEsgotado(true); setTinhaTempoEsgotado(true); return; }
+      // Depois de um tempo esgotado o pedido pode ter chegado ao servidor: um «email indisponível» passa a explicar isso.
+      const jaExiste = error?.status === 409 && error?.data?.codigo === 'email_indisponivel';
       toast({
         variant: 'destructive',
         title: 'Erro ao criar conta',
-        // Mensagem do servidor (ex.: idade mínima, data inválida) quando existir
-        description: error?.data?.error || error.message || 'Verifica os dados e tenta novamente.',
+        description: jaExiste && tinhaTempoEsgotado ? 'A tua conta pode já ter sido criada no pedido anterior. Tenta entrar com este email e a tua palavra-passe.' : mensagemDeErro(error),
       });
     }
   };
@@ -211,7 +251,7 @@ export default function Register() {
                   <FormItem>
                     <FormLabel>Nome Completo</FormLabel>
                     <FormControl>
-                      <Input placeholder="O teu nome completo" className="h-12 bg-secondary/50" {...field} />
+                      <Input placeholder="O teu nome completo" autoComplete="name" className={CLASSE_CAMPO} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -222,7 +262,7 @@ export default function Register() {
                     <FormItem>
                       <FormLabel>Username</FormLabel>
                       <FormControl>
-                        <Input placeholder="@username" className="h-12 bg-secondary/50" {...field} />
+                        <Input placeholder="@username" className={CLASSE_CAMPO} {...ATRIBUTOS_USERNAME} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -232,7 +272,7 @@ export default function Register() {
                     <FormItem>
                       <FormLabel>Data de Nascimento</FormLabel>
                       <FormControl>
-                        <Input type="date" className="h-12 bg-secondary/50 block w-full text-foreground" {...field} />
+                        <Input type="date" autoComplete="bday" className={`${CLASSE_CAMPO} block w-full text-foreground`} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -243,7 +283,7 @@ export default function Register() {
                   <FormItem>
                     <FormLabel>Email</FormLabel>
                     <FormControl>
-                      <Input type="email" placeholder="o.teu@email.com" className="h-12 bg-secondary/50" {...field} />
+                      <Input placeholder="o.teu@email.com" autoComplete="email" className={CLASSE_CAMPO} {...ATRIBUTOS_EMAIL} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -253,7 +293,7 @@ export default function Register() {
                   <FormItem>
                     <FormLabel>Palavra-passe</FormLabel>
                     <FormControl>
-                      <Input type="password" placeholder="Cria uma palavra-passe segura" className="h-12 bg-secondary/50" {...field} />
+                      <CampoPalavraPasse placeholder="Cria uma palavra-passe segura" autoComplete="new-password" {...field} />
                     </FormControl>
                     {watchPassword && (
                       <>
@@ -336,7 +376,8 @@ export default function Register() {
                         <Input
                           type="tel"
                           placeholder={country.placeholder}
-                          className="h-12 bg-secondary/50 flex-1"
+                          autoComplete="tel-national"
+                          className={`${CLASSE_CAMPO} flex-1`}
                           {...field}
                         />
                       </div>
@@ -346,6 +387,13 @@ export default function Register() {
                 )} />
 
                 <BlocoConsentimento control={form.control} />
+
+                {tempoEsgotado && (
+                  <div role="alert" data-testid="registo-timeout" className="rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm space-y-3">
+                    <p>O servidor está a demorar a responder. Verifica a ligação e tenta novamente.</p>
+                    <Button type="button" variant="outline" className="w-full h-12" onClick={() => { void form.handleSubmit(onSubmit)(); }} disabled={form.formState.isSubmitting} data-testid="registo-tentar-de-novo">Tentar de novo</Button>
+                  </div>
+                )}
 
                 <div className="flex gap-3">
                   <Button

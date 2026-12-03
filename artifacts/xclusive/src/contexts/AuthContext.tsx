@@ -328,7 +328,7 @@ interface AuthContextType {
   /** Ganhos do criador em Kz */
   ganhos: number | null;
   login: (data: LoginInput) => Promise<void>;
-  register: (data: RegisterInput & { pais?: string; telefone?: string; tipoConta?: string }) => Promise<void>;
+  register: (data: RegisterInput & { pais?: string; telefone?: string; tipoConta?: string }, opcoes?: { signal?: AbortSignal }) => Promise<void>;
   /** Inicia a sessão com uma resposta {token, user} já obtida (login ou conclusão da conta com o Google): o mesmo que o login normal faz depois da resposta. */
   entrarComToken: (token: string, user: CurrentUser, destino: string) => void;
   logout: () => Promise<void>;
@@ -613,7 +613,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 4xx = credential rejection or client error — do NOT fall back to mock.
       if (apiStatus && apiStatus >= 400 && apiStatus < 500) throw apiError;
       // Produção: nunca há sessão mock. API inacessível (rede/5xx) = erro claro, sem criar sessão.
-      if (!import.meta.env.DEV) throw new Error(MSG_SEM_SERVIDOR);
+      // Resposta do servidor (5xx): o erro segue com o estado (o ecrã diz «algo correu mal do nosso lado»); sem resposta (rede): aviso de ligação.
+      if (!import.meta.env.DEV) { if (apiStatus) throw apiError; throw new Error(MSG_SEM_SERVIDOR); }
       // DEV: fallback para o mock só se o utilizador for uma conta mock conhecida.
       const knownMockUser = getMockUsers().find(u => u.email === data.email);
       if (!knownMockUser) throw apiError;
@@ -627,9 +628,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const register = async (data: RegisterInput & { pais?: string; telefone?: string; tipoConta?: string }) => {
+  const register = async (data: RegisterInput & { pais?: string; telefone?: string; tipoConta?: string }, opcoes?: { signal?: AbortSignal }) => {
     try {
-      const response = await apiRegister(data);
+      const response = await apiRegister(data, opcoes?.signal ? { signal: opcoes.signal } : undefined);
       setIsMockMode(false);
       setToken(response.token);
       queryClient.setQueryData(['/api/auth/me'], response.user);
@@ -640,7 +641,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const isClientError = apiStatus && apiStatus >= 400 && apiStatus < 500;
       if (isClientError) throw apiError;
       // Produção: nunca se cria conta mock. API inacessível (rede/5xx) = erro claro, sem criar conta.
-      if (!import.meta.env.DEV) throw new Error(MSG_SEM_SERVIDOR);
+      // Resposta do servidor (5xx): o erro segue com o estado (o ecrã diz «algo correu mal do nosso lado»); sem resposta (rede): aviso de ligação.
+      if (!import.meta.env.DEV) { if (apiStatus) throw apiError; throw new Error(MSG_SEM_SERVIDOR); }
       const response = await mockRegister(data);
       setIsMockMode(true);
       setToken(response.token);
