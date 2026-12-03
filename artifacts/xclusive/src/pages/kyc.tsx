@@ -645,7 +645,7 @@ export default function KYCPage() {
                   <div>
                     <p className="font-semibold text-foreground">{LIVENESS_CHALLENGES[livenessChallenge]?.text}</p>
                     {LIVENESS_CHALLENGES[livenessChallenge]?.auto && (
-                      <p className="text-xs text-muted-foreground">A verificar automaticamente…</p>
+                      <p className="text-xs text-muted-foreground">A gravar…</p>
                     )}
                   </div>
                 </div>
@@ -653,7 +653,7 @@ export default function KYCPage() {
                 <div className="flex items-center gap-3">
                   <CheckCircle2 className="w-8 h-8 text-green-700 dark:text-green-500" />
                   <div>
-                    <p className="font-semibold text-green-700 dark:text-green-400">Verificação concluída!</p>
+                    <p className="font-semibold text-green-700 dark:text-green-400">Passo concluído</p>
                     <p className="text-xs text-muted-foreground">A capturar frame…</p>
                   </div>
                 </div>
