@@ -3,10 +3,14 @@ import { Download, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDesktop } from '@/hooks/useDesktop';
+import { appEmbutidaAtual } from '@/lib/appEmbutida';
 import { atualizarAgora, CHAVE_AVISO_INSTALAR, gravarFlag, instalarApp, lerEstadoPwa, lerFlag, subscreverPwa } from '@/lib/pwa';
 
 /** Só texto e botões (nada de dinheiro). Em iOS não há prompt nativo: mostra o caminho manual. */
 export const TEXTO_IOS = 'Toca em Partilhar e depois em "Adicionar ao ecrã principal".';
+/** Dentro de uma app embutida (Instagram, TikTok, Facebook…) o «Partilhar → Adicionar ao ecrã principal» não existe: é preciso abrir no Safari. */
+export const TEXTO_IOS_EMBUTIDA = 'Abre no Safari para instalar a app.';
+const textoIos = () => (appEmbutidaAtual() ? TEXTO_IOS_EMBUTIDA : TEXTO_IOS);
 
 export const usePwa = () => useSyncExternalStore(subscreverPwa, lerEstadoPwa, lerEstadoPwa);
 
@@ -25,7 +29,7 @@ export function InstalarAppItem() {
       >
         <Download className="w-5 h-5" /> Instalar app
       </Button>
-      {ajuda && !p.podeInstalar && <p data-testid="instalar-app-ios" className="px-3 pb-1 text-xs text-muted-foreground">{TEXTO_IOS}</p>}
+      {ajuda && !p.podeInstalar && <p data-testid="instalar-app-ios" className="px-3 pb-1 text-xs text-muted-foreground">{textoIos()}</p>}
     </>
   );
 }
@@ -46,7 +50,7 @@ export function InstalarAppDefinicoes() {
         <Download className="w-5 h-5 shrink-0" aria-hidden="true" />
         <span className="flex-1 font-semibold">Instalar app</span>
       </button>
-      {ajuda && !p.podeInstalar && <p data-testid="instalar-app-definicoes-ios" className="px-1 pt-2 text-sm text-muted-foreground">{TEXTO_IOS}</p>}
+      {ajuda && !p.podeInstalar && <p data-testid="instalar-app-definicoes-ios" className="px-1 pt-2 text-sm text-muted-foreground">{textoIos()}</p>}
     </div>
   );
 }
@@ -75,7 +79,7 @@ export function PwaAvisos() {
         <div role="status" data-testid="pwa-aviso-instalar" className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-lg">
           <div className="flex-1 text-sm">
             <p className="font-medium">Instala o Xclusive no teu telemóvel</p>
-            {!p.podeInstalar && <p className="text-xs text-muted-foreground mt-1">{TEXTO_IOS}</p>}
+            {!p.podeInstalar && <p className="text-xs text-muted-foreground mt-1">{textoIos()}</p>}
           </div>
           {p.podeInstalar && <Button size="sm" onClick={() => { void instalarApp(); setAviso(false); }} data-testid="pwa-aviso-instalar-botao">Instalar</Button>}
           <button type="button" aria-label="Dispensar" data-testid="pwa-aviso-dispensar" onClick={() => setAviso(false)} className="p-1 -mr-1 text-muted-foreground hover:text-foreground">

@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { Loader2 } from 'lucide-react';
-import { googleLogin, type CurrentUser } from '@workspace/api-client-react';
+import { getGoogleConfig, googleLogin, type CurrentUser } from '@workspace/api-client-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoogleIdentity } from '@/hooks/useGoogleIdentity';
 import { escreverSessao } from '@/lib/armazenamento';
+import { appEmbutidaAtual } from '@/lib/appEmbutida';
+import { AvisoAbrirNoNavegador } from '@/components/auth/AvisoAbrirNoNavegador';
 
 /** Chave (por separador) com o nome que a Google devolveu, para pré-visualizar no passo de conclusão. */
 export const CHAVE_GOOGLE_NOME = 'xclusive_google_nome';
@@ -56,7 +58,25 @@ export function ContinuarComGoogle({ contexto, aoContaEncerrada, aoContaSuspensa
     }
   };
 
-  const { estado } = useGoogleIdentity(alvo, (c) => enviar(c));
+  // Navegador embutido numa app (Instagram, TikTok, Facebook…): a Google recusa o login (disallowed_useragent). Não se carrega o script nem se mostra o botão:
+  // mostra-se o aviso para abrir no navegador (só se o login com Google existir neste servidor).
+  const embutida = appEmbutidaAtual();
+  const [googleExiste, setGoogleExiste] = useState(false);
+  useEffect(() => {
+    if (!embutida) return;
+    let vivo = true;
+    getGoogleConfig().then((c) => { if (vivo && c?.clientId) setGoogleExiste(true); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [embutida]);
+  const { estado } = useGoogleIdentity(alvo, (c) => enviar(c), !embutida);
+  if (embutida) {
+    return googleExiste ? (
+      <div className="space-y-3" data-testid="google-bloco" data-estado="app-embutida">
+        <div className="flex items-center gap-3" aria-hidden="true"><div className="flex-1 h-px bg-border" /><span className="text-xs text-muted-foreground">ou</span><div className="flex-1 h-px bg-border" /></div>
+        <AvisoAbrirNoNavegador contexto="google" />
+      </div>
+    ) : null;
+  }
   const oculto = estado === 'a-ver' || estado === 'desligado';
 
   return (

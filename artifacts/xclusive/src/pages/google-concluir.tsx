@@ -12,6 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AuthSplitLayout, AuthHeader } from '@/components/AuthSplitLayout';
 import { BlocoConsentimento } from '@/components/auth/BlocoConsentimento';
 import { AjudaCriarConta, faltaParaCriarConta } from '@/components/auth/AjudaCriarConta';
+import { AvisoAbrirNoNavegador } from '@/components/auth/AvisoAbrirNoNavegador';
 import { TextoAdvogado } from '@/components/auth/TextoAdvogado';
 import { CHAVE_GOOGLE_NOME } from '@/components/auth/ContinuarComGoogle';
 import { fetchLegalDocs } from './legal/useLegalDocs';
@@ -64,6 +65,7 @@ export default function GoogleConcluir() {
     <AuthSplitLayout frase="Junta-te à comunidade mais exclusiva de Angola." centroFixo>
       <AuthHeader titulo="Conclui a tua conta" subtitulo="Escolhe o teu nome de utilizador e confirma os teus dados." />
       {nome && <p className="text-sm text-muted-foreground" data-testid="google-nome">Conta Google: <strong className="text-foreground">{nome}</strong></p>}
+      <AvisoAbrirNoNavegador contexto="concluir-google" />
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6" noValidate data-testid="google-concluir-form">
           <FormField control={form.control} name="username" render={({ field }) => (
