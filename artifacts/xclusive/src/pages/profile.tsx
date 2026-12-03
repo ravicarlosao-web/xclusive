@@ -32,6 +32,7 @@ import { useDesktop } from '@/hooks/useDesktop';
 import { useColunaParada } from '@/hooks/useColunaParada';
 import { useAjusteColuna } from '@/hooks/useAjusteColuna';
 import type { Post } from '@workspace/api-client-react';
+import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoEmAnalise';
 import { AvisoVerificarEmail } from '@/components/settings/AvisoVerificarEmail';
 
 export default function Profile() {
@@ -300,7 +301,7 @@ export default function Profile() {
         />
         </div>
 
-        {isMe && <div className="px-4 pt-3"><AvisoVerificarEmail /></div>}
+        {isMe && <div className="px-4 pt-3"><AvisoVerificarEmail /><FaixaVerificacaoEmAnalise className="" /></div>}
         <PerfilIdentidade
           nome={profile.nomeExibicao}
           username={profile.username}

@@ -10,7 +10,7 @@ import { validate } from "../lib/validate";
 import { createStorageKey, deletePrivate, getMissingPrivateStorageEnv, isPrivateStorageConfigured, uploadPrivate, urlMedia, urlAvatarOuCapa } from "../lib/storage";
 import { lerVisualizador, postVisivelPara } from "../lib/conteudoMais18";
 import { desligarSocketsLivesMais18 } from "../lib/socket";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { logger } from "../lib/logger";
 import { LEGAL_DOCS, clearRefreshCookie } from "./auth";
 import { bloqueiosDeEncerramento, encerrarConta, EncerramentoErro, JANELA_DIAS, MSG_ENCERRADA_JANELA } from "../lib/encerramento";
@@ -418,12 +418,44 @@ router.patch("/users/me/preferencia-mais18", requireAuth, limitePreferenciaMais1
 });
 
 /**
+ * Limites do envio de KYC (cada pedido válido faz 3 uploads e uma transação). Por utilizador: 6 pedidos / 10 min (um envio normal é 1;
+ * repetições legítimas por falha de rede cabem com folga). Por IP: 30 pedidos / 10 min (folga para redes partilhadas/CGNAT, onde muitas pessoas
+ * saem pelo mesmo IP). 429 com mensagem legível e cabeçalho Retry-After.
+ */
+const limiteKycIp = rateLimit({
+  windowMs: 10 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  message: { error: "Demasiados envios deste dispositivo ou rede. Espera alguns minutos e tenta novamente.", codigo: "demasiados_pedidos" },
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
+});
+const limiteKycUtilizador = rateLimit({
+  windowMs: 10 * 60 * 1000, max: 6, standardHeaders: true, legacyHeaders: false,
+  message: { error: "Demasiadas tentativas de envio. Espera alguns minutos e tenta novamente.", codigo: "demasiados_pedidos" },
+  keyGenerator: (req) => `kyc:${(req as AuthRequest).userId}`,
+});
+/** Envios em curso neste processo: um 2.º pedido do mesmo utilizador enquanto o 1.º corre é recusado logo (sem uploads). Entre processos, vale o bloqueio da linha do utilizador na transação. */
+const kycEmCurso = new Set<number>();
+/** Tamanho máximo de cada imagem do KYC depois de descodificada. O cliente envia JPEG de ~0,2–0,7 MB (câmara a 1280×720, máx. 1600 px); 2,5 MB dá a esta margem de 3× a 10×. */
+const KYC_IMAGEM_MAX_BYTES = 2.5 * 1024 * 1024;
+class KycConflitoEnvio extends Error {
+  constructor(msg: string, public readonly codigo: string) { super(msg); this.name = "KycConflitoEnvio"; }
+}
+
+/**
  * POST /api/users/me/tornar-criador
  * Submete pedido KYC e promove a conta para "criador" (verificado=false, pendente revisão admin).
  * É a ÚNICA forma válida de alterar tipoConta pessoal→criador no backend.
  */
-router.post("/users/me/tornar-criador", requireAuth, validate(kycSubmissionSchema), async (req: AuthRequest, res): Promise<void> => {
+router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtilizador, validate(kycSubmissionSchema), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
+
+  // Um envio de cada vez por utilizador (neste processo): o 2.º pedido simultâneo não faz uploads nem submissão.
+  if (kycEmCurso.has(userId)) {
+    res.status(409).json({ error: "O teu pedido já está a ser processado. Aguarda uns segundos.", codigo: "pedido_em_curso" });
+    return;
+  }
+  kycEmCurso.add(userId);
+  const libertar = () => { kycEmCurso.delete(userId); };
+  res.once("finish", libertar); res.once("close", libertar);
 
   // Verificar se já é criador
   const [current] = await db.select({ tipoConta: usersTable.tipoConta, verificado: usersTable.verificado, emailVerificadoEm: usersTable.emailVerificadoEm })
@@ -432,7 +464,10 @@ router.post("/users/me/tornar-criador", requireAuth, validate(kycSubmissionSchem
 
   if (!current) { res.status(404).json({ error: "Utilizador não encontrado" }); return; }
   if (current.tipoConta === "criador") {
-    res.status(409).json({ error: "A conta já é do tipo criador." });
+    // Verificada: já é criadora. Não verificada: o pedido está em análise (a conta passa a criadora no envio e só fica verificada na aprovação).
+    res.status(409).json(current.verificado
+      ? { error: "A conta já é do tipo criador.", codigo: "ja_criador" }
+      : { error: "Já tens um pedido de verificação em análise.", codigo: "pedido_pendente" });
     return;
   }
 
@@ -490,7 +525,7 @@ router.post("/users/me/tornar-criador", requireAuth, validate(kycSubmissionSchem
       throw new DocumentoKycInvalidoError(`${field} tem um formato de imagem inválido.`);
     }
     const buffer = Buffer.from(match[2].replace(/\s/g, ""), "base64");
-    if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
+    if (buffer.length === 0 || buffer.length > KYC_IMAGEM_MAX_BYTES) {
       throw new DocumentoKycInvalidoError(`${field} excede o tamanho permitido.`);
     }
     // Conteúdo real (primeiros bytes), não só o tipo declarado.
@@ -527,6 +562,12 @@ router.post("/users/me/tornar-criador", requireAuth, validate(kycSubmissionSchem
     const aceiteUserAgent = (typeof uaHeader === "string" ? uaHeader : "").slice(0, 400) || null;
 
     await db.transaction(async (tx) => {
+      // Bloqueio da linha do utilizador e nova verificação DENTRO da transação: dois pedidos simultâneos (também entre processos) nunca criam duas submissões.
+      const [u] = await tx.select({ tipoConta: usersTable.tipoConta, verificado: usersTable.verificado }).from(usersTable).where(eq(usersTable.id, userId)).for("update").limit(1);
+      if (!u) throw new KycConflitoEnvio("Utilizador não encontrado", "nao_encontrado");
+      if (u.tipoConta === "criador") throw u.verificado
+        ? new KycConflitoEnvio("A conta já é do tipo criador.", "ja_criador")
+        : new KycConflitoEnvio("Já tens um pedido de verificação em análise.", "pedido_pendente");
       const [submissao] = await tx.insert(kycSubmissionsTable).values({
         userId,
         nomeCompleto: req.body.nomeCompleto,
@@ -557,7 +598,8 @@ router.post("/users/me/tornar-criador", requireAuth, validate(kycSubmissionSchem
         .where(eq(usersTable.id, userId));
     });
   } catch (error) {
-    await Promise.allSettled(uploadedKeys.map((key) => deletePrivate(key)));
+    await Promise.allSettled(uploadedKeys.map((key) => deletePrivate(key)));   // nenhum ficheiro órfão: se o pedido falha ou perde a corrida, as imagens enviadas apagam-se
+    if (error instanceof KycConflitoEnvio) { res.status(409).json({ error: error.message, codigo: error.codigo }); return; }
     if (!(error instanceof DocumentoKycInvalidoError)) req.log?.error({ err: error }, "Erro ao guardar documentos KYC");
     const message = error instanceof DocumentoKycInvalidoError ? error.message : "Não foi possível guardar os documentos.";
     res.status(400).json({ error: message });
@@ -593,11 +635,11 @@ const encerrarSchema = z.object({ password: z.string().min(1, "Indica a tua pass
  */
 router.get("/users/me/kyc", requireAuth, async (req: AuthRequest, res): Promise<void> => {
   try {
-    const [k] = await db.select({ status: kycSubmissionsTable.status, motivo: kycSubmissionsTable.motivoRejeicao, revistoEm: kycSubmissionsTable.revistoEm })
+    const [k] = await db.select({ status: kycSubmissionsTable.status, motivo: kycSubmissionsTable.motivoRejeicao, revistoEm: kycSubmissionsTable.revistoEm, submetidoEm: kycSubmissionsTable.submetidoEm })
       .from(kycSubmissionsTable).where(eq(kycSubmissionsTable.userId, req.userId!))
       .orderBy(desc(kycSubmissionsTable.submetidoEm), desc(kycSubmissionsTable.id)).limit(1);
-    if (!k) { res.json({ estado: "nunca", motivo: null, revistoEm: null }); return; }
-    res.json({ estado: k.status, motivo: k.status === "rejeitado" ? k.motivo : null, revistoEm: k.revistoEm?.toISOString() ?? null });
+    if (!k) { res.json({ estado: "nunca", motivo: null, revistoEm: null, submetidoEm: null }); return; }
+    res.json({ estado: k.status, motivo: k.status === "rejeitado" ? k.motivo : null, revistoEm: k.revistoEm?.toISOString() ?? null, submetidoEm: k.submetidoEm.toISOString() });
   } catch (err) {
     req.log?.error(erroSeguro(err), "Erro ao ler o estado do KYC");
     res.status(500).json({ error: "Erro interno." });

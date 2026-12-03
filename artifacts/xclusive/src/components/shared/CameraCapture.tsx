@@ -34,7 +34,8 @@ export function CameraCapture({
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<ErrorType | null>(null);
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null);
-  const prevSignal = useRef(0);
+  // Começa no valor atual do sinal: ao voltar a este passo (novo montar) NÃO dispara uma captura automática com o sinal antigo.
+  const prevSignal = useRef(captureSignal);
 
   const startCamera = useCallback(async () => {
     setStatus('loading');
@@ -80,11 +81,13 @@ export function CameraCapture({
     };
   }, [startCamera]);
 
-  // Auto-capture when signal changes
+  // Captura automática só quando o sinal AUMENTA (se o pai o repõe a 0, só se acompanha o valor, sem capturar).
   useEffect(() => {
-    if (captureSignal !== prevSignal.current && status === 'ready') {
+    if (captureSignal > prevSignal.current && status === 'ready') {
       prevSignal.current = captureSignal;
       doCapture();
+    } else if (captureSignal < prevSignal.current) {
+      prevSignal.current = captureSignal;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [captureSignal, status]);
@@ -94,17 +97,15 @@ export function CameraCapture({
     const canvas = canvasRef.current;
     if (!video || !canvas || video.readyState < 2) return;
 
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    // Reduz a imagem se a câmara der mais de 1600 px no lado maior (o servidor limita cada imagem a 2,5 MB).
+    const escala = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * escala);
+    canvas.height = Math.round(video.videoHeight * escala);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Mirror if using front camera
-    if (facingMode === 'user') {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, 0, 0);
+    // A imagem GUARDADA fica sem espelho (o texto do documento tem de chegar legível a quem revê). Só a pré-visualização é espelhada, por CSS, na câmara frontal.
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
     streamRef.current?.getTracks().forEach(t => t.stop());

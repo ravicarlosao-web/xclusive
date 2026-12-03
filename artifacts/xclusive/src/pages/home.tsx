@@ -8,6 +8,7 @@ import { FeedHeader } from '@/components/feed/FeedHeader';
 import { ColunaDescobrir } from '@/components/feed/ColunaDescobrir';
 import { FeedTabs, type FiltroFeed } from '@/components/feed/FeedTabs';
 import { StoriesLiveRow, type LiveAtiva } from '@/components/feed/StoriesLiveRow';
+import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoEmAnalise';
 import { InlineComposer } from '@/components/shared/InlineComposer';
 import { CreatePostModal } from '@/components/shared/CreatePostModal';
 import { StoryPreviewModal } from '@/components/shared/StoryPreviewModal';
@@ -299,6 +300,7 @@ export default function Home() {
         {/* Inline Composer — only for creators */}
         {user?.tipoConta === 'criador' && (
           <div className="border-b border-border">
+            <FaixaVerificacaoEmAnalise className="m-3" />
             <InlineComposer
               user={user}
               onOpenWithFiles={handleOpenWithFiles}
