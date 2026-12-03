@@ -6,7 +6,6 @@ import { Link } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { EMAIL_CONTACTO } from '@/lib/contactos';
@@ -15,11 +14,13 @@ import { AuthSplitLayout, AuthHeader } from '@/components/AuthSplitLayout';
 import { AvisoConsentimento } from '@/components/auth/AvisoConsentimento';
 import { ContinuarComGoogle } from '@/components/auth/ContinuarComGoogle';
 import { escreverSessao, lerSessao, removerSessao } from '@/lib/armazenamento';
+import { mensagemDeErro } from '@/lib/erroApi';
+import { ATRIBUTOS_EMAIL, CLASSE_CAMPO, CampoPalavraPasse } from '@/components/auth/CamposAuth';
 
 const loginSchema = z.object({
-  email: z.string().email('Email inválido'),
+  // Sem espaços nas pontas (o teclado do telemóvel acrescenta um ao autocompletar): tira-se antes de validar.
+  email: z.string().trim().email('Email inválido'),
   password: z.string().min(1, 'A palavra-passe é obrigatória'),
-  lembrar: z.boolean().optional(),
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
@@ -76,13 +77,12 @@ export default function Login() {
     defaultValues: {
       email: '',
       password: '',
-      lembrar: false,
     },
   });
 
   const onSubmit = async (data: LoginFormValues) => {
     try {
-      await login({ email: data.email, password: data.password, lembrar: data.lembrar });
+      await login({ email: data.email, password: data.password });
       try { removerSessao(CHAVE_SUSPENSA); removerSessao(CHAVE_ENCERRADA); } catch { /* sem armazenamento */ }
     } catch (error: any) {
       // Conta encerrada (403 + codigo): aviso persistente com a mensagem do servidor, sem toast e sem sessão.
@@ -100,7 +100,7 @@ export default function Login() {
       toast({
         variant: 'destructive',
         title: 'Erro ao iniciar sessão',
-        description: error.message || 'Verifica as tuas credenciais e tenta novamente.',
+        description: mensagemDeErro(error, 'login'),
       });
     }
   };
@@ -133,7 +133,7 @@ export default function Login() {
                   <FormItem>
                     <FormLabel>Email</FormLabel>
                     <FormControl>
-                      <Input placeholder="O teu email" className="h-12 bg-secondary/50" {...field} />
+                      <Input placeholder="O teu email" autoComplete="username" className={CLASSE_CAMPO} {...ATRIBUTOS_EMAIL} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -147,34 +147,14 @@ export default function Login() {
                   <FormItem>
                     <div className="flex items-center justify-between">
                       <FormLabel>Palavra-passe</FormLabel>
-                      <Link href="/esqueceste-password" className="text-sm text-primary hover:underline">
+                      <Link href="/esqueceste-password" className="inline-flex items-center min-h-[44px] text-sm text-primary hover:underline">
                         Esqueceste a palavra-passe?
                       </Link>
                     </div>
                     <FormControl>
-                      <Input type="password" placeholder="A tua palavra-passe" className="h-12 bg-secondary/50" {...field} />
+                      <CampoPalavraPasse placeholder="A tua palavra-passe" autoComplete="current-password" {...field} />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="lembrar"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-start space-x-3 space-y-0">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <div className="space-y-1 leading-none">
-                      <FormLabel className="text-sm font-normal text-muted-foreground">
-                        Lembrar-me neste dispositivo
-                      </FormLabel>
-                    </div>
                   </FormItem>
                 )}
               />
@@ -223,8 +203,7 @@ export default function Login() {
                     onClick={async () => {
                       form.setValue('email', email);
                       form.setValue('password', 'password123');
-                      form.setValue('lembrar', false);
-                      try {
+                                            try {
                         await login({ email, password: 'password123' });
                       } catch (error: any) {
                         toast({
@@ -252,7 +231,7 @@ export default function Login() {
                 Os registos estão temporariamente fechados.
               </span>
             ) : (
-              <Link href="/registo" className="text-primary font-semibold hover:underline">
+              <Link href="/registo" className="inline-flex items-center min-h-[44px] text-primary font-semibold hover:underline">
                 Cria uma conta grátis
               </Link>
             )}

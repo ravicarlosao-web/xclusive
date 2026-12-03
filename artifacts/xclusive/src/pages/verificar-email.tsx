@@ -41,7 +41,7 @@ export default function VerificarEmail() {
   return (
     <main className="min-h-[100dvh] bg-background flex flex-col">
       <div className="p-6">
-        <Link href="/home" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <Link href="/home" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Voltar ao Xclusive
         </Link>
       </div>

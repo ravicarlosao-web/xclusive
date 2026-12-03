@@ -97,6 +97,9 @@ export function validarDataNascimento(valor: string, agora: Date = new Date()): 
 /** Regra da palavra-passe (registo, redefinição e alteração). */
 const passwordRegra = z.string().min(8, "Password deve ter pelo menos 8 caracteres").max(128);
 
+/** Email recebido: espaços nas pontas são tirados ANTES de validar (o teclado do telemóvel acrescenta um espaço ao autocompletar); o formato continua a ser validado com o mesmo rigor. */
+const emailSchema = z.preprocess((v) => (typeof v === "string" ? v.trim() : v), z.email("Email inválido").max(255));
+
 /** Comprimentos aceites para o país (nome) e o telefone tal como o ecrã o envia (com espaços e símbolos). */
 export const PAIS_MAX = 40;
 export const TELEFONE_MAX = 32;
@@ -108,7 +111,7 @@ export function telefoneValido(v: string): boolean {
 
 export const registerSchema = z.object({
   nomeCompleto: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
-  email: z.email("Email inválido").max(255),
+  email: emailSchema,
   username: z
     .string()
     .min(3, "Username deve ter pelo menos 3 caracteres")
@@ -401,7 +404,7 @@ const MSG_RECUPERACAO = "Se existir uma conta com este email, enviámos as instr
 const MSG_TOKEN_INVALIDO = "Esta ligação é inválida ou expirou. Pede uma nova.";
 const ROLES_ADMIN = new Set(["admin", "superadmin"]);
 
-const esqueciSchema = z.object({ email: z.email("Email inválido").max(255) });
+const esqueciSchema = z.object({ email: emailSchema });
 const redefinirSchema = z.object({ token: z.string().min(1, "Ligação inválida").max(200), password: passwordRegra });
 const alterarSchema = z.object({ passwordAtual: z.string().min(1, "Indica a palavra-passe atual").max(128), novaPassword: passwordRegra });
 

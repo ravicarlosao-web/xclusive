@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { ArrowLeft, Mail, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
+import { mensagemDeErro } from '@/lib/erroApi';
+import { ATRIBUTOS_EMAIL, CLASSE_CAMPO } from '@/components/auth/CamposAuth';
 import { Input } from '@/components/ui/input';
 import {
   Form,
@@ -17,7 +19,8 @@ import {
 } from '@/components/ui/form';
 
 const schema = z.object({
-  email: z.string().email('Insere um email válido'),
+  // Sem espaços nas pontas (o teclado do telemóvel acrescenta um ao autocompletar): tira-se antes de validar.
+  email: z.string().trim().email('Insere um email válido'),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -43,19 +46,18 @@ export default function EsquecestePassword() {
         body: JSON.stringify({ email: values.email.trim() }),
       });
       if (res.status === 202) { setSubmitted(true); return; }
-      if (res.status === 429) { setErro('Demasiados pedidos. Tenta novamente dentro de 15 minutos.'); return; }
       if (res.status === 400) { setErro('Insere um email válido.'); return; }
-      setErro('Não foi possível enviar o pedido. Tenta novamente dentro de instantes.');
-    } catch {
-      setErro('Não foi possível contactar o servidor. Tenta novamente.');
+      setErro(mensagemDeErro({ status: res.status }));
+    } catch (e) {
+      setErro(mensagemDeErro(e));
     }
   };
 
   return (
-    <div className="min-h-[100dvh] bg-background flex flex-col">
+    <main className="min-h-[100dvh] bg-background flex flex-col">
       {/* Back link */}
       <div className="p-6">
-        <Link href="/login" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <Link href="/login" className="inline-flex items-center gap-2 min-h-[44px] text-sm text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="w-4 h-4" />
           Voltar ao login
         </Link>
@@ -102,9 +104,10 @@ export default function EsquecestePassword() {
                         <FormLabel>Email</FormLabel>
                         <FormControl>
                           <Input
-                            type="email"
                             placeholder="O teu email"
-                            className="h-12 bg-secondary/50"
+                            autoComplete="email"
+                            className={CLASSE_CAMPO}
+                            {...ATRIBUTOS_EMAIL}
                             {...field}
                           />
                         </FormControl>
@@ -126,7 +129,7 @@ export default function EsquecestePassword() {
 
               <p className="text-center text-sm text-muted-foreground mt-6">
                 Lembras-te da palavra-passe?{' '}
-                <Link href="/login" className="text-primary hover:underline font-medium">
+                <Link href="/login" className="inline-flex items-center min-h-[44px] text-primary hover:underline font-medium">
                   Entrar
                 </Link>
               </p>
@@ -135,6 +138,6 @@ export default function EsquecestePassword() {
         </div>
       </div>
       <RodapeLegal className="max-w-sm mx-auto px-4 pb-6" />
-    </div>
+    </main>
   );
 }

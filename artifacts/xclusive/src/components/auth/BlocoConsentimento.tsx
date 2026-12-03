@@ -27,7 +27,7 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
   <FormField control={control} name="documentos" render={({ field }) => (
     <FormItem className="flex flex-row items-center space-x-3 space-y-0 min-h-[44px]">
       <FormControl>
-        <Checkbox checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="aceite-documentos" />
+        <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="aceite-documentos" />
       </FormControl>
       <div className="space-y-1 leading-none">
         <FormLabel className="text-sm font-normal text-muted-foreground">
@@ -49,7 +49,7 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
   <FormField control={control} name="cookies" render={({ field }) => (
     <FormItem className="flex flex-row items-center space-x-3 space-y-0 min-h-[44px]">
       <FormControl>
-        <Checkbox checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="cookies-aceite" />
+        <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="cookies-aceite" />
       </FormControl>
       <div className="space-y-1 leading-none">
         <FormLabel className="text-sm font-normal text-muted-foreground">
@@ -67,7 +67,7 @@ export function BlocoConsentimento({ control }: { control: Control<any> }) {
   <FormField control={control} name="maioridade" render={({ field }) => (
     <FormItem className="flex flex-row items-center space-x-3 space-y-0 min-h-[44px]">
       <FormControl>
-        <Checkbox checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="maioridade" />
+        <Checkbox className="relative shrink-0 after:absolute after:-inset-3.5 after:content-['']" checked={field.value === true} onCheckedChange={(v) => field.onChange(v === true ? true : undefined)} data-testid="maioridade" />
       </FormControl>
       <div className="space-y-1 leading-none">
         <FormLabel className="text-sm font-normal text-muted-foreground">Declaro ter 18 anos ou mais.</FormLabel>
