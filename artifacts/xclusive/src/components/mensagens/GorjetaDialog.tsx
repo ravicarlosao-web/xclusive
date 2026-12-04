@@ -12,13 +12,14 @@ import { cn } from '@/lib/utils';
 import { LIMITES_GORJETA, textoLimitesMensagem } from '@/lib/limitesGorjeta';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 /** Limites do backend (lib/gorjetaMensagem.ts): ver também lib/limitesGorjeta.ts. */
 const MIN_KZ = LIMITES_GORJETA.mensagem.min;
 const MAX_KZ = LIMITES_GORJETA.mensagem.max;
 const MENSAGEM_MAX = 255;
 const PRESETS = [50, 100, 200, 500, 1000, 2000];
 
-const kz = (v: number) => v.toLocaleString('pt-PT');
+const kz = (v: number) => v.toLocaleString('pt-PT', GRUPO_KZ);
 const novaChave = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
 
 interface Erro { texto: string; semSaldo?: boolean }

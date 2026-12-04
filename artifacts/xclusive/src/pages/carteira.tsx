@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
 interface ApiTransaction {
@@ -32,6 +33,9 @@ type DisplayTx = {
   credit: boolean;
   pendente?: boolean;
 };
+
+/** O servidor descreve o carregamento da kursiPay (Express/Referência/online: automático) como «Carregamento online»; as transferências com comprovativo são tratadas pela equipa. */
+const ehCarregamentoOnline = (tx: { descricao?: string }) => tx.descricao === 'Carregamento online';
 
 // ─── Metadata por tipo ────────────────────────────────────────────────────────
 
@@ -112,7 +116,7 @@ function TxRow({ tx }: { tx: DisplayTx }) {
           ? 'text-green-700 dark:text-green-400'
           : 'text-foreground',
       )}>
-        {tx.credit || tx.pendente ? '+' : '-'}{tx.amount.toLocaleString('pt-PT')} Kz
+        {tx.credit || tx.pendente ? '+' : '-'}{tx.amount.toLocaleString('pt-PT', GRUPO_KZ)} Kz
       </div>
     </div>
   );
@@ -176,7 +180,7 @@ export default function Carteira() {
         <CardContent>
           <div className="text-4xl font-extrabold tracking-tight mb-4">
             {saldo !== null
-              ? saldo.toLocaleString('pt-PT')
+              ? saldo.toLocaleString('pt-PT', GRUPO_KZ)
               : <span className="text-muted-foreground">—</span>}
             {' '}
             <span className="text-2xl text-muted-foreground font-bold">Kz</span>
@@ -203,27 +207,33 @@ export default function Carteira() {
       </Card>
 
       {/* ── Como funciona ───────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <Card className="bg-card border-border p-4 text-center">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 mb-6 sm:mb-8">
+        <Card className="bg-card border-border flex items-center gap-3 p-3 text-left sm:block sm:p-4 sm:text-center">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-primary/10 flex items-center justify-center sm:mx-auto sm:mb-2">
             <ArrowDownLeft className="w-5 h-5 text-primary" />
           </div>
-          <h3 className="font-bold text-sm mb-1">Carrega</h3>
+          <div className="min-w-0">
+          <h2 className="font-bold text-sm mb-0.5 sm:mb-1">Carrega</h2>
           <p className="text-xs text-muted-foreground">Transfere por TPA ou banco para a conta Xclusive</p>
+          </div>
         </Card>
-        <Card className="bg-card border-border p-4 text-center">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-2">
+        <Card className="bg-card border-border flex items-center gap-3 p-3 text-left sm:block sm:p-4 sm:text-center">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-primary/10 flex items-center justify-center sm:mx-auto sm:mb-2">
             <Sparkles className="w-5 h-5 text-primary" />
           </div>
-          <h3 className="font-bold text-sm mb-1">Subscreve</h3>
+          <div className="min-w-0">
+          <h2 className="font-bold text-sm mb-0.5 sm:mb-1">Subscreve</h2>
           <p className="text-xs text-muted-foreground">Paga planos mensais ou conteúdo exclusivo</p>
+          </div>
         </Card>
-        <Card className="bg-card border-border p-4 text-center">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-2">
+        <Card className="bg-card border-border flex items-center gap-3 p-3 text-left sm:block sm:p-4 sm:text-center">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-primary/10 flex items-center justify-center sm:mx-auto sm:mb-2">
             <Unlock className="w-5 h-5 text-primary" />
           </div>
-          <h3 className="font-bold text-sm mb-1">Desfruta</h3>
+          <div className="min-w-0">
+          <h2 className="font-bold text-sm mb-0.5 sm:mb-1">Desfruta</h2>
           <p className="text-xs text-muted-foreground">Acede a conteúdo premium dos teus criadores favoritos</p>
+          </div>
         </Card>
       </div>
 
@@ -234,7 +244,7 @@ export default function Carteira() {
           {displayTxs.some((t) => t.pendente) && (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock className="w-3.5 h-3.5" />
-              <span>Carregamentos a aguardar aprovação</span>
+              <span>Carregamentos por confirmar</span>
             </div>
           )}
         </CardHeader>
@@ -275,12 +285,16 @@ export default function Carteira() {
 
           {/* Nota sobre carregamentos pendentes */}
           {!txLoading && displayTxs.some((t) => t.pendente) && (
-            <div className="m-4 flex items-start gap-2 bg-secondary border border-border rounded-xl p-3">
+            <div className="m-4 flex items-start gap-2 bg-secondary border border-border rounded-xl p-3" data-testid="nota-pendentes">
               <Clock className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-              <p className="text-xs text-muted-foreground">
-                Os carregamentos pendentes serão aprovados pela nossa equipa em alguns minutos a horas úteis.
-                O saldo é creditado automaticamente após aprovação.
-              </p>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {displayTxs.some((t) => t.pendente && ehCarregamentoOnline(t)) && (
+                  <p data-testid="nota-pendente-online">Estamos a aguardar a confirmação do pagamento. O saldo é creditado automaticamente assim que for confirmado.</p>
+                )}
+                {displayTxs.some((t) => t.pendente && !ehCarregamentoOnline(t)) && (
+                  <p data-testid="nota-pendente-transferencia">Transferência: a nossa equipa vai verificar o comprovativo. O saldo é creditado assim que a transferência for confirmada.</p>
+                )}
+              </div>
             </div>
           )}
         </CardContent>

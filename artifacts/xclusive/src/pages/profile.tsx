@@ -35,6 +35,7 @@ import type { Post } from '@workspace/api-client-react';
 import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoEmAnalise';
 import { AvisoVerificarEmail } from '@/components/settings/AvisoVerificarEmail';
 
+import { textoErroCarregar } from '@/lib/textoErro';
 export default function Profile() {
   const [, params] = useRoute('/perfil/:username');
   const username = params?.username || '';
@@ -235,7 +236,7 @@ export default function Profile() {
     return (
       <div role="alert" className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4" data-testid="perfil-erro">
         <h2 className="text-2xl font-bold mb-2">Não foi possível carregar o perfil</h2>
-        <p className="text-muted-foreground mb-6">Verifica a ligação e tenta novamente.</p>
+        <p className="text-muted-foreground mb-6">{textoErroCarregar(profileError)}</p>
         <Button variant="outline" className="min-h-[44px]" onClick={() => { void refetchProfile(); }}>Tentar novamente</Button>
       </div>
     );

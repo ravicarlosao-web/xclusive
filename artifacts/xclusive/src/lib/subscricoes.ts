@@ -1,6 +1,7 @@
 import { getFreshAuthToken } from '@workspace/api-client-react';
 import { lerLocal } from '@/lib/armazenamento';
 
+import { GRUPO_KZ } from '@/lib/formatarKz';
 /** Estado efetivo calculado pelo servidor (GET /subscriptions/me). */
 export type SubEstado = 'ativa' | 'cancelada' | 'expirada';
 
@@ -88,4 +89,4 @@ export const fetchPlanoCriador = (username: string): Promise<PlanoCriador> =>
 export const formatarData = (iso: string): string =>
   new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export const kz = (n: number): string => `${n.toLocaleString('pt-PT')} Kz`;
+export const kz = (n: number): string => `${n.toLocaleString('pt-PT', GRUPO_KZ)} Kz`;

@@ -22,6 +22,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 interface PostCardProps {
   post: Post;
   onLike?: (postId: number) => void;
@@ -276,7 +277,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
       )}>
         {/* Header */}
         <div className={cn('flex items-center justify-between', noFeed ? 'px-4 py-2.5' : 'p-3 sm:p-4')}>
-          <Link href={`/perfil/${post.autor.username}`} className="flex items-center gap-3 group">
+          <Link href={`/perfil/${post.autor.username}`} className="flex min-h-11 items-center gap-3 group">
             <Avatar className={cn('border border-border group-hover:scale-105 transition-transform', noFeed ? 'w-10 h-10' : 'w-11 h-11')}>
               <AvatarImage src={post.autor.avatarUrl || ''} />
               <AvatarFallback>{post.autor.nomeExibicao?.[0] || 'U'}</AvatarFallback>
@@ -361,7 +362,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                     </div>
                     <p className="text-xs text-white/70 mb-3 max-w-[180px]">Conteúdo exclusivo — desbloqueia por pagamento único.</p>
                     <button onClick={() => setUnlockOpen(true)} className="bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-2 rounded-full text-xs transition-colors">
-                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT')} Kz
+                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT', GRUPO_KZ)} Kz
                     </button>
                   </>
                 ) : (
@@ -422,7 +423,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                     <h3 className="text-lg font-bold text-white mb-1">Acesso único</h3>
                     <p className="text-sm text-white/60 mb-5 max-w-[200px]">Desbloqueia apenas este post por um pagamento único.</p>
                     <button onClick={() => setUnlockOpen(true)} className="bg-amber-500 hover:bg-amber-400 text-black font-bold px-6 py-2.5 rounded-full transition-colors shadow-[0_0_24px_rgba(245,158,11,0.35)] text-sm">
-                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT')} Kz
+                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT', GRUPO_KZ)} Kz
                     </button>
                   </>
                 ) : (
@@ -496,7 +497,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
               {!isOwnPost && (
                 <button
                   onClick={() => setTipOpen(true)}
-                  className="group flex items-center gap-1"
+                  className="group flex min-h-11 min-w-11 items-center justify-center gap-1"
                   title="Dar gorjeta"
                 >
                   <MoneyIcon className={cn(

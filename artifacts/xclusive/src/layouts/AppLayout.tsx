@@ -17,6 +17,7 @@ import { InstalarAppItem } from '@/components/shared/PwaAvisos';
 import { useGetUnreadConversationsCount, getGetUnreadConversationsCountQueryKey, useGetUnreadNotificationsCount } from '@workspace/api-client-react';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 // Rotas em que a página faz scroll no documento (o rodapé fica no fim). As de altura fixa / ecrã inteiro ficam de fora.
 // O /home saiu da lista (o feed tem o seu próprio desenho): o rodapé legal está nas Definições, em "Mais" → Definições.
 const ROTAS_COM_RODAPE = ['/perfil/', '/definicoes', '/carteira'];
@@ -209,7 +210,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <MoneyIcon className={cn("w-6 h-6 shrink-0", location.startsWith('/carteira') ? "stroke-[2.5px]" : "stroke-[1.5px] group-hover:scale-110 transition-transform")} />
                 <div className="hidden lg:flex flex-col leading-tight flex-1 min-w-0">
                   <span className="text-[15px] [@media(min-height:900px)]:text-[17px]">Carteira</span>
-                  <span className="text-xs font-normal text-muted-foreground truncate">{saldo.toLocaleString('pt-PT')} Kz</span>
+                  <span className="text-xs font-normal text-muted-foreground truncate">{saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                 </div>
                 <button
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); setTopUpOpen(true); }}

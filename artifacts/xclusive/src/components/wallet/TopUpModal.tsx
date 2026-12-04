@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
+import { copiarTexto, MENSAGEM_COPIAR_FALHOU } from '@/lib/copiarTexto';
 interface TopUpModalProps {
   open: boolean;
   onClose: () => void;
@@ -56,6 +58,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [kursipayPendente, setKursipayPendente] = useState(false);          // Express: passaram ~90 s sem resposta
   const [kursipayVerificar, setKursipayVerificar] = useState(0);            // «Verificar agora»: recomeça a consulta
   const [copiado, setCopiado] = useState('');
+  const [erroCopia, setErroCopia] = useState(false);   // a cópia falhou (sem área de transferência): mostra o aviso e deixa o número selecionável
   const [kursipayTopupId, setKursipayTopupId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -121,7 +124,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     setKursipayRef(null);
     setKursipayUrl('');
     setKursipayPendente(false);
-    setCopiado('');
+    setCopiado(''); setErroCopia(false);
     setKursipayTopupId(null);
   }
 
@@ -220,7 +223,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   }
 
   async function handleKursipaySubmit(modo: 'express' | 'referencia' | 'hospedado') {
-    if (kursipay?.valorMax && selectedAmount > kursipay.valorMax) { setError(`Valor máximo no pagamento online: ${kursipay.valorMax.toLocaleString('pt-PT')} Kz.`); return; }
+    if (kursipay?.valorMax && selectedAmount > kursipay.valorMax) { setError(`Valor máximo no pagamento online: ${kursipay.valorMax.toLocaleString('pt-PT', GRUPO_KZ)} Kz.`); return; }
     setError('');
     setLoading(true);
     try {
@@ -253,8 +256,10 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     }
   }
 
-  function copiar(texto: string, chave: string) {
-    try { void navigator.clipboard.writeText(texto).then(() => { setCopiado(chave); window.setTimeout(() => setCopiado(''), 2000); }).catch(() => { /* sem permissão */ }); } catch { /* sem clipboard */ }
+  async function copiar(texto: string, chave: string) {
+    const ok = await copiarTexto(texto);
+    setErroCopia(!ok);
+    if (ok) { setCopiado(chave); window.setTimeout(() => setCopiado(''), 2000); }
   }
 
   function handleMethodContinue() {
@@ -268,11 +273,10 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     else setStep('transfer'); // manual
   }
 
-  function copyIban() {
-    navigator.clipboard.writeText(config?.manual.nib ?? '').then(() => {
-      setCopiedIban(true);
-      setTimeout(() => setCopiedIban(false), 2000);
-    });
+  async function copyIban() {
+    const ok = await copiarTexto(config?.manual.nib ?? '');
+    setErroCopia(!ok);
+    if (ok) { setCopiedIban(true); setTimeout(() => setCopiedIban(false), 2000); }
   }
 
   const diretoKursipay = !!kursipay?.direto;
@@ -295,7 +299,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               </div>
               {saldo !== null && (
                 <p className="text-sm text-muted-foreground ml-[52px]">
-                  Saldo atual: <span className="font-semibold text-foreground">{saldo?.toLocaleString('pt-PT')} Kz</span>
+                  Saldo atual: <span className="font-semibold text-foreground">{saldo?.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                 </p>
               )}
             </DialogHeader>
@@ -314,22 +318,23 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                       : "bg-secondary border-border text-foreground hover:border-primary/50"
                   )}
                 >
-                  {v.toLocaleString('pt-PT')} Kz
+                  {v.toLocaleString('pt-PT', GRUPO_KZ)} Kz
                 </button>
               ))}
             </div>
 
             <div className="mb-6">
-              <label className="text-xs text-muted-foreground font-medium mb-1.5 block">Ou introduz um valor personalizado:</label>
+              <label htmlFor="topup-valor" className="text-xs text-muted-foreground font-medium mb-1.5 block">Ou introduz um valor personalizado:</label>
               <div className="relative">
                 <Input
+                  id="topup-valor" inputMode="numeric" autoComplete="off" enterKeyHint="done"
                   placeholder="Ex: 15.000"
                   value={customAmount}
                   onChange={(e) => {
                     setCustomAmount(e.target.value);
                     setAmount('');
                   }}
-                  className="pr-12 bg-secondary border-border"
+                  className="h-11 pr-12 bg-secondary border-border"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
               </div>
@@ -343,7 +348,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               disabled={!isAmountValid}
               onClick={() => setStep('method')}
             >
-              Continuar · {isAmountValid ? selectedAmount.toLocaleString('pt-PT') + ' Kz' : '–'}
+              Continuar · {isAmountValid ? selectedAmount.toLocaleString('pt-PT', GRUPO_KZ) + ' Kz' : '–'}
               <ChevronRight className="w-4 h-4 ml-1" />
             </Button>
           </div>
@@ -355,7 +360,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <DialogHeader className="mb-6">
               <DialogTitle className="text-xl font-bold">Método de Pagamento</DialogTitle>
               <p className="text-sm text-muted-foreground mt-1">
-                Escolhe como pretendes pagar <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT')} Kz</span>
+                Escolhe como pretendes pagar <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
               </p>
             </DialogHeader>
 
@@ -519,7 +524,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 onClick={handleGpoSubmit}
                 disabled={loading || phoneNumber.length < 9}
               >
-                {loading ? 'A enviar pedido...' : `Pagar ${selectedAmount.toLocaleString('pt-PT')} Kz`}
+                {loading ? 'A enviar pedido...' : `Pagar ${selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz`}
               </Button>
             </div>
           </div>
@@ -532,7 +537,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <DialogHeader className="mb-5">
               <DialogTitle className="text-xl font-bold">Multicaixa Express</DialogTitle>
               <p className="text-sm text-muted-foreground mt-1">
-                Introduz o número de telemóvel associado ao teu Multicaixa Express. Vais receber um pedido para aprovar {selectedAmount.toLocaleString('pt-PT')} Kz. O número é usado apenas para este pagamento.
+                Introduz o número de telemóvel associado ao teu Multicaixa Express. Vais receber um pedido para aprovar {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz. O número é usado apenas para este pagamento.
               </p>
             </DialogHeader>
             <div className="mb-6">
@@ -562,7 +567,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 onClick={() => void handleKursipaySubmit('express')}
                 disabled={loading || phoneNumber.replace(/\D/g, '').length < 9}
               >
-                {loading ? 'A enviar pedido...' : `Pagar ${selectedAmount.toLocaleString('pt-PT')} Kz`}
+                {loading ? 'A enviar pedido...' : `Pagar ${selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz`}
               </Button>
             </div>
           </div>
@@ -577,7 +582,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <>
                 <h2 className="text-2xl font-bold mb-2">Aprova no teu telemóvel</h2>
                 <p className="text-muted-foreground mb-6">
-                  Enviámos um pedido de {selectedAmount.toLocaleString('pt-PT')} Kz para o teu Multicaixa Express. Abre a app e aprova o pagamento. O saldo é creditado automaticamente e este ecrã atualiza-se sozinho.
+                  Enviámos um pedido de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz para o teu Multicaixa Express. Abre a app e aprova o pagamento. O saldo é creditado automaticamente e este ecrã atualiza-se sozinho.
                 </p>
               </>
             ) : (
@@ -600,7 +605,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             </div>
             <h2 className="text-2xl font-bold mb-2">A aguardar o pagamento</h2>
             <p className="text-muted-foreground mb-6">
-              Conclui o pagamento de {selectedAmount.toLocaleString('pt-PT')} Kz na página que abriu. O saldo é creditado automaticamente quando o pagamento for confirmado.
+              Conclui o pagamento de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz na página que abriu. O saldo é creditado automaticamente quando o pagamento for confirmado.
             </p>
             <a href={kursipayUrl} target="_blank" rel="noopener noreferrer" data-testid="kursipay-abrir" className="w-full h-12 mb-3 inline-flex items-center justify-center font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground">
               Abrir página de pagamento
@@ -626,9 +631,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Entidade</p>
-                  <p className="text-lg font-bold font-mono tracking-widest" data-testid="kursipay-entidade">{kursipayRef.entidade}</p>
+                  <p className="text-lg font-bold font-mono tracking-widest select-all" data-testid="kursipay-entidade">{kursipayRef.entidade}</p>
                 </div>
-                <Button variant="outline" size="icon" className="rounded-lg shrink-0" aria-label="Copiar entidade" data-testid="kursipay-copiar-entidade" onClick={() => copiar(kursipayRef.entidade, 'entidade')}>
+                <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar entidade" data-testid="kursipay-copiar-entidade" onClick={() => copiar(kursipayRef.entidade, 'entidade')}>
                   {copiado === 'entidade' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
@@ -636,17 +641,18 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Referência</p>
-                  <p className="text-xl font-bold font-mono tracking-widest text-primary" data-testid="kursipay-referencia">{kursipayRef.referencia.replace(/(.{3})/g, '$1 ').trim()}</p>
+                  <p className="text-xl font-bold font-mono tracking-widest text-primary select-all" data-testid="kursipay-referencia">{kursipayRef.referencia.replace(/(.{3})/g, '$1 ').trim()}</p>
                 </div>
-                <Button variant="outline" size="icon" className="rounded-lg shrink-0" aria-label="Copiar referência" data-testid="kursipay-copiar-referencia" onClick={() => copiar(kursipayRef.referencia, 'referencia')}>
+                <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar referência" data-testid="kursipay-copiar-referencia" onClick={() => copiar(kursipayRef.referencia, 'referencia')}>
                   {copiado === 'referencia' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
               <div className="h-px bg-border" />
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Valor a Pagar</p>
-                <p className="text-lg font-bold" data-testid="kursipay-valor">{kursipayRef.valor.toLocaleString('pt-PT')} Kz</p>
+                <p className="text-lg font-bold" data-testid="kursipay-valor">{kursipayRef.valor.toLocaleString('pt-PT', GRUPO_KZ)} Kz</p>
               </div>
+              {erroCopia && <p role="alert" className="text-sm text-destructive" data-testid="kursipay-copiar-erro">{MENSAGEM_COPIAR_FALHOU}</p>}
               {kursipayRef.validaAte && (
                 <>
                   <div className="h-px bg-border" />
@@ -729,7 +735,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <div className="h-px bg-border" />
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Valor a Pagar</p>
-                <p className="text-lg font-bold">{selectedAmount.toLocaleString('pt-PT')} Kz</p>
+                <p className="text-lg font-bold">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</p>
               </div>
             </div>
 
@@ -752,7 +758,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <DialogHeader className="mb-5">
               <DialogTitle className="text-xl font-bold">Dados para Transferência</DialogTitle>
               <p className="text-sm text-muted-foreground mt-1">
-                Faz uma transferência bancária de <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT')} Kz</span> para a conta abaixo.
+                Faz uma transferência bancária de <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span> para a conta abaixo.
               </p>
             </DialogHeader>
 
@@ -765,19 +771,20 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">NIB</p>
                 <div className="flex items-center justify-between gap-2">
-                  <code className="text-sm font-bold font-mono tracking-wider" data-testid="transfer-nib">{config?.manual.nibFormatado}</code>
+                  <code className="text-sm font-bold font-mono tracking-wider select-all" data-testid="transfer-nib">{config?.manual.nibFormatado}</code>
                   <button
-                    onClick={copyIban}
-                    className="shrink-0 p-1.5 rounded-lg bg-background border border-border hover:bg-secondary transition-colors"
+                    onClick={() => { void copyIban(); }} aria-label="Copiar NIB" data-testid="transfer-copiar-nib"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-background border border-border hover:bg-secondary transition-colors"
                   >
                     {copiedIban ? <Check className="w-4 h-4 text-green-700 dark:text-green-500" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
                   </button>
                 </div>
+                {erroCopia && <p role="alert" className="mt-1 text-sm text-destructive" data-testid="transfer-copiar-erro">{MENSAGEM_COPIAR_FALHOU}</p>}
               </div>
               <div className="h-px bg-border" />
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Valor</p>
-                <p className="text-sm font-bold">{selectedAmount.toLocaleString('pt-PT')} Kz</p>
+                <p className="text-sm font-bold">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</p>
               </div>
             </div>
 
@@ -873,7 +880,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <h2 className="text-2xl font-bold mb-2">Pedido enviado!</h2>
             <p className="text-muted-foreground mb-4">
               O teu pedido de carregamento de{' '}
-              <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT')} Kz</span>{' '}
+              <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>{' '}
               foi registado.
             </p>
             <div className="w-full bg-secondary/60 border border-border rounded-xl p-3 mb-6 text-left">

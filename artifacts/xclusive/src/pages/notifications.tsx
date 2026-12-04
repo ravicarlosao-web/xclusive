@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getGetNotificationsQueryKey } from '@workspace/api-client-react';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { textoErroCarregar } from '@/lib/textoErro';
 type NotifTipo = 'novo_seguidor' | 'like_post' | 'comentario' | 'nova_subscricao' | 'pagamento_recebido' | 'mencao' | 'sistema' | 'gorjeta_recebida';
 
 type FilterType = 'tudo' | 'mencoes';
@@ -64,7 +65,7 @@ export default function Notifications() {
   const queryClient = useQueryClient();
   const { isMockMode } = useAuth();
 
-  const { data, isLoading, isError, refetch } = useGetNotifications({ page: 1 });
+  const { data, error, isLoading, isError, refetch } = useGetNotifications({ page: 1 });
   const { mutate: markAllRead, isPending: isMarking } = useMarkAllNotificationsRead({
     mutation: {
       onSuccess: () => {
@@ -91,7 +92,7 @@ export default function Notifications() {
   // Mesmo desenho de Início e Explorar: centro de 640 px com bordas laterais e a coluna direita de descoberta
   return (
     <div className="flex justify-center w-full max-w-screen-xl mx-auto gap-12 px-0 sm:px-4 md:pr-1.5">
-      <div className="w-full min-w-0 max-w-[640px] shrink sm:border-x sm:border-border min-h-[100dvh]">
+      <div className="w-full min-w-0 max-w-[640px] shrink sm:border-x sm:border-border min-h-[calc(100dvh-60px)] md:min-h-[100dvh]">
         <FeedHeader titulo="Notificações" rotuloMenu="Mais opções de Notificações" textoAtualizar="Marcar todas como lidas" Icone={CheckCheck}
           onAtualizar={() => markAllRead()} aAtualizar={isMarking || unreadCount === 0} />
 
@@ -114,7 +115,8 @@ export default function Notifications() {
           {isError && (
             <div role="alert" className="px-6 py-14 text-center text-sm text-muted-foreground" data-testid="notif-erro">
               <Bell className="mx-auto mb-3 h-10 w-10 opacity-30" aria-hidden="true" />
-              <p className="mb-4">Não foi possível carregar as notificações.</p>
+              <p>Não foi possível carregar as notificações.</p>
+              <p className="mb-4 mt-1 text-xs">{textoErroCarregar(error)}</p>
               <Button variant="outline" className="min-h-[44px]" onClick={() => { void refetch(); }}>Tentar novamente</Button>
             </div>
           )}

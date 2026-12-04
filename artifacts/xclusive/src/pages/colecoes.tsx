@@ -22,7 +22,7 @@ export default function Colecoes() {
   const voltarAtras = () => { if (window.history.length > 1) window.history.back(); else setLocation('/home'); };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-background lg:h-[100dvh] lg:flex-row" data-testid="colecoes-pagina">
+    <div className="flex min-h-[calc(100dvh-60px)] md:min-h-[100dvh] flex-col bg-background lg:h-[100dvh] lg:flex-row" data-testid="colecoes-pagina">
       {(largo || lista === null) && <ListasColecoes ativa={lista} onVoltar={voltarAtras} />}
       {lista && (
         <section aria-labelledby="colecoes-titulo-id" data-testid="colecoes-detalhe" className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto">

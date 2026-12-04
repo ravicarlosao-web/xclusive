@@ -43,7 +43,7 @@ export function useFeedInfinito(filtro: FiltroFeed) {
 
   return {
     posts, noLimite,
-    aCarregar: q.isLoading, erroInicial: q.isError && posts.length === 0, aAtualizar: q.isFetching && !q.isFetchingNextPage,
+    aCarregar: q.isLoading, erro: q.error, erroInicial: q.isError && posts.length === 0, aAtualizar: q.isFetching && !q.isFetchingNextPage,
     haMais: !!q.hasNextPage && !noLimite, aCarregarMais: q.isFetchingNextPage, erroMais: q.isFetchNextPageError,
     carregarMais: () => { void q.fetchNextPage(); }, atualizar, refazer: () => { void q.refetch(); },
   };

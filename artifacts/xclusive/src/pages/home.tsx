@@ -24,6 +24,7 @@ import { MOCK_STORY_GROUPS } from '@/data/mockStories';
 import { addLocalStory, deleteLocalStory, getLocalStoriesForUser, localStoryToStory, markStoryViewed } from '@/lib/localStories';
 import { toast } from 'sonner';
 
+import { textoErroCarregar } from '@/lib/textoErro';
 const MAX_STORY_SIZE_MB = 500;
 /** As 12 primeiras publicações montam-se sempre; as das páginas seguintes só perto do ecrã (ver components/feed/ItemFeed.tsx). */
 const POSTS_PRIMEIRA_PAGINA = 12;
@@ -343,7 +344,7 @@ export default function Home() {
           ) : isFeedError && !isMockMode ? (
             <div role="alert" className="mx-4 my-6 text-center p-10 bg-card border border-border rounded-xl" data-testid="feed-erro">
               <h3 className="text-lg font-bold mb-2">Não foi possível carregar o feed</h3>
-              <p className="text-muted-foreground mb-4">Verifica a ligação e tenta novamente.</p>
+              <p className="text-muted-foreground mb-4">{textoErroCarregar(feed.erro)}</p>
               <Button variant="outline" onClick={() => { void refetchFeed(); }}>Tentar novamente</Button>
             </div>
           ) : posts.length > 0 ? (
