@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -10,7 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MobileDataWarningDialog } from './MobileDataWarningDialog';
 import {
   ImagePlus, MapPin, Lock, X, ChevronLeft, ChevronRight,
-  Film, Upload, Hash, AtSign, Smile, Layers, Type,
+  Film, Upload, Hash, AtSign, Smile, Type,
   Clock, HardDrive, CheckCircle2, AlertCircle,
   Video, RefreshCw, BarChart2
 } from 'lucide-react';
@@ -20,17 +20,22 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { SeletorMais18 } from './MarcacaoMais18';
 import { FormularioEnquete, type DadosEnquete } from './FormularioEnquete';
 import { UploadProgressCircle } from './UploadProgressCircle';
+import { ShellAssistente } from './publicar/ShellAssistente';
+import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
 
 interface CreatePostModalProps {
   open: boolean;
   onClose: () => void;
-  /** Jump straight to a specific step when the modal opens */
+  /** Jump straight to a specific step when the modal opens (os nomes antigos continuam a valer: select/preview = ficheiros, details = detalhes) */
   defaultStep?: 'select' | 'preview' | 'details' | 'texto' | 'enquete';
   /** Pre-load these files (e.g. from the inline composer's file picker) */
   initialFiles?: File[];
 }
 
-type Step = 'select' | 'preview' | 'details' | 'texto' | 'enquete';
+/** Passos do assistente: ficheiros → detalhes → acesso e preço (fluxo de ficheiros); «texto» e «enquete» são fluxos alternativos que saem do passo 1. */
+type Step = 'ficheiros' | 'detalhes' | 'acesso' | 'texto' | 'enquete';
+const NIVEL: Record<Step, number> = { ficheiros: 1, detalhes: 2, texto: 2, enquete: 2, acesso: 3 };
+const PASSOS_FICHEIROS = 3;
 
 interface MediaFile {
   file: File;
@@ -160,11 +165,22 @@ async function uploadWithProgress(
   });
 }
 
+const AUDIENCIAS = [{ value: 'todos', label: 'Todos' }, { value: 'seguidores', label: 'Seguidores' }, { value: 'subscritores', label: 'Subscritores' }] as const;
+type Audiencia = typeof AUDIENCIAS[number]['value'];
+
+const rotulo = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+const campo = 'bg-secondary/50 border-border rounded-xl text-base min-h-11';   // 16 px: o iOS não amplia o ecrã ao focar
+
+function nomePassoInicial(d?: CreatePostModalProps['defaultStep']): Step {
+  // select/preview/details (nomes antigos) abrem todos no passo 1: os ficheiros escolhem-se sempre primeiro.
+  return d === 'texto' || d === 'enquete' ? d : 'ficheiros';
+}
+
 export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: CreatePostModalProps) {
   const queryClient = useQueryClient();
   const { mutate: createPost, isPending: isCreatingPost } = useCreatePost();
 
-  const [step, setStep] = useState<Step>('select');
+  const [step, setStep] = useState<Step>('ficheiros');
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -174,16 +190,17 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   // Marcação +18 obrigatória, sem valor pré-selecionado (null = ainda não escolhida)
   const [mais18, setMais18] = useState<boolean | null>(null);
   const [preco, setPreco] = useState('');
-  const [audiencia, setAudiencia] = useState<'todos' | 'seguidores' | 'subscritores'>('todos');
+  const [audiencia, setAudiencia] = useState<Audiencia>('todos');
 
   // Text post state
   const [textoConteudo, setTextoConteudo] = useState('');
   const [textoLocalizacao, setTextoLocalizacao] = useState('');
   const [textoExclusivo, setTextoExclusivo] = useState(false);
   const [textoPreco, setTextoPreco] = useState('');
-  const [textoAudiencia, setTextoAudiencia] = useState<'todos' | 'seguidores' | 'subscritores'>('todos');
+  const [textoAudiencia, setTextoAudiencia] = useState<Audiencia>('todos');
+  const [enqueteValida, setEnqueteValida] = useState(false);
 
-  // Video Upload Progress Card State
+  // Upload progress state
   const [isUploading, setIsUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadLoadedBytes, setUploadLoadedBytes] = useState(0);
@@ -196,31 +213,48 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   const [showDataWarning, setShowDataWarning] = useState(false);
   const [dataWarningConfirmed, setDataWarningConfirmed] = useState(false);
   const [largeVideoSizeBytes, setLargeVideoSizeBytes] = useState(0);
+  const [descartar, setDescartar] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const textoRef = useRef<HTMLTextAreaElement>(null);
+  const legendaRef = useRef<HTMLTextAreaElement>(null);
+  const enviandoRef = useRef(false);   // guarda síncrona contra duplo envio (o estado só muda no render seguinte)
+
+  const aEnviarSemFim = isUploading && (uploadStage === 'uploading' || uploadStage === 'processing');
+  const hasContent = mediaFiles.length > 0 || legenda.trim() !== '' || localizacao.trim() !== '' || textoConteudo.trim() !== '' || textoLocalizacao.trim() !== '';
+  // ENCAIXE-PR-RASCUNHO: `hasContent` é o que um rascunho teria de guardar (e restaurar em `handleClose`/abertura); hoje só decide o «Descartar publicação?».
+
+  // ── Histórico por passo (botão voltar do Android/navegador) ──
+  const historico = usarHistoricoPassos<Step>({
+    aberto: open,
+    passoParaNivel: (p) => NIVEL[p],
+    aoMudarPasso: (p) => setStep(p),
+    aoSairDoPrimeiro: () => {
+      if (hasContent) { setDescartar(true); return 'ficar'; }
+      handleClose(true);
+      return 'sair';
+    },
+    bloqueado: aEnviarSemFim || isCreatingPost,
+  });
+  function irPara(p: Step) { historico.avancar(p); setStep(p); }
+  function voltarPasso() { if (historico.nivelAtual() > 1) historico.recuar(); else setStep('ficheiros'); }
 
   useEffect(() => {
-    return () => {
-      mediaFiles.forEach(m => URL.revokeObjectURL(m.previewUrl));
-    };
-  }, []);
+    return () => { mediaFiles.forEach(m => URL.revokeObjectURL(m.previewUrl)); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When modal opens with defaultStep / initialFiles, apply them
+  // Ao abrir: aplica o passo pedido e os ficheiros recebidos (declarado depois do histórico: a entrada do nível 1 já existe)
   useEffect(() => {
     if (!open) return;
-    if (defaultStep) setStep(defaultStep);
-    if (initialFiles && initialFiles.length > 0) {
-      processFiles(initialFiles);
-    }
+    const p = nomePassoInicial(defaultStep);
+    if (p !== 'ficheiros') irPara(p); else setStep('ficheiros');
+    if (initialFiles && initialFiles.length > 0) processFiles(initialFiles);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-focus text area when switching to text step
   useEffect(() => {
-    if (step === 'texto') {
-      setTimeout(() => textoRef.current?.focus(), 100);
-    }
+    if (step !== 'texto') return undefined;
+    const t = setTimeout(() => textoRef.current?.focus(), 100); return () => clearTimeout(t);
   }, [step]);
 
   // Poll queue status when processing
@@ -230,25 +264,20 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       interval = setInterval(async () => {
         try {
           const res = await fetch(`${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/api/upload/queue-status`);
-          if (res.ok) {
-            const data = await res.json();
-            setQueueStatus(data);
-          }
-        } catch {
-          // ignore
-        }
+          if (res.ok) setQueueStatus(await res.json());
+        } catch { /* ignore */ }
       }, 2000);
     }
     return () => clearInterval(interval);
   }, [uploadStage, isUploading]);
 
-  // Envio a decorrer (a enviar ou a processar): não se fecha. Nos ecrãs «concluída» e «erro» o envio já terminou e o modal pode fechar (X, Esc, clique fora, botão).
-  const aEnviarSemFim = isUploading && (uploadStage === 'uploading' || uploadStage === 'processing');
   /** `forcar`: ignora as guardas (fecho automático e fecho pelo utilizador nos ecrãs «concluída»/«erro»). */
   function handleClose(forcar = false) {
     if (!forcar && (aEnviarSemFim || isCreatingPost)) return;
     mediaFiles.forEach(m => URL.revokeObjectURL(m.previewUrl));
-    setStep('select');
+    historico.limpar();
+    enviandoRef.current = false;
+    setStep('ficheiros');
     setMediaFiles([]);
     setCurrentIndex(0);
     setLegenda('');
@@ -270,11 +299,20 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setShowDataWarning(false);
     setDataWarningConfirmed(false);
     setLargeVideoSizeBytes(0);
+    setDescartar(false);
     onClose();
+  }
+
+  /** X, Esc ou clique fora: com conteúdo pergunta «Descartar publicação?». */
+  function pedirFecho() {
+    if (aEnviarSemFim || isCreatingPost) return;
+    if (isUploading) { handleClose(true); return; }   // ecrãs «concluída» e «erro»: o envio já terminou
+    if (hasContent) setDescartar(true); else handleClose(true);
   }
 
   async function processFiles(files: FileList | File[]) {
     const arr = Array.from(files);
+    // ENCAIXE-PR-HEIC: aqui validam-se os tipos; a conversão de HEIC/HEIF (e tipos vazios do iOS) entra antes deste filtro.
     const allowed = arr.filter(f => {
       if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) {
         toast.error(`"${f.name}" não é suportado. Usa imagens ou vídeos.`);
@@ -291,165 +329,113 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     const toAdd = total > MAX_FILES ? allowed.slice(0, MAX_FILES - mediaFiles.length) : allowed;
     if (total > MAX_FILES) toast.warning(`Máximo de ${MAX_FILES} ficheiros. Alguns foram ignorados.`);
 
-    const newMediaPromises: Promise<MediaFile>[] = toAdd.map(async (file) => {
+    const newMedia = await Promise.all(toAdd.map(async (file): Promise<MediaFile> => {
       const isVid = file.type.startsWith('video/');
       const previewUrl = URL.createObjectURL(file);
-      let duration: number | undefined;
-      let width: number | undefined;
-      let height: number | undefined;
-
+      let duration: number | undefined; let width: number | undefined; let height: number | undefined;
       if (isVid) {
-        try {
-          const meta = await getVideoMetadata(file);
-          duration = meta.duration;
-          width = meta.width;
-          height = meta.height;
-        } catch {
-          // ignore metadata failure
-        }
+        try { const meta = await getVideoMetadata(file); duration = meta.duration; width = meta.width; height = meta.height; } catch { /* ignore metadata failure */ }
       }
-
-      return {
-        file,
-        previewUrl,
-        tipo: (isVid ? 'video' : 'imagem') as 'imagem' | 'video',
-        duration,
-        width,
-        height,
-      };
-    });
-
-    const newMedia = await Promise.all(newMediaPromises);
+      return { file, previewUrl, tipo: isVid ? 'video' : 'imagem', duration, width, height };
+    }));
 
     setMediaFiles(prev => [...prev, ...newMedia]);
-
-    if (toAdd.length > 0) {
-      setStep('preview');
-      setCurrentIndex(mediaFiles.length);
-    }
+    if (toAdd.length > 0) setCurrentIndex(mediaFiles.length);
   }
 
   function handleFileInput(e: React.ChangeEvent<HTMLInputElement>) {
-    if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
-    }
+    if (e.target.files && e.target.files.length > 0) processFiles(e.target.files);
     e.target.value = '';
   }
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  }, []);
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-  }, []);
-
+  const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); }, []);
+  const handleDragLeave = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); }, []);
   const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
+    e.preventDefault(); setIsDragging(false);
     if (e.dataTransfer.files.length > 0) processFiles(e.dataTransfer.files);
-  }, [mediaFiles]);
+  }, [mediaFiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function removeFile(idx: number) {
     URL.revokeObjectURL(mediaFiles[idx].previewUrl);
     setMediaFiles(prev => prev.filter((_, i) => i !== idx));
     setCurrentIndex(prev => Math.max(0, prev >= idx ? prev - 1 : prev));
-    if (mediaFiles.length === 1) setStep('select');
+  }
+
+  /** Insere texto na posição do cursor (botões @ e #). */
+  function inserir(ref: React.RefObject<HTMLTextAreaElement | null>, valor: string, set: (v: string) => void, txt: string) {
+    const el = ref.current;
+    const ini = el?.selectionStart ?? valor.length;
+    const fim = el?.selectionEnd ?? ini;
+    set((valor.slice(0, ini) + txt + valor.slice(fim)).slice(0, MAX_TEXTO));
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(ini + txt.length, ini + txt.length); });
   }
 
   // ── Submit: media post with live progress ──
   async function handleSubmit(bypassWarning = false) {
+    if (enviandoRef.current) return;
     if (mediaFiles.length === 0) return;
     if (mais18 === null) { toast.error('Indica se o conteúdo é +18 (Sim ou Não).'); return; }
 
-    // Check if any video file is > 20MB and warning not yet acknowledged
     if (!bypassWarning && !dataWarningConfirmed) {
       const largeVideo = mediaFiles.find(m => m.tipo === 'video' && m.file.size > 20 * 1024 * 1024);
-      if (largeVideo) {
-        setLargeVideoSizeBytes(largeVideo.file.size);
-        setShowDataWarning(true);
-        return;
-      }
+      if (largeVideo) { setLargeVideoSizeBytes(largeVideo.file.size); setShowDataWarning(true); return; }
     }
+    enviandoRef.current = true;
 
-    const tipo = mediaFiles.length > 1
-      ? 'carrossel'
-      : mediaFiles[0].tipo === 'video' ? 'video' : 'imagem';
-
+    const tipo = mediaFiles.length > 1 ? 'carrossel' : mediaFiles[0].tipo === 'video' ? 'video' : 'imagem';
     const precoNumerico = exclusivo && preco
       ? (() => { const v = parseFloat(preco); return Number.isFinite(v) && v >= 0 ? v : undefined; })()
       : undefined;
 
-    // Start progress upload state
     setIsUploading(true);
     setUploadPercent(0);
     setUploadLoadedBytes(0);
-    const totalBytes = mediaFiles.reduce((acc, m) => acc + m.file.size, 0);
-    setUploadTotalBytes(totalBytes);
+    setUploadTotalBytes(mediaFiles.reduce((acc, m) => acc + m.file.size, 0));
     setUploadStage('uploading');
     setUploadError(null);
 
     let uploadedMedia: { url: string; tipo: 'imagem' | 'video' }[] = [];
-
     try {
       const formData = new FormData();
       mediaFiles.forEach(m => formData.append('files', m.file));
       const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
-
+      // ENCAIXE-PR-TIMEOUT-CANCELAR: `uploadWithProgress` (xhr.timeout, xhr.abort() e o botão «Cancelar envio» do rodapé do estado «uploading»).
       const uploadJson = await uploadWithProgress(
         `${base}/api/upload${exclusivo ? "?privado=1" : ""}`,
         formData,
         (loaded, total) => {
           const pct = Math.min(99, Math.round((loaded / total) * 100));
-          setUploadPercent(pct);
-          setUploadLoadedBytes(loaded);
-          setUploadTotalBytes(total);
-          if (pct >= 99) {
-            setUploadStage('processing');
-          }
+          setUploadPercent(pct); setUploadLoadedBytes(loaded); setUploadTotalBytes(total);
+          if (pct >= 99) setUploadStage('processing');
         }
       );
-
       setUploadPercent(100);
       setUploadStage('processing');
-
       uploadedMedia = uploadJson.files.map(f => ({
         url: new URL(f.url, window.location.origin).href,
         tipo: f.tipo === 'video' ? 'video' : 'imagem',
       }));
     } catch (err: any) {
+      // ENCAIXE-PR-RASCUNHO: 401/sessão expirada chega aqui; é onde o rascunho seria guardado antes de pedir novo login.
       console.error('[CreatePostModal] upload error:', err);
+      enviandoRef.current = false;
       setUploadStage('error');
       setUploadError(err?.message || 'Falha no upload dos ficheiros. Verifica a tua ligação.');
       toast.error('Erro ao enviar ficheiros. Tenta novamente.');
       return;
     }
 
-    // Now create the post record
     createPost(
-      {
-        data: {
-          legenda: legenda.trim() || undefined,
-          localizacao: localizacao.trim() || undefined,
-          tipo,
-          media: uploadedMedia,
-          exclusivo,
-          mais18,
-          precoDesbloqueio: precoNumerico,
-        },
-      },
+      { data: { legenda: legenda.trim() || undefined, localizacao: localizacao.trim() || undefined, tipo, media: uploadedMedia, exclusivo, mais18, precoDesbloqueio: precoNumerico } },
       {
         onSuccess: () => {
           setUploadStage('done');
           queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
           toast.success('Publicação criada com sucesso!');
-          setTimeout(() => {
-            handleClose(true);   // forçado: este fecho corre num closure antigo (isUploading/isCreatingPost de quando se carregou em Publicar)
-          }, 800);
+          setTimeout(() => { handleClose(true); }, 800);   // forçado: este fecho corre num closure antigo
         },
         onError: (err: any) => {
+          enviandoRef.current = false;
           setUploadStage('error');
           setUploadError(err?.message || 'Erro ao guardar a publicação no feed.');
           toast.error('Erro ao criar publicação.');
@@ -460,674 +446,340 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
   // ── Submit: text post ──
   async function handleSubmitTexto() {
+    if (enviandoRef.current || isCreatingPost) return;
     if (!textoConteudo.trim()) { toast.error('Escreve algo para publicar.'); return; }
-
     const precoNumerico = textoExclusivo && textoPreco
       ? (() => { const v = parseFloat(textoPreco); return Number.isFinite(v) && v >= 0 ? v : undefined; })()
       : undefined;
-
+    enviandoRef.current = true;
     createPost(
+      { data: { legenda: textoConteudo.trim(), localizacao: textoLocalizacao.trim() || undefined, tipo: 'texto', media: [], exclusivo: textoExclusivo, precoDesbloqueio: precoNumerico } },
       {
-        data: {
-          legenda: textoConteudo.trim(),
-          localizacao: textoLocalizacao.trim() || undefined,
-          tipo: 'texto',
-          media: [],
-          exclusivo: textoExclusivo,
-          precoDesbloqueio: precoNumerico,
-        },
-      },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
-          toast.success('Publicação criada!');
-          handleClose();
-        },
-        onError: () => {
-          toast.error('Erro ao criar publicação.');
-          handleClose();
-        },
+        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Publicação criada!'); handleClose(true); },
+        onError: () => { toast.error('Erro ao criar publicação.'); handleClose(true); },
       }
     );
   }
 
   // ── Submit: enquete (post de texto com opções; sem media nem pergunta +18) ──
   function handleSubmitEnquete(d: DadosEnquete) {
+    if (enviandoRef.current || isCreatingPost) return;
+    enviandoRef.current = true;
     createPost(
       { data: { tipo: 'texto', legenda: d.pergunta, enquete: { opcoes: d.opcoes, duracaoDias: d.duracaoDias, audiencia: d.audiencia } } },
       {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
-          toast.success('Enquete publicada!');
-          handleClose();
-        },
-        onError: (err: any) => {
-          toast.error(err?.data?.error || 'Não foi possível publicar a enquete.');
-        },
+        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Enquete publicada!'); handleClose(true); },
+        onError: (err: any) => { enviandoRef.current = false; toast.error(err?.data?.error || 'Não foi possível publicar a enquete.'); },
       }
     );
   }
 
   const current = mediaFiles[currentIndex];
-  const charCount = legenda.length;
   const textoRemaining = MAX_TEXTO - textoConteudo.length;
   const hasVideo = mediaFiles.some(m => m.tipo === 'video');
   const mainVideo = mediaFiles.find(m => m.tipo === 'video');
   const hasLongVideo = mediaFiles.some(isLongVideo);
+  const fluxoFicheiros = step === 'ficheiros' || step === 'detalhes' || step === 'acesso';
+  const nPasso = NIVEL[step];
 
-  return (
-    <Dialog open={open} onOpenChange={v => { if (!v && !aEnviarSemFim && !isCreatingPost) handleClose(true); }}>
-      <DialogContent
-        className="p-0 overflow-hidden gap-0 border-border bg-card max-h-[calc(100dvh-1rem)]"
-        style={{ maxWidth: isUploading ? '520px' : step === 'details' ? '860px' : '540px', width: '95vw' }}
-      >
-        {/* ══════════════ UPLOADING / PROCESSING OVERLAY CARD ══════════════ */}
-        {isUploading ? (
-          <div className="p-6 sm:p-8 flex flex-col items-center text-center">
-            {uploadStage === 'uploading' || uploadStage === 'processing' ? (
-              /* Carregamento: só o círculo de progresso (percentagem real no envio; indeterminado no processamento) */
-              <div className="py-4 mb-4">
-                <UploadProgressCircle percent={uploadStage === 'uploading' ? uploadPercent : null} />
-              </div>
-            ) : (
-              <>
-                <div className="relative mb-6">
-                  <div className="w-24 h-24 rounded-3xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center relative overflow-hidden shadow-none dark:shadow-[0_0_30px_rgba(234,179,8,0.15)]">
-                    {uploadStage === 'error' ? (
-                      <AlertCircle className="w-10 h-10 text-destructive animate-bounce" />
-                    ) : (
-                      <CheckCircle2 className="w-10 h-10 text-green-700 dark:text-green-400" />
-                    )}
-                  </div>
-                </div>
+  // ── Peças reutilizadas ──
+  const botaoAudiencia = (atual: Audiencia, escolher: (v: Audiencia) => void) => (
+    <div role="radiogroup" aria-label="Audiência" className="grid grid-cols-3 gap-2">
+      {AUDIENCIAS.map(opt => (
+        <button key={opt.value} type="button" role="radio" aria-checked={atual === opt.value} onClick={() => escolher(opt.value)}
+          className={cn('min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', atual === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-secondary/50 text-muted-foreground hover:border-primary/40')}>
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+  const barraEscrita = (ref: React.RefObject<HTMLTextAreaElement | null>, valor: string, set: (v: string) => void, contador: string) => (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center text-muted-foreground">
+        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground" title="Emoji" aria-label="Emoji" onClick={() => ref.current?.focus()}><Smile className="h-5 w-5" /></button>
+        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground" title="Mencionar" aria-label="Mencionar" onClick={() => inserir(ref, valor, set, '@')}><AtSign className="h-5 w-5" /></button>
+        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground" title="Hashtag" aria-label="Hashtag" onClick={() => inserir(ref, valor, set, '#')}><Hash className="h-5 w-5" /></button>
+      </div>
+      <span className="text-xs text-muted-foreground tabular-nums">{contador}</span>
+    </div>
+  );
+  const linhaExclusivo = (testid: string, marcado: boolean, mudar: (v: boolean) => void) => (
+    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2" data-testid={testid}>
+      <div className="flex items-center gap-2.5">
+        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10"><Lock className="h-4 w-4 text-primary" /></div>
+        <div><p className="text-sm font-semibold">Conteúdo exclusivo</p><p className="text-xs text-muted-foreground">Apenas subscritores ativos</p></div>
+      </div>
+      <Switch checked={marcado} onCheckedChange={mudar} aria-label="Conteúdo exclusivo" />
+    </label>
+  );
+  const campoPreco = (valor: string, set: (v: string) => void, exemplo: string, idc: string) => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={idc} className={rotulo}>Preço de desbloqueio (Kz) — opcional</Label>
+      <div className="relative">
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
+        <Input id={idc} type="number" inputMode="numeric" placeholder={exemplo} min={0} step={100} value={valor} onChange={e => set(e.target.value)} className={cn(campo, 'pl-10')} />
+      </div>
+      <p className="text-xs text-muted-foreground">Deixa vazio para mostrar apenas a subscritores ativos</p>
+    </div>
+  );
+  const miniatura = current && (
+    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border bg-black">
+      {current.tipo === 'video' ? <video src={current.previewUrl} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={current.previewUrl} alt="" className="h-full w-full object-cover" />}
+    </div>
+  );
 
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight mb-1 text-foreground">
-                  {uploadStage === 'done' && 'Publicação concluída!'}
-                  {uploadStage === 'error' && 'Ocorreu um erro'}
-                </h2>
-
-                <p className="text-sm text-muted-foreground mb-6 max-w-sm">
-                  {uploadStage === 'done' && 'A tua publicação já está disponível no feed do Xclusive.'}
-                  {uploadStage === 'error' && (uploadError || 'Não foi possível completar o envio.')}
-                </p>
-              </>
-            )}
-
-            {/* Video Details Card */}
-            {mainVideo && (
-              <div className="w-full bg-secondary/60 border border-border/80 rounded-2xl p-4 mb-6 text-left flex items-center gap-3.5 shadow-inner">
-                <div className="w-12 h-12 rounded-xl bg-black/60 overflow-hidden relative shrink-0 border border-border">
-                  <video src={mainVideo.previewUrl} className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <Video className="w-4 h-4 text-white" />
-                  </div>
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold truncate text-foreground">{mainVideo.file.name}</p>
-                  <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground flex-wrap">
-                    {mainVideo.duration && (
-                      <span className="flex items-center gap-1 font-mono text-yellow-700 dark:text-yellow-400/90 font-medium">
-                        <Clock className="w-3 h-3" /> {formatDuration(mainVideo.duration)}
-                      </span>
-                    )}
-                    <span>•</span>
-                    <span className="flex items-center gap-1">
-                      <HardDrive className="w-3 h-3" /> {formatFileSize(uploadTotalBytes || mainVideo.file.size)}
-                    </span>
-                    {isLongVideo(mainVideo) && (
-                      <span className="bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/30 px-1.5 py-0.2 rounded text-[10px] font-bold">
-                        Vídeo Longo
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {uploadStage === 'done' && (
-              <Button className="w-full rounded-xl" onClick={() => handleClose(true)} data-testid="publicacao-fechar">Fechar</Button>
-            )}
-
-            {/* Action Buttons if Error */}
-            {uploadStage === 'error' && (
-              <div className="flex gap-3 w-full">
-                <Button
-                  variant="outline"
-                  className="flex-1 rounded-xl"
-                  onClick={() => {
-                    setIsUploading(false);
-                    setUploadStage('uploading');
-                  }}
-                >
-                  Voltar e Rever
-                </Button>
-                <Button
-                  className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-black font-bold rounded-xl gap-1.5"
-                  onClick={() => handleSubmit(true)}
-                >
-                  <RefreshCw className="w-4 h-4" /> Tentar Novamente
-                </Button>
-              </div>
-            )}
+  // ══════════════ CORPO por passo ══════════════
+  const corpoEnvio = (
+    <div className="flex flex-col items-center p-6 text-center">
+      {uploadStage === 'uploading' || uploadStage === 'processing' ? (
+        <div className="mb-4 py-4"><UploadProgressCircle percent={uploadStage === 'uploading' ? uploadPercent : null} /></div>
+      ) : (
+        <>
+          <div className="mb-5 flex h-24 w-24 items-center justify-center rounded-3xl border border-yellow-500/30 bg-yellow-500/10">
+            {uploadStage === 'error' ? <AlertCircle className="h-10 w-10 text-destructive" /> : <CheckCircle2 className="h-10 w-10 text-green-700 dark:text-green-400" />}
           </div>
-        ) : (
+          <h2 className="mb-1 text-xl font-bold tracking-tight text-foreground">{uploadStage === 'done' ? 'Publicação concluída!' : 'Ocorreu um erro'}</h2>
+          <p className="mb-5 max-w-sm text-sm text-muted-foreground">{uploadStage === 'done' ? 'A tua publicação já está disponível no feed do Xclusive.' : (uploadError || 'Não foi possível completar o envio.')}</p>
+        </>
+      )}
+      {mainVideo && (
+        <div className="mb-2 flex w-full items-center gap-3.5 rounded-2xl border border-border/80 bg-secondary/60 p-4 text-left">
+          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-border bg-black/60">
+            <video src={mainVideo.previewUrl} className="h-full w-full object-cover" muted playsInline />
+            <div className="absolute inset-0 flex items-center justify-center bg-black/30"><Video className="h-4 w-4 text-white" /></div>
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-foreground">{mainVideo.file.name}</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {mainVideo.duration ? <span className="flex items-center gap-1 font-mono font-medium text-yellow-700 dark:text-yellow-400/90"><Clock className="h-3 w-3" /> {formatDuration(mainVideo.duration)}</span> : null}
+              <span>•</span>
+              <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {formatFileSize(uploadTotalBytes || mainVideo.file.size)}</span>
+              {isLongVideo(mainVideo) && <span className="rounded border border-yellow-500/30 bg-yellow-500/15 px-1.5 text-[10px] font-bold text-yellow-700 dark:text-yellow-400">Vídeo Longo</span>}
+            </div>
+          </div>
+        </div>
+      )}
+      {uploadStage === 'processing' && queueStatus && queueStatus.queued > 0 && <p className="text-xs text-muted-foreground">Fila de processamento: {queueStatus.queued} à frente.</p>}
+      {uploadStage === 'uploading' && uploadTotalBytes > 0 && <p className="text-xs text-muted-foreground">{formatFileSize(uploadLoadedBytes)} de {formatFileSize(uploadTotalBytes)}</p>}
+    </div>
+  );
+
+  const corpoFicheiros = mediaFiles.length === 0 ? (
+    <div className="flex flex-col gap-3 p-4">
+      <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
+      <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+        className={cn('relative flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-5 text-center transition-colors', isDragging ? 'border-primary bg-primary/5' : 'border-border')}>
+        <div className="flex gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10"><ImagePlus className="h-6 w-6 text-primary" strokeWidth={1.5} /></div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10"><Film className="h-6 w-6 text-primary" strokeWidth={1.5} /></div>
+        </div>
+        <div>
+          <p className="text-base font-semibold text-foreground">Escolhe as tuas fotos e vídeos</p>
+          <p className="text-sm text-muted-foreground">Da galeria ou da câmara</p>
+        </div>
+        <Button type="button" className="min-h-11 gap-2 rounded-xl px-6 font-semibold" onClick={() => fileInputRef.current?.click()}><Upload className="h-4 w-4" /> Selecionar ficheiros</Button>
+        <p className="max-w-sm text-xs text-muted-foreground" data-testid="formatos-recomendados">
+          Formatos recomendados: 1:1 e 4:5 (Instagram), 16:9 e 1:1 (X), 9:16 (TikTok). A publicação aparece no feed com a proporção original, sem cortes.
+        </p>
+        <p className="text-xs text-muted-foreground">JPG · PNG · WEBP · MP4 · MOV · Máx. {MAX_SIZE_MB}MB · Até {MAX_FILES} ficheiros</p>
+        {isDragging && <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl bg-primary/5"><p className="text-lg font-bold text-primary">Larga aqui!</p></div>}
+      </div>
+      <div className="flex items-center gap-3"><div className="h-px flex-1 bg-border" /><span className="text-xs font-medium text-muted-foreground">ou</span><div className="h-px flex-1 bg-border" /></div>
+      <button type="button" onClick={() => irPara('texto')} className="group flex min-h-11 items-center gap-4 rounded-2xl border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/50">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><Type className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>
+        <div><p className="text-sm font-semibold text-foreground">Publicação de texto</p><p className="mt-0.5 text-xs text-muted-foreground">Partilha um pensamento, opinião ou atualização — sem imagens</p></div>
+      </button>
+      <button type="button" onClick={() => irPara('enquete')} data-testid="criar-enquete" className="group flex min-h-11 items-center gap-4 rounded-2xl border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/50">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><BarChart2 className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>
+        <div><p className="text-sm font-semibold text-foreground">Enquete</p><p className="mt-0.5 text-xs text-muted-foreground">Faz uma pergunta com 2 a 4 opções para votarem</p></div>
+      </button>
+    </div>
+  ) : (
+    <div className="flex flex-col" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+      <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
+      <p className="px-4 py-2 text-xs text-muted-foreground" data-testid="previsao-feed">Assim aparece no feed: com a proporção original, sem cortes.</p>
+      {/* Pré-visualização com altura limitada: nunca ocupa mais de ~40 % do ecrã */}
+      <div className="relative flex h-[min(40dvh,22rem)] w-full items-center justify-center overflow-hidden bg-black" data-testid="previsao-media">
+        <AnimatePresence mode="wait">
+          {current && (
+            <motion.div key={currentIndex} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="flex h-full w-full items-center justify-center">
+              {current.tipo === 'video'
+                ? <video src={current.previewUrl} className="max-h-full max-w-full object-contain" controls loop muted playsInline />
+                : <img src={current.previewUrl} alt={`Pré-visualização ${currentIndex + 1}`} className="max-h-full max-w-full object-contain" />}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <button type="button" onClick={() => removeFile(currentIndex)} aria-label="Remover este ficheiro" data-testid="remover-ficheiro" className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-5 w-5" /></button>
+        {mediaFiles.length > 1 && (
           <>
-            {/* ── Normal Header ── */}
-            <DialogHeader className="py-2 pl-4 pr-14 border-b border-border">   {/* pr-14: deixa o «X» de fechar (44 px) fora dos botões «Seguinte»/«Partilhar» */}
-              <div className="flex items-center justify-between">
-                {(step === 'preview' || step === 'details' || step === 'texto' || step === 'enquete') && (
-                  <Button
-                    variant="ghost" size="sm"
-                    className="text-muted-foreground hover:text-foreground -ml-2 gap-1 min-h-11 px-3"
-                    onClick={() => {
-                      if (step === 'preview') setStep('select');
-                      else if (step === 'details') setStep('preview');
-                      else if (step === 'texto' || step === 'enquete') setStep('select');
-                    }}
-                    disabled={isCreatingPost}
-                  >
-                    <ChevronLeft className="w-4 h-4" /> Voltar
-                  </Button>
-                )}
-                <DialogTitle className={cn('text-[15px] font-semibold', (step === 'preview' || step === 'details' || step === 'texto') && 'max-[400px]:sr-only', (step === 'select') && 'mx-auto', step === 'enquete' && 'pr-8')}>   {/* ≤ 400 px: o título só para leitores de ecrã, para «Voltar» e «Partilhar» caberem sem o «X» */}
-                  {step === 'select' && 'Nova publicação'}
-                  {step === 'preview' && 'Pré-visualização'}
-                  {step === 'details' && 'Detalhes'}
-                  {step === 'texto' && 'Nova publicação'}
-                  {step === 'enquete' && 'Nova enquete'}
-                </DialogTitle>
-                {step === 'preview' && (
-                  <Button size="sm" className="bg-transparent text-primary hover:bg-primary/10 font-semibold rounded-lg h-11 px-4 text-sm" onClick={() => setStep('details')}>
-                    Seguinte
-                  </Button>
-                )}
-                {step === 'details' && (
-                  <Button
-                    size="sm"
-                    className="bg-primary hover:bg-primary/90 text-white rounded-lg h-11 px-4 text-sm font-semibold gap-1.5 shadow-sm"
-                    aria-describedby={mais18 === null ? 'partilhar-motivo' : undefined}
-                    onClick={() => handleSubmit()}
-                    disabled={isCreatingPost || mediaFiles.length === 0 || mais18 === null}
-                  >
-                    <Upload className="w-3.5 h-3.5" /> Partilhar
-                  </Button>
-                )}
-                {step === 'texto' && (
-                  <Button size="sm" className="bg-primary hover:bg-primary/90 text-white rounded-lg h-11 px-4 text-sm font-semibold" onClick={handleSubmitTexto} disabled={isCreatingPost || !textoConteudo.trim()}>
-                    Publicar
-                  </Button>
-                )}
-              </div>
-            </DialogHeader>
-
-            {/* Por que «Partilhar» está desligado: a escolha +18 é obrigatória e está mais abaixo; o motivo fica logo ao pé do botão, com atalho para ela. */}
-            {step === 'details' && mais18 === null && (
-              <div id="partilhar-motivo" role="status" data-testid="partilhar-motivo" className="flex items-center justify-between gap-3 border-b border-border bg-primary/5 px-4 py-2 text-sm">
-                <span>Para partilhares, responde primeiro: «Este conteúdo é +18?»</span>
-                <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-primary underline" data-testid="partilhar-motivo-ir"
-                  onClick={() => document.getElementById('escolha-mais18')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>Responder</button>
-              </div>
-            )}
-
-            {/* ══════════════ STEP: SELECT ══════════════ */}
-            {step === 'select' && (
-              <div className="p-6 flex flex-col gap-4">
-                {/* Drop Zone */}
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={cn(
-                    'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed cursor-pointer transition-all py-12 px-6 text-center',
-                    isDragging ? 'border-primary bg-primary/10 scale-[0.99]' : 'border-border hover:border-primary/50 hover:bg-secondary/50'
-                  )}
-                >
-                  <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
-                  <div className="flex items-center gap-3">
-                    <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-                      <ImagePlus className="w-8 h-8 text-primary" strokeWidth={1.5} />
-                    </div>
-                    <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-                      <Film className="w-8 h-8 text-primary" strokeWidth={1.5} />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-lg font-semibold text-foreground mb-1">Arrasta as tuas fotos e vídeos</p>
-                    <p className="text-sm text-muted-foreground">Vídeos curtos ou longos em MP4, MOV, WEBP</p>
-                  </div>
-                  <Button type="button" className="bg-primary hover:bg-primary/90 text-white rounded-xl h-10 px-6 font-semibold gap-2 pointer-events-none">
-                    <Upload className="w-4 h-4" /> Selecionar ficheiros
-                  </Button>
-                  <p className="text-xs text-muted-foreground max-w-sm" data-testid="formatos-recomendados">
-                    Formatos recomendados: 1:1 e 4:5 (Instagram), 16:9 e 1:1 (X), 9:16 (TikTok). A publicação aparece no feed com a proporção original, sem cortes.
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                    <span>JPG · PNG · WEBP · MP4 · MOV</span>
-                    <span>·</span>
-                    <span>Máx. {MAX_SIZE_MB}MB</span>
-                    <span>·</span>
-                    <span>Até {MAX_FILES} ficheiros</span>
-                  </div>
-                  {isDragging && (
-                    <div className="absolute inset-0 rounded-2xl bg-primary/5 flex items-center justify-center pointer-events-none">
-                      <p className="text-primary font-bold text-lg">Larga aqui!</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Divider */}
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 h-px bg-border" />
-                  <span className="text-xs text-muted-foreground font-medium">ou</span>
-                  <div className="flex-1 h-px bg-border" />
-                </div>
-
-                {/* Text Post Option */}
-                <button
-                  onClick={() => setStep('texto')}
-                  className="flex items-center gap-4 p-4 rounded-2xl border border-border hover:border-primary/50 hover:bg-secondary/50 transition-all text-left group"
-                >
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/20 transition-colors">
-                    <Type className="w-6 h-6 text-primary" strokeWidth={1.5} />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm text-foreground">Publicação de texto</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Partilha um pensamento, opinião ou actualização — sem imagens</p>
-                  </div>
-                </button>
-
-                {/* Enquete Option */}
-                <button
-                  onClick={() => setStep('enquete')}
-                  data-testid="criar-enquete"
-                  className="flex items-center gap-4 p-4 rounded-2xl border border-border hover:border-primary/50 hover:bg-secondary/50 transition-all text-left group"
-                >
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/20 transition-colors">
-                    <BarChart2 className="w-6 h-6 text-primary" strokeWidth={1.5} />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm text-foreground">Enquete</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Faz uma pergunta com 2 a 4 opções para votarem</p>
-                  </div>
-                </button>
-
-                {/* If already has some files */}
-                {mediaFiles.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                      Ficheiros selecionados ({mediaFiles.length}/{MAX_FILES})
-                    </p>
-                    <div className="flex gap-2 flex-wrap">
-                      {mediaFiles.map((m, idx) => (
-                        <div key={idx} className="relative w-20 h-20 rounded-xl overflow-hidden bg-secondary border border-border shrink-0 group">
-                          {m.tipo === 'video'
-                            ? <video src={m.previewUrl} className="w-full h-full object-cover" />
-                            : <img src={m.previewUrl} alt="" className="w-full h-full object-cover" />
-                          }
-                          {m.tipo === 'video' && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                              <Film className="w-5 h-5 text-white drop-shadow" />
-                            </div>
-                          )}
-                          <button onClick={e => { e.stopPropagation(); removeFile(idx); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                            <X className="w-3 h-3 text-white" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    <Button className="bg-primary hover:bg-primary/90 text-white rounded-xl h-10 font-semibold" onClick={() => setStep('preview')}>
-                      Ver pré-visualização
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ══════════════ STEP: ENQUETE ══════════════ */}
-            {step === 'enquete' && <FormularioEnquete aPublicar={isCreatingPost} onPublicar={handleSubmitEnquete} />}
-
-            {/* ══════════════ STEP: TEXTO ══════════════ */}
-            {step === 'texto' && (
-              <div className="flex flex-col">
-                <div className="p-4 sm:p-5 flex flex-col gap-4 min-h-[320px]">
-                  <Textarea
-                    ref={textoRef}
-                    placeholder="O que está a acontecer?"
-                    value={textoConteudo}
-                    onChange={e => setTextoConteudo(e.target.value.slice(0, MAX_TEXTO))}
-                    className="bg-transparent border-none shadow-none resize-none text-lg font-medium placeholder:text-muted-foreground dark:placeholder:text-muted-foreground/60 focus-visible:ring-0 p-0 min-h-[180px]"
-                    maxLength={MAX_TEXTO}
-                  />
-
-                  {/* Toolbar */}
-                  <div className="flex items-center gap-3 text-muted-foreground border-t border-border pt-3">
-                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Emoji" aria-label="Emoji"><Smile className="w-5 h-5" /></button>
-                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Mencionar" aria-label="Mencionar"><AtSign className="w-5 h-5" /></button>
-                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Hashtag" aria-label="Hashtag"><Hash className="w-5 h-5" /></button>
-                    <div className="flex-1" />
-                    {/* Character counter */}
-                    <div className="relative w-8 h-8">
-                      <svg className="w-8 h-8 -rotate-90" viewBox="0 0 32 32">
-                        <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-border" />
-                        <circle
-                          cx="16" cy="16" r="13" fill="none"
-                          stroke="currentColor" strokeWidth="2.5"
-                          strokeDasharray={`${2 * Math.PI * 13}`}
-                          strokeDashoffset={`${2 * Math.PI * 13 * (1 - textoConteudo.length / MAX_TEXTO)}`}
-                          className={textoRemaining <= 20 ? 'text-destructive' : textoRemaining <= 100 ? 'text-yellow-700 dark:text-yellow-500' : 'text-primary'}
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      {textoRemaining <= 100 && (
-                        <span className={cn('absolute inset-0 flex items-center justify-center text-[9px] font-bold', textoRemaining <= 20 ? 'text-destructive' : 'text-muted-foreground')}>
-                          {textoRemaining}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Options */}
-                <div className="border-t border-border p-4 sm:p-5 flex flex-col gap-4 bg-secondary/20">
-                  <div className="flex items-center gap-3">
-                    <MapPin className="w-4 h-4 text-muted-foreground shrink-0" />
-                    <Input
-                      placeholder="Localização (opcional)"
-                      value={textoLocalizacao}
-                      onChange={e => setTextoLocalizacao(e.target.value)}
-                      className="bg-transparent border-none shadow-none p-0 text-sm focus-visible:ring-0 placeholder:text-muted-foreground dark:placeholder:text-muted-foreground/60 h-auto"
-                    />
-                  </div>
-
-                  {/* Audience */}
-                  <div className="flex flex-col gap-2">
-                    <Label className="text-xs text-muted-foreground uppercase tracking-wide">Audiência</Label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { value: 'todos', label: 'Todos' },
-                        { value: 'seguidores', label: 'Seguidores' },
-                        { value: 'subscritores', label: 'Subscritores' },
-                      ] as const).map(opt => (
-                        <button
-                          key={opt.value}
-                          onClick={() => { setTextoAudiencia(opt.value); setTextoExclusivo(opt.value === 'subscritores'); }}
-                          className={cn(
-                            'py-2 px-3 rounded-xl text-xs font-semibold border transition-all',
-                            textoAudiencia === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-card text-muted-foreground hover:border-primary/40'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Exclusive */}
-                  <label className="flex min-h-11 cursor-pointer items-center justify-between" data-testid="linha-exclusivo-texto">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center">
-                        <Lock className="w-3.5 h-3.5 text-primary" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">Conteúdo exclusivo</p>
-                        <p className="text-xs text-muted-foreground">Apenas subscritores ativos</p>
-                      </div>
-                    </div>
-                    <Switch
-                      checked={textoExclusivo}
-                      onCheckedChange={v => { setTextoExclusivo(v); setTextoAudiencia(v ? 'subscritores' : 'todos'); }}
-                    />
-                  </label>
-
-                  {textoExclusivo && (
-                    <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs text-muted-foreground uppercase tracking-wide">Preço de desbloqueio (Kz) — opcional</Label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
-                        <Input
-                          type="number" placeholder="ex: 990" min={0} step={100}
-                          value={textoPreco} onChange={e => setTextoPreco(e.target.value)}
-                          className="bg-secondary/50 border-border text-sm rounded-xl pl-10"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* ══════════════ STEP: PREVIEW ══════════════ */}
-            {step === 'preview' && (
-              <div className="flex flex-col">
-                <p className="px-4 py-2 text-xs text-muted-foreground border-b border-border" data-testid="previsao-feed">
-                  Assim aparece no feed: com a proporção original, sem cortes.
-                </p>
-                <div className="relative w-full bg-black aspect-square flex items-center justify-center overflow-hidden">
-                  <AnimatePresence mode="wait">
-                    {current && (
-                      <motion.div key={currentIndex} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="w-full h-full flex items-center justify-center">
-                        {current.tipo === 'video'
-                          ? <video ref={videoRef} src={current.previewUrl} className="max-w-full max-h-full object-contain" controls autoPlay loop muted />
-                          : <img src={current.previewUrl} alt="Preview" className="max-w-full max-h-full object-contain" />
-                        }
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  {mediaFiles.length > 1 && (
-                    <>
-                      <button onClick={() => setCurrentIndex(i => Math.max(0, i - 1))} disabled={currentIndex === 0} className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 flex items-center justify-center disabled:opacity-0 hover:bg-black/80 transition-all z-10">
-                        <ChevronLeft className="w-5 h-5 text-white" />
-                      </button>
-                      <button onClick={() => setCurrentIndex(i => Math.min(mediaFiles.length - 1, i + 1))} disabled={currentIndex === mediaFiles.length - 1} className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 flex items-center justify-center disabled:opacity-0 hover:bg-black/80 transition-all z-10">
-                        <ChevronRight className="w-5 h-5 text-white" />
-                      </button>
-                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
-                        {mediaFiles.map((_, i) => (
-                          <button key={i} onClick={() => setCurrentIndex(i)} className={cn('w-1.5 h-1.5 rounded-full transition-all', i === currentIndex ? 'bg-primary w-4' : 'bg-white/60')} />
-                        ))}
-                      </div>
-                      <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm rounded-full px-2.5 py-1 flex items-center gap-1.5 z-10">
-                        <Layers className="w-3.5 h-3.5 text-white" />
-                        <span className="text-xs text-white font-semibold">{currentIndex + 1}/{mediaFiles.length}</span>
-                      </div>
-                    </>
-                  )}
-
-                  {current?.tipo === 'video' && (
-                    <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md rounded-full px-3 py-1 flex items-center gap-2 z-10 border border-white/10 shadow-lg">
-                      <Film className="w-3.5 h-3.5 text-yellow-400" />
-                      <span className="text-xs text-white font-semibold">
-                        {current.duration ? formatDuration(current.duration) : 'Vídeo'}
-                      </span>
-                      {isLongVideo(current) && (
-                        <span className="bg-yellow-500 text-black font-extrabold text-[10px] px-1.5 py-0.5 rounded-full">
-                          Longo
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {mediaFiles.length > 1 && (
-                  <div className="flex gap-1.5 p-3 overflow-x-auto border-t border-border bg-card">
-                    {mediaFiles.map((m, idx) => (
-                      <div key={idx} className="relative group shrink-0">
-                        <button onClick={() => setCurrentIndex(idx)} className={cn('w-14 h-14 rounded-lg overflow-hidden border-2 transition-all', idx === currentIndex ? 'border-primary scale-105' : 'border-transparent opacity-70 hover:opacity-100')}>
-                          {m.tipo === 'video' ? <video src={m.previewUrl} className="w-full h-full object-cover" /> : <img src={m.previewUrl} alt="" className="w-full h-full object-cover" />}
-                          {m.tipo === 'video' && <div className="absolute inset-0 flex items-center justify-center bg-black/30"><Film className="w-3.5 h-3.5 text-white" /></div>}
-                        </button>
-                        <button onClick={() => removeFile(idx)} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 shadow">
-                          <X className="w-2.5 h-2.5 text-white" />
-                        </button>
-                      </div>
-                    ))}
-                    {mediaFiles.length < MAX_FILES && (
-                      <button onClick={() => fileInputRef.current?.click()} className="w-14 h-14 rounded-lg border-2 border-dashed border-border flex items-center justify-center shrink-0 hover:border-primary/50 hover:bg-secondary/50 transition-colors">
-                        <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
-                        <ImagePlus className="w-5 h-5 text-muted-foreground" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Video Info Strip */}
-                <div className="px-4 py-2.5 border-t border-border bg-secondary/30 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>{formatFileSize(mediaFiles.reduce((s, m) => s + m.file.size, 0))} total</span>
-                    {current?.tipo === 'video' && current.duration && (
-                      <>
-                        <span>•</span>
-                        <span className="text-foreground font-medium flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-yellow-700 dark:text-yellow-400" /> Duração: {formatDuration(current.duration)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                </div>
-              </div>
-            )}
-
-            {/* ══════════════ STEP: DETAILS ══════════════ */}
-            {step === 'details' && (
-              <div className="flex flex-col sm:flex-row min-h-0 max-h-[calc(100dvh-4.5rem)] overflow-y-auto sm:max-h-[80vh] sm:overflow-hidden">
-                <div className="sm:w-[380px] bg-black flex-shrink-0 flex flex-col items-center justify-center aspect-square sm:aspect-auto relative">
-                  {current && (
-                    <>
-                      {current.tipo === 'video'
-                        ? <video src={current.previewUrl} className="max-w-full max-h-full object-contain w-full" controls loop muted />
-                        : <img src={current.previewUrl} alt="Preview" className="max-w-full max-h-full object-contain w-full" />
-                      }
-                      {mediaFiles.length > 1 && (
-                        <>
-                          <button onClick={() => setCurrentIndex(i => Math.max(0, i - 1))} disabled={currentIndex === 0} className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 flex items-center justify-center disabled:opacity-0">
-                            <ChevronLeft className="w-5 h-5 text-white" />
-                          </button>
-                          <button onClick={() => setCurrentIndex(i => Math.min(mediaFiles.length - 1, i + 1))} disabled={currentIndex === mediaFiles.length - 1} className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 flex items-center justify-center disabled:opacity-0">
-                            <ChevronRight className="w-5 h-5 text-white" />
-                          </button>
-                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
-                            {mediaFiles.map((_, i) => (
-                              <div key={i} className={cn('h-1.5 rounded-full transition-all', i === currentIndex ? 'w-4 bg-primary' : 'w-1.5 bg-white/60')} />
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div className="flex-1 min-h-0 p-4 sm:p-5 flex flex-col gap-4 min-w-0">
-                  {/* Long video notification card */}
-                  {hasLongVideo && (
-                    <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-3 flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-yellow-500/20 flex items-center justify-center shrink-0 mt-0.5">
-                        <Film className="w-4 h-4 text-yellow-700 dark:text-yellow-400" />
-                      </div>
-                      <div className="text-xs">
-                        <p className="font-bold text-foreground flex items-center gap-1.5">
-                          Vídeo longo detetado
-                          <span className="bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 px-1.5 py-0.2 rounded font-mono text-[10px]">
-                            {mainVideo?.duration ? formatDuration(mainVideo.duration) : ''}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground uppercase tracking-wide">Legenda</Label>
-                    <Textarea
-                      placeholder="Escreve uma legenda, adiciona hashtags ou menciona pessoas…"
-                      value={legenda} onChange={e => setLegenda(e.target.value)}
-                      className="bg-secondary/50 border-border resize-none text-sm min-h-[90px] rounded-xl" maxLength={2200}
-                    />
-                    <div className="flex items-center justify-between">
-                      <div className="-ml-3 flex text-muted-foreground">
-                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Emoji" aria-label="Emoji"><Smile className="w-4 h-4" /></button>
-                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Mencionar" aria-label="Mencionar"><AtSign className="w-4 h-4" /></button>
-                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Hashtag" aria-label="Hashtag"><Hash className="w-4 h-4" /></button>
-                      </div>
-                      <span className={cn('text-xs', charCount > 2000 ? 'text-destructive' : 'text-muted-foreground')}>{charCount}/2200</span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5" /> Localização
-                    </Label>
-                    <Input placeholder="Luanda, Angola" value={localizacao} onChange={e => setLocalizacao(e.target.value)} className="bg-secondary/50 border-border text-sm rounded-xl" />
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label className="text-xs text-muted-foreground uppercase tracking-wide">Audiência</Label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([{ value: 'todos', label: 'Todos' }, { value: 'seguidores', label: 'Seguidores' }, { value: 'subscritores', label: 'Subscritores' }] as const).map(opt => (
-                        <button key={opt.value} onClick={() => { setAudiencia(opt.value); if (opt.value === 'subscritores') setExclusivo(true); else setExclusivo(false); }}
-                          className={cn('min-h-11 py-2 px-3 rounded-xl text-xs font-semibold border transition-all', audiencia === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-secondary/50 text-muted-foreground hover:border-primary/40')}>
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div id="escolha-mais18"><SeletorMais18 valor={mais18} onChange={setMais18} disabled={isCreatingPost} className="py-3 border-t border-border" /></div>
-
-                  <label className="flex min-h-11 cursor-pointer items-center justify-between py-3 border-t border-border" data-testid="linha-exclusivo">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center"><Lock className="w-4 h-4 text-primary" /></div>
-                      <div>
-                        <p className="text-sm font-semibold">Conteúdo exclusivo</p>
-                        <p className="text-xs text-muted-foreground">Apenas subscritores ativos</p>
-                      </div>
-                    </div>
-                    <Switch checked={exclusivo} onCheckedChange={v => { setExclusivo(v); if (v) setAudiencia('subscritores'); else setAudiencia('todos'); }} />
-                  </label>
-
-                  {exclusivo && (
-                    <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs text-muted-foreground uppercase tracking-wide">Preço de desbloqueio (Kz) — opcional</Label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
-                        <Input type="number" placeholder="ex: 2990" min={0} step={100} value={preco} onChange={e => setPreco(e.target.value)} className="bg-secondary/50 border-border text-sm rounded-xl pl-10" />
-                      </div>
-                      <p className="text-xs text-muted-foreground">Deixa vazio para mostrar apenas a subscritores ativos</p>
-                    </div>
-                  )}
-
-                  <div className="mt-auto pt-3 border-t border-border">
-                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                      <span className="bg-secondary rounded-full px-2.5 py-1">{mediaFiles.length} {mediaFiles.length === 1 ? 'ficheiro' : 'ficheiros'}</span>
-                      {hasVideo && (
-                        <span className="bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border border-yellow-500/20 rounded-full px-2.5 py-1 flex items-center gap-1 font-medium">
-                          <Film className="w-3 h-3" /> Vídeo {mainVideo?.duration ? `(${formatDuration(mainVideo.duration)})` : ''}
-                        </span>
-                      )}
-                      {exclusivo && <span className="bg-primary/10 text-primary rounded-full px-2.5 py-1 flex items-center gap-1"><Lock className="w-3 h-3" /> Exclusivo{preco && ` · ${Number(preco).toLocaleString('pt-PT')} Kz`}</span>}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            <button type="button" onClick={() => setCurrentIndex(i => Math.max(0, i - 1))} disabled={currentIndex === 0} aria-label="Ficheiro anterior" className="absolute left-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white disabled:opacity-0"><ChevronLeft className="h-5 w-5" /></button>
+            <button type="button" onClick={() => setCurrentIndex(i => Math.min(mediaFiles.length - 1, i + 1))} disabled={currentIndex === mediaFiles.length - 1} aria-label="Ficheiro seguinte" className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white disabled:opacity-0"><ChevronRight className="h-5 w-5" /></button>
+            <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white tabular-nums">{currentIndex + 1}/{mediaFiles.length}</span>
           </>
         )}
-      </DialogContent>
+      </div>
+      <div className="flex items-center gap-2 overflow-x-auto px-4 py-3" data-testid="miniaturas">
+        {mediaFiles.map((m, idx) => (
+          <button key={m.previewUrl} type="button" onClick={() => setCurrentIndex(idx)} aria-label={`Ver ficheiro ${idx + 1}`} aria-current={idx === currentIndex}
+            className={cn('h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-black transition-colors', idx === currentIndex ? 'border-primary' : 'border-transparent opacity-70')}>
+            {m.tipo === 'video' ? <video src={m.previewUrl} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />}
+          </button>
+        ))}
+        {mediaFiles.length < MAX_FILES && (
+          <button type="button" onClick={() => fileInputRef.current?.click()} aria-label="Adicionar mais ficheiros" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50"><ImagePlus className="h-5 w-5 text-muted-foreground" /></button>
+        )}
+      </div>
+      <p className="px-4 pb-3 text-xs text-muted-foreground">{mediaFiles.length}/{MAX_FILES} ficheiros · {formatFileSize(mediaFiles.reduce((s, m) => s + m.file.size, 0))}{current?.tipo === 'video' && current.duration ? ` · Duração ${formatDuration(current.duration)}` : ''}</p>
+    </div>
+  );
+
+  const corpoDetalhes = (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="flex items-start gap-3">
+        {miniatura}
+        <div className="min-w-0 text-xs text-muted-foreground">
+          <p className="font-semibold text-foreground">{mediaFiles.length} {mediaFiles.length === 1 ? 'ficheiro' : 'ficheiros'}</p>
+          {hasVideo && <p className="flex items-center gap-1"><Film className="h-3 w-3" /> Vídeo {mainVideo?.duration ? `(${formatDuration(mainVideo.duration)})` : ''}</p>}
+        </div>
+      </div>
+      {hasLongVideo && (
+        <div className="flex items-start gap-3 rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-3">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-yellow-500/20"><Film className="h-4 w-4 text-yellow-700 dark:text-yellow-400" /></div>
+          <p className="flex items-center gap-1.5 text-xs font-bold text-foreground">Vídeo longo detetado <span className="rounded bg-yellow-500/20 px-1.5 font-mono text-[10px] text-yellow-700 dark:text-yellow-400">{mainVideo?.duration ? formatDuration(mainVideo.duration) : ''}</span></p>
+        </div>
+      )}
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="publicar-legenda" className={rotulo}>Legenda</Label>
+        <Textarea id="publicar-legenda" ref={legendaRef} value={legenda} onChange={e => setLegenda(e.target.value.slice(0, MAX_TEXTO))} maxLength={MAX_TEXTO}
+          placeholder="Escreve uma legenda, adiciona hashtags ou menciona pessoas…" className={cn(campo, 'min-h-[120px] resize-none')} />
+        {barraEscrita(legendaRef, legenda, setLegenda, `${legenda.length}/${MAX_TEXTO}`)}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="publicar-localizacao" className={cn(rotulo, 'flex items-center gap-1.5')}><MapPin className="h-3.5 w-3.5" /> Localização</Label>
+        <Input id="publicar-localizacao" placeholder="Luanda, Angola" value={localizacao} onChange={e => setLocalizacao(e.target.value)} className={campo} />
+      </div>
+    </div>
+  );
+
+  const corpoAcesso = (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-2">
+        <p className={rotulo} id="rotulo-audiencia">Audiência</p>
+        {botaoAudiencia(audiencia, v => { setAudiencia(v); setExclusivo(v === 'subscritores'); })}
+      </div>
+      <div id="escolha-mais18" data-testid="escolha-mais18">
+        <SeletorMais18 valor={mais18} onChange={setMais18} disabled={isCreatingPost} className="border-t border-border py-3" />
+        <p className="text-xs text-muted-foreground">Esta marcação é obrigatória: os conteúdos +18 só aparecem a quem confirmou ter 18 anos ou mais.</p>
+      </div>
+      <div className="border-t border-border pt-2">
+        {linhaExclusivo('linha-exclusivo', exclusivo, v => { setExclusivo(v); setAudiencia(v ? 'subscritores' : 'todos'); })}
+      </div>
+      {exclusivo && campoPreco(preco, setPreco, 'ex: 2990', 'publicar-preco')}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground" data-testid="resumo-publicacao">
+        {miniatura}
+        <span className="rounded-full bg-secondary px-2.5 py-1">{mediaFiles.length} {mediaFiles.length === 1 ? 'ficheiro' : 'ficheiros'}</span>
+        {hasVideo && <span className="flex items-center gap-1 rounded-full border border-yellow-500/20 bg-yellow-500/10 px-2.5 py-1 font-medium text-yellow-700 dark:text-yellow-400"><Film className="h-3 w-3" /> Vídeo {mainVideo?.duration ? `(${formatDuration(mainVideo.duration)})` : ''}</span>}
+        <span className="rounded-full bg-secondary px-2.5 py-1">{AUDIENCIAS.find(a => a.value === audiencia)?.label}</span>
+        {exclusivo && <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary"><Lock className="h-3 w-3" /> Exclusivo{preco && ` · ${Number(preco).toLocaleString('pt-PT')} Kz`}</span>}
+      </div>
+    </div>
+  );
+
+  const corpoTexto = (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="publicar-texto" className="sr-only">Texto da publicação</Label>
+        <Textarea id="publicar-texto" ref={textoRef} value={textoConteudo} onChange={e => setTextoConteudo(e.target.value.slice(0, MAX_TEXTO))} maxLength={MAX_TEXTO}
+          placeholder="O que está a acontecer?" className="min-h-[150px] resize-none border-none bg-transparent p-0 text-lg font-medium shadow-none focus-visible:ring-0" />
+        {barraEscrita(textoRef, textoConteudo, setTextoConteudo, `${textoRemaining}`)}
+      </div>
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
+        <Label htmlFor="publicar-texto-localizacao" className={cn(rotulo, 'flex items-center gap-1.5')}><MapPin className="h-3.5 w-3.5" /> Localização</Label>
+        <Input id="publicar-texto-localizacao" placeholder="Localização (opcional)" value={textoLocalizacao} onChange={e => setTextoLocalizacao(e.target.value)} className={campo} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className={rotulo}>Audiência</p>
+        {botaoAudiencia(textoAudiencia, v => { setTextoAudiencia(v); setTextoExclusivo(v === 'subscritores'); })}
+      </div>
+      {linhaExclusivo('linha-exclusivo-texto', textoExclusivo, v => { setTextoExclusivo(v); setTextoAudiencia(v ? 'subscritores' : 'todos'); })}
+      {textoExclusivo && campoPreco(textoPreco, setTextoPreco, 'ex: 990', 'publicar-texto-preco')}
+    </div>
+  );
+
+  // ══════════════ RODAPÉ e título por passo ══════════════
+  const principal = 'min-h-12 w-full rounded-xl text-base font-bold';
+  let rodape: React.ReactNode; let aviso: React.ReactNode; let titulo = 'Nova publicação'; let corpo: React.ReactNode;
+  let esquerda: 'voltar' | 'fechar' | 'nenhum' = step === 'ficheiros' ? 'fechar' : 'voltar';
+
+  if (isUploading) {
+    corpo = corpoEnvio;
+    esquerda = aEnviarSemFim ? 'nenhum' : 'fechar';
+    titulo = aEnviarSemFim ? 'A publicar…' : 'Publicar';   // o texto «concluída»/«erro» fica só no miolo (um único título visível)
+    if (uploadStage === 'done') rodape = <Button className={principal} onClick={() => handleClose(true)} data-testid="publicacao-fechar">Fechar</Button>;
+    else if (uploadStage === 'error') rodape = (
+      <div className="flex gap-3">
+        <Button variant="outline" className="min-h-12 flex-1 rounded-xl" onClick={() => { setIsUploading(false); setUploadStage('uploading'); }}>Voltar e Rever</Button>
+        <Button className="min-h-12 flex-1 gap-1.5 rounded-xl font-bold" onClick={() => handleSubmit(true)}><RefreshCw className="h-4 w-4" /> Tentar Novamente</Button>
+      </div>
+    );
+    else rodape = <Button className={principal} disabled data-testid="assistente-principal">A publicar…</Button>;   // ENCAIXE-PR-TIMEOUT-CANCELAR: o botão «Cancelar envio» entra aqui, ao lado/por baixo deste
+  } else if (step === 'ficheiros') {
+    corpo = corpoFicheiros;
+    aviso = mediaFiles.length === 0 ? 'Escolhe pelo menos 1 foto ou vídeo para continuar.' : undefined;
+    rodape = <Button className={principal} disabled={mediaFiles.length === 0} onClick={() => irPara('detalhes')} data-testid="assistente-principal">Seguinte</Button>;
+  } else if (step === 'detalhes') {
+    titulo = 'Detalhes'; corpo = corpoDetalhes;
+    rodape = <Button className={principal} onClick={() => irPara('acesso')} data-testid="assistente-principal">Seguinte</Button>;
+  } else if (step === 'acesso') {
+    titulo = 'Acesso e preço'; corpo = corpoAcesso;
+    aviso = mais18 === null ? <span data-testid="partilhar-motivo">Responde à pergunta «Este conteúdo é +18?» para publicar.</span> : undefined;
+    rodape = <Button className={principal} disabled={isCreatingPost || mediaFiles.length === 0 || mais18 === null} onClick={() => handleSubmit()} data-testid="assistente-principal">Publicar</Button>;
+  } else if (step === 'texto') {
+    corpo = corpoTexto;
+    aviso = !textoConteudo.trim() ? 'Escreve algo para publicar.' : undefined;
+    rodape = <Button className={principal} disabled={isCreatingPost || !textoConteudo.trim()} onClick={handleSubmitTexto} data-testid="assistente-principal">Publicar</Button>;
+  } else {
+    titulo = 'Nova enquete';
+    corpo = <FormularioEnquete idFormulario="form-enquete" semBotao aPublicar={isCreatingPost} onPublicar={handleSubmitEnquete} aoValidar={setEnqueteValida} />;
+    rodape = <Button type="submit" form="form-enquete" className={principal} disabled={isCreatingPost || !enqueteValida} data-testid="enquete-publicar">Publicar enquete</Button>;
+  }
+
+  return (
+    <>
+      <ShellAssistente
+        aberto={open}
+        aoPedirFecho={pedirFecho}
+        titulo={titulo}
+        passoTexto={!isUploading && fluxoFicheiros ? `Passo ${nPasso} de ${PASSOS_FICHEIROS}` : undefined}
+        passoAtual={!isUploading && fluxoFicheiros ? nPasso : undefined}
+        passosTotal={!isUploading && fluxoFicheiros ? PASSOS_FICHEIROS : undefined}
+        esquerda={esquerda}
+        aoVoltar={esquerda === 'fechar' ? pedirFecho : voltarPasso}
+        rodape={rodape}
+        aviso={aviso}
+      >
+        {corpo}
+      </ShellAssistente>
+
+      <AlertDialog open={descartar} onOpenChange={setDescartar}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Descartar publicação?</AlertDialogTitle>
+            <AlertDialogDescription>Os ficheiros e o texto que preparaste vão perder-se.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Continuar a editar</AlertDialogCancel>
+            <AlertDialogAction className="min-h-11" onClick={() => handleClose(true)}>Descartar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <MobileDataWarningDialog
         open={showDataWarning}
         fileSizeBytes={largeVideoSizeBytes}
-        onConfirm={() => {
-          setShowDataWarning(false);
-          setDataWarningConfirmed(true);
-          handleSubmit(true);
-        }}
-        onCancel={() => {
-          setShowDataWarning(false);
-        }}
+        onConfirm={() => { setShowDataWarning(false); setDataWarningConfirmed(true); handleSubmit(true); }}
+        onCancel={() => { setShowDataWarning(false); }}
       />
-    </Dialog>
+    </>
   );
 }
