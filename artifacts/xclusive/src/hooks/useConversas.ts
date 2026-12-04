@@ -134,6 +134,7 @@ export function useConversas({ poll = false, enabled = true }: Opcoes = {}) {
     conversas,
     isLoading: cabeca.isLoading,
     isError: cabeca.isError && !dadosCabeca,
+    erro: cabeca.error, refazer: () => { void cabeca.refetch(); },
     podeMais, aCarregarMais, erroMais, carregarMais,
     /** Já se carregou pelo menos uma página extra e chegou-se ao fim (para o aviso «não há mais»). */
     chegouAoFim: extras.iniciado && extras.cursor === null,

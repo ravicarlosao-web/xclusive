@@ -1,7 +1,8 @@
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 
-const kz = (v: number) => v.toLocaleString('pt-PT');
+import { GRUPO_KZ } from '@/lib/formatarKz';
+const kz = (v: number) => v.toLocaleString('pt-PT', GRUPO_KZ);
 
 /** Cartão de gorjeta na bolha: valor, quem enviou/recebeu e a mensagem opcional. Nunca mostra comissão nem saldo. */
 export function GorjetaCartao({ valor, mensagem, enviada }: { valor: number; mensagem?: string | null; enviada: boolean }) {

@@ -12,6 +12,7 @@ import { LIMITES_GORJETA, kzLimite, textoLimitePublicacao } from '@/lib/limitesG
 
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 const PRESET_AMOUNTS = [50, 100, 200, 500, 1000, 2000];
 
 const novaChave = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
@@ -61,7 +62,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
   const handleSend = async () => {
     if (!effectiveAmount || effectiveAmount <= 0) return;
     if (saldo !== null && effectiveAmount > saldo) {
-      toast({ variant: 'destructive', title: 'Saldo insuficiente', description: `Tens ${saldo.toLocaleString('pt-PT')} Kz. Carrega a tua carteira.` });
+      toast({ variant: 'destructive', title: 'Saldo insuficiente', description: `Tens ${saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz. Carrega a tua carteira.` });
       return;
     }
     setPhase('loading');
@@ -101,13 +102,13 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
               <div>
                 <p className="text-2xl font-extrabold mb-1">Gorjeta enviada!</p>
                 <p className="text-muted-foreground text-sm">
-                  Enviaste <span className="font-bold text-foreground">{effectiveAmount?.toLocaleString('pt-PT')} Kz</span> para{' '}
+                  Enviaste <span className="font-bold text-foreground">{effectiveAmount?.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span> para{' '}
                   <span className="font-bold text-foreground">@{creator.username}</span>
                 </p>
               </div>
               {saldo !== null && (
                 <p className="text-xs text-muted-foreground bg-secondary px-3 py-1.5 rounded-full">
-                  Saldo restante: <span className="font-semibold text-foreground">{saldo.toLocaleString('pt-PT')} Kz</span>
+                  Saldo restante: <span className="font-semibold text-foreground">{saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                 </p>
               )}
               <Button onClick={handleClose} className="w-full mt-2 h-12 rounded-2xl font-bold bg-primary hover:bg-primary/90 text-white">
@@ -139,7 +140,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                 {saldo !== null && (
                   <div className="flex items-center gap-1.5 bg-secondary border border-border rounded-full px-3 py-1">
                     <MoneyIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span className="text-xs font-semibold">{saldo.toLocaleString('pt-PT')} Kz</span>
+                    <span className="text-xs font-semibold">{saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                   </div>
                 )}
               </div>
@@ -186,7 +187,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                     <p className="text-xs text-destructive mt-1">O valor máximo é {kzLimite(LIMITES_GORJETA.publicacao.max)} Kz.</p>
                   )}
                   {saldo !== null && effectiveAmount !== null && effectiveAmount > saldo && (
-                    <p className="text-xs text-destructive mt-1">Saldo insuficiente — tens {saldo.toLocaleString('pt-PT')} Kz.</p>
+                    <p className="text-xs text-destructive mt-1">Saldo insuficiente — tens {saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz.</p>
                   )}
                 </div>
 
@@ -201,7 +202,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                   ) : (
                     <>
                       <MoneyIcon className="w-5 h-5 mr-2" />
-                      {effectiveAmount ? `Dar ${effectiveAmount.toLocaleString('pt-PT')} Kz` : 'Dar gorjeta'}
+                      {effectiveAmount ? `Dar ${effectiveAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz` : 'Dar gorjeta'}
                     </>
                   )}
                 </Button>

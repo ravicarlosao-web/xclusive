@@ -24,6 +24,7 @@ import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoE
 import { AvisoVerificarEmail } from '@/components/settings/AvisoVerificarEmail';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 type Period = '7d' | '30d' | '1y';
 
 function formatKz(value: number): string {
@@ -243,7 +244,7 @@ export default function Monetization() {
             ) : (
               <>
                 <div className="text-2xl font-bold">
-                  {(stats?.ganhosMes ?? 0).toLocaleString('pt-PT')} Kz
+                  {(stats?.ganhosMes ?? 0).toLocaleString('pt-PT', GRUPO_KZ)} Kz
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
                   <Activity className="w-3 h-3" /> Ganhos no mês atual
@@ -301,7 +302,7 @@ export default function Monetization() {
               <>
                 <div className="text-2xl font-bold">{stats?.visualizacoesTotais ?? 0}</div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Total ganho: {(stats?.ganhosTotal ?? 0).toLocaleString('pt-PT')} Kz
+                  Total ganho: {(stats?.ganhosTotal ?? 0).toLocaleString('pt-PT', GRUPO_KZ)} Kz
                 </p>
               </>
             )}
@@ -430,7 +431,7 @@ export default function Monetization() {
                     <RechartsTooltip
                       contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }}
                       itemStyle={{ color: 'hsl(var(--chart-line))', fontWeight: 'bold' }}
-                      formatter={(v: number) => [`${Number(v).toLocaleString('pt-PT')} Kz`, 'Ganhos']}
+                      formatter={(v: number) => [`${Number(v).toLocaleString('pt-PT', GRUPO_KZ)} Kz`, 'Ganhos']}
                     />
                     <Line type="monotone" dataKey="ganhos" stroke="hsl(var(--chart-line))" strokeWidth={3} dot={{ r: 4, fill: 'hsl(var(--card))', strokeWidth: 2 }} activeDot={{ r: 6, fill: 'hsl(var(--chart-line))' }} />
                   </LineChart>
@@ -467,7 +468,7 @@ export default function Monetization() {
                     <div className="flex justify-between items-start mb-2">
                       <h3 className="font-bold text-lg">{plan.nome}</h3>
                       <span className="text-xl font-bold text-primary">
-                        {plan.preco.toLocaleString('pt-PT')} Kz
+                        {plan.preco.toLocaleString('pt-PT', GRUPO_KZ)} Kz
                         <span className="text-sm text-muted-foreground font-normal">/mês</span>
                       </span>
                     </div>
@@ -529,7 +530,7 @@ export default function Monetization() {
             <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Disponível para levantar</p>
               <p className="text-3xl font-extrabold text-green-700 dark:text-green-400" data-testid="withdrawal-ganhos">
-                {(ganhos ?? 0).toLocaleString('pt-PT')} <span className="text-xl font-bold">Kz</span>
+                {(ganhos ?? 0).toLocaleString('pt-PT', GRUPO_KZ)} <span className="text-xl font-bold">Kz</span>
               </p>
             </div>
 
@@ -537,13 +538,13 @@ export default function Monetization() {
               <label className="text-xs text-muted-foreground font-medium mb-1.5 block">Valor a levantar (Kz) — vazio = todos os ganhos</label>
               <Input
                 inputMode="decimal"
-                placeholder={(ganhos ?? 0).toLocaleString('pt-PT')}
+                placeholder={(ganhos ?? 0).toLocaleString('pt-PT', GRUPO_KZ)}
                 value={withdrawalValue}
                 onChange={(e) => setWithdrawalValue(e.target.value)}
                 className="bg-secondary border-border"
               />
               {withdrawalInfo && (
-                <p className="text-xs text-muted-foreground mt-1.5" data-testid="withdrawal-min">Mínimo por pedido: <strong className="text-foreground">{withdrawalInfo.minimo.toLocaleString('pt-PT')} Kz</strong></p>
+                <p className="text-xs text-muted-foreground mt-1.5" data-testid="withdrawal-min">Mínimo por pedido: <strong className="text-foreground">{withdrawalInfo.minimo.toLocaleString('pt-PT', GRUPO_KZ)} Kz</strong></p>
               )}
               <p className="text-xs text-muted-foreground mt-1.5">Os ganhos ficam reservados até o pedido ser decidido. Se for rejeitado, voltam à tua conta.</p>
             </div>
@@ -557,7 +558,7 @@ export default function Monetization() {
             {withdrawalSuccess !== null && (
               <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400 bg-green-500/10 border border-green-500/20 rounded-xl p-3">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Levantamento de <strong>{withdrawalSuccess.toLocaleString('pt-PT')} Kz</strong> solicitado com sucesso!
+                Levantamento de <strong>{withdrawalSuccess.toLocaleString('pt-PT', GRUPO_KZ)} Kz</strong> solicitado com sucesso!
               </div>
             )}
 
@@ -582,7 +583,7 @@ export default function Monetization() {
                 <p className="text-xs text-muted-foreground uppercase tracking-widest font-semibold">Os teus levantamentos</p>
                 {withdrawals.slice(0, 5).map(w => (
                   <div key={w.id} className="flex flex-wrap items-center justify-between gap-x-2 text-sm bg-secondary/50 rounded-lg px-3 py-2" data-testid={`levantamento-${w.status}-${w.id}`}>
-                    <span className="font-semibold">{w.valor.toLocaleString('pt-PT')} Kz</span>
+                    <span className="font-semibold">{w.valor.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                     <span className="text-xs text-muted-foreground">{new Date(w.criadoEm).toLocaleDateString('pt-PT')}</span>
                     <span className={cn('text-xs font-bold capitalize', w.status === 'pago' ? 'text-green-700 dark:text-green-400' : w.status === 'rejeitado' ? 'text-destructive' : 'text-yellow-700 dark:text-yellow-400')}>{w.status}</span>
                     {w.status === 'retido' && (

@@ -10,6 +10,7 @@ import { ColunaDescobrir } from '@/components/feed/ColunaDescobrir';
 import { useAuth } from '@/contexts/AuthContext';
 import { MOCK_FEED_POSTS } from '@/data/mockPosts';
 
+import { textoErroCarregar } from '@/lib/textoErro';
 /**
  * Explorar: lista vertical de publicações (mais recentes primeiro, sem texto/enquetes), pelo mesmo desenho do Início
  * (PostCard 'feed', centro até 640 px) e com a mesma coluna direita. Páginas de 20 com "Carregar mais", como no perfil.
@@ -18,7 +19,7 @@ import { MOCK_FEED_POSTS } from '@/data/mockPosts';
 export default function Explore() {
   const { isMockMode } = useAuth();
 
-  const { data, isLoading, isError, isFetching, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
+  const { data, error, isLoading, isError, isFetching, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
     // A chave começa por /api/explore: o PostCard refaz-la depois de desbloquear/subscrever ou eliminar.
     queryKey: ['/api/explore', 'lista'],
     queryFn: ({ pageParam }) => getExplore({ page: pageParam }),
@@ -42,7 +43,7 @@ export default function Explore() {
           ) : isError && !isMockMode && posts.length === 0 ? (
             <div role="alert" className="mx-4 my-6 rounded-xl border border-border bg-card p-10 text-center" data-testid="explorar-erro">
               <h2 className="mb-2 text-lg font-bold">Não foi possível carregar Explorar</h2>
-              <p className="mb-4 text-muted-foreground">Verifica a ligação e tenta novamente.</p>
+              <p className="mb-4 text-muted-foreground">{textoErroCarregar(error)}</p>
               <Button variant="outline" className="min-h-[44px]" onClick={() => { void refetch(); }}>Tentar novamente</Button>
             </div>
           ) : posts.length > 0 ? (

@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AlertCircle, CheckCircle2, Unlock } from 'lucide-react';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { GRUPO_KZ } from '@/lib/formatarKz';
 interface UnlockPostModalProps {
   open: boolean;
   onClose: () => void;
@@ -70,7 +71,7 @@ export function UnlockPostModal({ open, onClose, postId, creatorUsername, creato
               <div className="h-px bg-border" />
               <div className="flex justify-between items-center">
                 <span className="text-sm text-muted-foreground">Valor</span>
-                <span className="text-lg font-bold text-amber-800 dark:text-amber-400">{preco.toLocaleString('pt-PT')} Kz</span>
+                <span className="text-lg font-bold text-amber-800 dark:text-amber-400">{preco.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
               </div>
             </div>
 
@@ -80,7 +81,7 @@ export function UnlockPostModal({ open, onClose, postId, creatorUsername, creato
               <div>
                 <span className="text-muted-foreground">O teu saldo: </span>
                 <span className={`font-bold ${hasSaldo ? 'text-foreground' : 'text-destructive'}`}>
-                  {saldo?.toLocaleString('pt-PT') ?? '—'} Kz
+                  {saldo?.toLocaleString('pt-PT', GRUPO_KZ) ?? '—'} Kz
                 </span>
                 {!hasSaldo && (
                   <p className="text-xs text-destructive mt-0.5">Saldo insuficiente. Carrega a tua carteira primeiro.</p>
@@ -119,7 +120,7 @@ export function UnlockPostModal({ open, onClose, postId, creatorUsername, creato
             </div>
             <h2 className="text-xl font-bold mb-2">Conteúdo desbloqueado!</h2>
             <p className="text-sm text-muted-foreground mb-6">
-              Pagaste <span className="font-bold text-foreground">{preco.toLocaleString('pt-PT')} Kz</span> para aceder a este conteúdo de <span className="font-bold text-foreground">@{creatorUsername}</span>.
+              Pagaste <span className="font-bold text-foreground">{preco.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span> para aceder a este conteúdo de <span className="font-bold text-foreground">@{creatorUsername}</span>.
             </p>
             <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>
               Ver conteúdo

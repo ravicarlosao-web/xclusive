@@ -184,7 +184,7 @@ export default function Settings() {
                     type="button"
                     onClick={handleAvatarClick}
                     disabled={isUploadingAvatar}
-                    className="text-sm text-primary font-medium hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-11 items-center text-sm text-primary font-medium hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isUploadingAvatar ? 'A carregar...' : 'Alterar foto de perfil'}
                   </button>
@@ -198,7 +198,7 @@ export default function Settings() {
                     id="campo-nome-exibicao"
                     value={nomeExibicao} 
                     onChange={(e) => setNomeExibicao(e.target.value)} 
-                    className="bg-secondary/50"
+                    className="bg-secondary/50 h-11"
                   />
                 </div>
                 <div>
@@ -217,7 +217,7 @@ export default function Settings() {
                     id="campo-website"
                     value={link} 
                     onChange={(e) => setLink(e.target.value)} 
-                    className="bg-secondary/50"
+                    className="bg-secondary/50 h-11"
                   />
                 </div>
                 {mostrarRedes && <RedesSociaisCampos valores={redes} erros={errosRedes} onChange={(rede, v) => { setRedes((a) => ({ ...a, [rede]: v })); setErrosRedes((e) => ({ ...e, [rede]: undefined })); }} desativado={updateProfile.isPending} />}

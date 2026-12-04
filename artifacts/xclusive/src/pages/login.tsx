@@ -31,6 +31,12 @@ const CHAVE_SUSPENSA = 'xclusive_conta_suspensa';
 /** Mensagem (por sessão do browser) de que a conta foi encerrada pelo próprio; posta ao encerrar, pelo AuthContext ao expulsar a sessão e aqui. */
 const CHAVE_ENCERRADA = 'xclusive_conta_encerrada';
 
+/** Sessão que expirou (a renovação falhou com 401): posta pelo AuthContext; o login explica porque voltou aqui. */
+const CHAVE_EXPIRADA = 'xclusive_sessao_expirada';
+function lerFlagExpirada(): boolean {
+  try { return lerSessao(CHAVE_EXPIRADA) === '1'; } catch { return false; }
+}
+
 function lerMensagemEncerrada(): string | null {
   try { return lerSessao(CHAVE_ENCERRADA); } catch { return null; }
 }
@@ -57,6 +63,8 @@ export default function Login() {
   const { toast } = useToast();
   const [suspensa, setSuspensa] = useState<boolean>(() => lerFlagSuspensa());
   const [encerrada, setEncerrada] = useState<string | null>(() => lerMensagemEncerrada());
+  const [expirada] = useState<boolean>(() => lerFlagExpirada() && !lerFlagSuspensa() && !lerMensagemEncerrada());
+  useEffect(() => { if (expirada) { try { removerSessao(CHAVE_EXPIRADA); } catch { /* sem armazenamento */ } } }, [expirada]);   // o aviso mostra-se uma vez
   // false = registos fechados pelo admin (null = ainda não sabemos / não foi possível ler: mostra o link normal)
   const [registosAbertos, setRegistosAbertos] = useState<boolean | null>(null);
 
@@ -83,7 +91,7 @@ export default function Login() {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       await login({ email: data.email, password: data.password });
-      try { removerSessao(CHAVE_SUSPENSA); removerSessao(CHAVE_ENCERRADA); } catch { /* sem armazenamento */ }
+      try { removerSessao(CHAVE_SUSPENSA); removerSessao(CHAVE_ENCERRADA); removerSessao(CHAVE_EXPIRADA); } catch { /* sem armazenamento */ }
     } catch (error: any) {
       // Conta encerrada (403 + codigo): aviso persistente com a mensagem do servidor, sem toast e sem sessão.
       if (error?.status === 403 && error?.data?.codigo === 'conta_encerrada' && typeof error?.data?.error === 'string') {
@@ -112,6 +120,12 @@ export default function Login() {
           {encerrada && (
             <div role="alert" data-testid="aviso-conta-encerrada" className="rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm text-foreground">
               {encerrada}
+            </div>
+          )}
+
+          {expirada && !suspensa && !encerrada && (
+            <div role="status" data-testid="aviso-sessao-expirada" className="rounded-xl border border-border bg-secondary p-4 text-sm text-foreground">
+              <strong>A tua sessão expirou.</strong> Entra novamente para continuares.
             </div>
           )}
 

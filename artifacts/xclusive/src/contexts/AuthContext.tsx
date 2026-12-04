@@ -56,6 +56,11 @@ const CHAVE_CONTA_ENCERRADA = 'xclusive_conta_encerrada';
 function marcarContaEncerrada(mensagem: string) {
   try { escreverSessao(CHAVE_CONTA_ENCERRADA, mensagem); } catch { /* sem armazenamento */ }
 }
+/** Sessão que acabou (renovação recusada com 401): marca para o login dizer «A tua sessão expirou» em vez de aparecer sem explicação. */
+const CHAVE_SESSAO_EXPIRADA = 'xclusive_sessao_expirada';
+function marcarSessaoExpirada() {
+  try { escreverSessao(CHAVE_SESSAO_EXPIRADA, '1'); } catch { /* sem armazenamento */ }
+}
 function marcarContaSuspensa() {
   try { escreverSessao(CHAVE_CONTA_SUSPENSA, '1'); } catch { /* sem armazenamento */ }
 }
@@ -509,6 +514,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setOnSessionExpired(() => {
       if (renovacaoFalhouTransitoria) return; // 429, 5xx ou rede ao renovar: não apaga a sessão
+      if (lerLocal('xclusive_token')) marcarSessaoExpirada();   // só se havia sessão (um visitante sem sessão não vê o aviso)
       removerLocal('xclusive_token');
       setTokenState(null);
     });

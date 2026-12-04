@@ -10,6 +10,8 @@ import { pt } from 'date-fns/locale';
 import { ConversaPainel } from './ConversaPainel';
 import { NovaMensagemDialog } from './NovaMensagemDialog';
 
+import { textoErroCarregar } from '@/lib/textoErro';
+import { Button } from '@/components/ui/button';
 function formatTime(dateStr: string) {
   try {
     return formatDistanceToNow(new Date(dateStr), { addSuffix: false, locale: pt });
@@ -35,7 +37,7 @@ let scrollListaGuardado = 0;
 export function MensagensShell({ convId }: { convId: number }) {
   const { user } = useAuth();
   // Cabeça (20 mais recentes, com poll de 30 s) + páginas extra de «Carregar mais» (que o poll não apaga nem faz saltar)
-  const { conversas: conversations, isLoading, isError, podeMais, aCarregarMais, erroMais, carregarMais, chegouAoFim } = useConversas({ poll: true });
+  const { conversas: conversations, isLoading, isError, erro, refazer, podeMais, aCarregarMais, erroMais, carregarMais, chegouAoFim } = useConversas({ poll: true });
   const [aviso, setAviso] = useState('');
   const [focarId, setFocarId] = useState<number | null>(null);
   const [novaAberta, setNovaAberta] = useState(false);
@@ -94,7 +96,7 @@ export function MensagensShell({ convId }: { convId: number }) {
   };
 
   return (
-    <div className="h-screen md:h-[100dvh] flex flex-col md:flex-row bg-background" data-testid="mensagens-shell">
+    <div className="h-[calc(100dvh-60px)] md:h-[100dvh] flex flex-col md:flex-row bg-background" data-testid="mensagens-shell">
       {/* Lista (em < md some quando há conversa aberta) */}
       <aside aria-label="Conversas" data-testid="mensagens-lista"
         className={`${aberta ? 'hidden md:flex' : 'flex'} w-full md:w-[280px] lg:w-[340px] xl:w-[380px] 2xl:w-[400px] shrink-0 flex-col h-full border-r border-border bg-card`}>
@@ -113,7 +115,13 @@ export function MensagensShell({ convId }: { convId: number }) {
         </div>
         <div ref={listaRef} onKeyDown={aoTeclar} onScroll={medirAncora} data-testid="mensagens-lista-scroll" className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
           {isLoading && <div className="p-6 text-center text-sm text-muted-foreground">A carregar…</div>}
-          {isError && <div role="alert" className="p-6 text-center text-sm text-muted-foreground">Não foi possível carregar as conversas.</div>}
+          {isError && (
+            <div role="alert" className="p-6 text-center text-sm text-muted-foreground" data-testid="conversas-erro">
+              <p>Não foi possível carregar as conversas.</p>
+              <p className="mb-3 mt-1 text-xs">{textoErroCarregar(erro)}</p>
+              <Button variant="outline" className="min-h-11" onClick={refazer} data-testid="conversas-tentar">Tentar novamente</Button>
+            </div>
+          )}
           {!isLoading && !isError && (conversations?.length ?? 0) === 0 && <div className="p-6 text-center text-sm text-muted-foreground">Ainda não tens conversas.</div>}
           {conversations?.map((conv) => {
             const partner = conv.participantes.find((p) => p.username !== user?.username) ?? conv.participantes[0];

@@ -54,14 +54,33 @@
     <!-- ╔══════════════════════════════════════════╗ -->
     <!-- ║              PERFORMANCE                 ║ -->
     <!-- ╚══════════════════════════════════════════╝ -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Letra Inter servida pelo próprio domínio (só o subconjunto latino, 47 KB): sem pedidos a Google Fonts, que atrasavam o primeiro texto em 3G. -->
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="dns-prefetch" href="https://i.pravatar.cc" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-
+    <style>
+      /* Ecrã de arranque (sem JavaScript): aparece logo que o HTML chega e é substituído quando a app monta. Segue o tema (escuro por omissão). */
+      html.dark body { background: #0a0a0a; }
+      html:not(.dark) body { background: #ffffff; }
+      #arranque { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f5f5f5; background: #0a0a0a; }
+      html:not(.dark) #arranque { color: #171717; background: #ffffff; }
+      #arranque .marca { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+      #arranque .roda { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(128,128,128,.35); border-top-color: #ff3e72; animation: arranque-roda .9s linear infinite; }
+      #arranque .lento { margin: 0; max-width: 280px; font-size: 14px; opacity: 0; animation: arranque-aparece .4s ease 8s forwards; }
+      @keyframes arranque-roda { to { transform: rotate(360deg); } }
+      @keyframes arranque-aparece { to { opacity: .75; } }
+      @media (prefers-reduced-motion: reduce) { #arranque .roda { animation-duration: 3s; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="arranque" role="status" aria-live="polite">
+        <div class="marca">Xclusive</div>
+        <div class="roda" aria-hidden="true"></div>
+        <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">A carregar o Xclusive…</span>
+        <p class="lento">A ligação está lenta. Já estamos a carregar…</p>
+        <noscript><p style="margin:0;font-size:15px">Para usares o Xclusive precisas de ativar o JavaScript no navegador.</p></noscript>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

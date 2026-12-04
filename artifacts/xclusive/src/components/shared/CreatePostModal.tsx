@@ -614,12 +614,12 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         ) : (
           <>
             {/* ── Normal Header ── */}
-            <DialogHeader className="px-4 py-3 border-b border-border">
+            <DialogHeader className="py-2 pl-4 pr-14 border-b border-border">   {/* pr-14: deixa o «X» de fechar (44 px) fora dos botões «Seguinte»/«Partilhar» */}
               <div className="flex items-center justify-between">
                 {(step === 'preview' || step === 'details' || step === 'texto' || step === 'enquete') && (
                   <Button
                     variant="ghost" size="sm"
-                    className="text-muted-foreground hover:text-foreground -ml-2 gap-1"
+                    className="text-muted-foreground hover:text-foreground -ml-2 gap-1 min-h-11 px-3"
                     onClick={() => {
                       if (step === 'preview') setStep('select');
                       else if (step === 'details') setStep('preview');
@@ -630,7 +630,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                     <ChevronLeft className="w-4 h-4" /> Voltar
                   </Button>
                 )}
-                <DialogTitle className={cn('text-[15px] font-semibold', (step === 'select') && 'mx-auto', step === 'enquete' && 'pr-8')}>
+                <DialogTitle className={cn('text-[15px] font-semibold', (step === 'preview' || step === 'details' || step === 'texto') && 'max-[400px]:sr-only', (step === 'select') && 'mx-auto', step === 'enquete' && 'pr-8')}>   {/* ≤ 400 px: o título só para leitores de ecrã, para «Voltar» e «Partilhar» caberem sem o «X» */}
                   {step === 'select' && 'Nova publicação'}
                   {step === 'preview' && 'Pré-visualização'}
                   {step === 'details' && 'Detalhes'}
@@ -638,14 +638,15 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                   {step === 'enquete' && 'Nova enquete'}
                 </DialogTitle>
                 {step === 'preview' && (
-                  <Button size="sm" className="bg-transparent text-primary hover:bg-primary/10 font-semibold rounded-lg h-8 px-4 text-sm" onClick={() => setStep('details')}>
+                  <Button size="sm" className="bg-transparent text-primary hover:bg-primary/10 font-semibold rounded-lg h-11 px-4 text-sm" onClick={() => setStep('details')}>
                     Seguinte
                   </Button>
                 )}
                 {step === 'details' && (
                   <Button
                     size="sm"
-                    className="bg-primary hover:bg-primary/90 text-white rounded-lg h-8 px-4 text-sm font-semibold gap-1.5 shadow-sm"
+                    className="bg-primary hover:bg-primary/90 text-white rounded-lg h-11 px-4 text-sm font-semibold gap-1.5 shadow-sm"
+                    aria-describedby={mais18 === null ? 'partilhar-motivo' : undefined}
                     onClick={() => handleSubmit()}
                     disabled={isCreatingPost || mediaFiles.length === 0 || mais18 === null}
                   >
@@ -653,12 +654,21 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                   </Button>
                 )}
                 {step === 'texto' && (
-                  <Button size="sm" className="bg-primary hover:bg-primary/90 text-white rounded-lg h-8 px-4 text-sm font-semibold" onClick={handleSubmitTexto} disabled={isCreatingPost || !textoConteudo.trim()}>
+                  <Button size="sm" className="bg-primary hover:bg-primary/90 text-white rounded-lg h-11 px-4 text-sm font-semibold" onClick={handleSubmitTexto} disabled={isCreatingPost || !textoConteudo.trim()}>
                     Publicar
                   </Button>
                 )}
               </div>
             </DialogHeader>
+
+            {/* Por que «Partilhar» está desligado: a escolha +18 é obrigatória e está mais abaixo; o motivo fica logo ao pé do botão, com atalho para ela. */}
+            {step === 'details' && mais18 === null && (
+              <div id="partilhar-motivo" role="status" data-testid="partilhar-motivo" className="flex items-center justify-between gap-3 border-b border-border bg-primary/5 px-4 py-2 text-sm">
+                <span>Para partilhares, responde primeiro: «Este conteúdo é +18?»</span>
+                <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-primary underline" data-testid="partilhar-motivo-ir"
+                  onClick={() => document.getElementById('escolha-mais18')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>Responder</button>
+              </div>
+            )}
 
             {/* ══════════════ STEP: SELECT ══════════════ */}
             {step === 'select' && (
@@ -793,9 +803,9 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
                   {/* Toolbar */}
                   <div className="flex items-center gap-3 text-muted-foreground border-t border-border pt-3">
-                    <button className="hover:text-foreground transition-colors" title="Emoji"><Smile className="w-5 h-5" /></button>
-                    <button className="hover:text-foreground transition-colors" title="Mencionar"><AtSign className="w-5 h-5" /></button>
-                    <button className="hover:text-foreground transition-colors" title="Hashtag"><Hash className="w-5 h-5" /></button>
+                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Emoji" aria-label="Emoji"><Smile className="w-5 h-5" /></button>
+                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Mencionar" aria-label="Mencionar"><AtSign className="w-5 h-5" /></button>
+                    <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Hashtag" aria-label="Hashtag"><Hash className="w-5 h-5" /></button>
                     <div className="flex-1" />
                     {/* Character counter */}
                     <div className="relative w-8 h-8">
@@ -855,7 +865,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                   </div>
 
                   {/* Exclusive */}
-                  <div className="flex items-center justify-between">
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between" data-testid="linha-exclusivo-texto">
                     <div className="flex items-center gap-2.5">
                       <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center">
                         <Lock className="w-3.5 h-3.5 text-primary" />
@@ -869,7 +879,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                       checked={textoExclusivo}
                       onCheckedChange={v => { setTextoExclusivo(v); setTextoAudiencia(v ? 'subscritores' : 'todos'); }}
                     />
-                  </div>
+                  </label>
 
                   {textoExclusivo && (
                     <div className="flex flex-col gap-1.5">
@@ -1036,10 +1046,10 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                       className="bg-secondary/50 border-border resize-none text-sm min-h-[90px] rounded-xl" maxLength={2200}
                     />
                     <div className="flex items-center justify-between">
-                      <div className="flex gap-3 text-muted-foreground">
-                        <button className="hover:text-foreground transition-colors"><Smile className="w-4 h-4" /></button>
-                        <button className="hover:text-foreground transition-colors"><AtSign className="w-4 h-4" /></button>
-                        <button className="hover:text-foreground transition-colors"><Hash className="w-4 h-4" /></button>
+                      <div className="-ml-3 flex text-muted-foreground">
+                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Emoji" aria-label="Emoji"><Smile className="w-4 h-4" /></button>
+                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Mencionar" aria-label="Mencionar"><AtSign className="w-4 h-4" /></button>
+                        <button type="button" className="flex h-11 w-11 items-center justify-center hover:text-foreground transition-colors" title="Hashtag" aria-label="Hashtag"><Hash className="w-4 h-4" /></button>
                       </div>
                       <span className={cn('text-xs', charCount > 2000 ? 'text-destructive' : 'text-muted-foreground')}>{charCount}/2200</span>
                     </div>
@@ -1057,16 +1067,16 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                     <div className="grid grid-cols-3 gap-2">
                       {([{ value: 'todos', label: 'Todos' }, { value: 'seguidores', label: 'Seguidores' }, { value: 'subscritores', label: 'Subscritores' }] as const).map(opt => (
                         <button key={opt.value} onClick={() => { setAudiencia(opt.value); if (opt.value === 'subscritores') setExclusivo(true); else setExclusivo(false); }}
-                          className={cn('py-2 px-3 rounded-xl text-xs font-semibold border transition-all', audiencia === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-secondary/50 text-muted-foreground hover:border-primary/40')}>
+                          className={cn('min-h-11 py-2 px-3 rounded-xl text-xs font-semibold border transition-all', audiencia === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-secondary/50 text-muted-foreground hover:border-primary/40')}>
                           {opt.label}
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  <SeletorMais18 valor={mais18} onChange={setMais18} disabled={isCreatingPost} className="py-3 border-t border-border" />
+                  <div id="escolha-mais18"><SeletorMais18 valor={mais18} onChange={setMais18} disabled={isCreatingPost} className="py-3 border-t border-border" /></div>
 
-                  <div className="flex items-center justify-between py-3 border-t border-border">
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between py-3 border-t border-border" data-testid="linha-exclusivo">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center"><Lock className="w-4 h-4 text-primary" /></div>
                       <div>
@@ -1075,7 +1085,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
                       </div>
                     </div>
                     <Switch checked={exclusivo} onCheckedChange={v => { setExclusivo(v); if (v) setAudiencia('subscritores'); else setAudiencia('todos'); }} />
-                  </div>
+                  </label>
 
                   {exclusivo && (
                     <div className="flex flex-col gap-1.5">

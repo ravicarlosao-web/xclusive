@@ -17,7 +17,7 @@ export function RedesSociaisCampos({ valores, erros, onChange, desativado }: { v
           <div key={id}>
             <Label htmlFor={campo} className="mb-2 flex items-center gap-2 text-muted-foreground"><Icone className="h-4 w-4" aria-hidden="true" />{nome}</Label>
             <Input id={campo} data-testid={campo} value={valores[id]} maxLength={REDE_ENTRADA_MAX} disabled={desativado} autoComplete="off" spellCheck={false} placeholder={PLACEHOLDER_REDE}
-              aria-invalid={!!erro} aria-describedby={erro ? `${campo}-erro` : undefined} onChange={(e) => onChange(id, e.target.value)} className="bg-secondary/50" />
+              aria-invalid={!!erro} aria-describedby={erro ? `${campo}-erro` : undefined} onChange={(e) => onChange(id, e.target.value)} className="bg-secondary/50 h-11" />
             {erro && <p id={`${campo}-erro`} role="alert" data-testid={`${campo}-erro`} className="mt-1 text-sm text-destructive">{erro}</p>}
           </div>
         );

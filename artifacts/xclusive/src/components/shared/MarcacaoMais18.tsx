@@ -36,7 +36,7 @@ export function SeletorMais18({
 }) {
   const btn = (ativo: boolean) =>
     cn(
-      'flex-1 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-60',
+      'flex-1 min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-60',
       ativo
         ? 'border-primary bg-primary/10 dark:bg-primary/20 text-primary'
         : dark

@@ -54,6 +54,7 @@ import {
 } from '@/lib/ovenWebrtcViewer';
 import { escreverLocal, lerLocal } from '@/lib/armazenamento';
 
+import { GRUPO_KZ } from '@/lib/formatarKz';
 // ─── Configuração CDN ─────────────────────────────────────────────────────────
 const BUNNY_LIVE_CDN_HOSTNAME =
   import.meta.env.VITE_BUNNY_LIVE_CDN_HOSTNAME || 'xclusivelive.b-cdn.net';
@@ -61,7 +62,7 @@ const BUNNY_LIVE_CDN_HOSTNAME =
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function formatKz(valor: number): string {
-  return `${valor.toLocaleString('pt-PT')} Kz`;
+  return `${valor.toLocaleString('pt-PT', GRUPO_KZ)} Kz`;
 }
 
 function formatDuration(seconds: number): string {
@@ -1363,7 +1364,7 @@ export default function LivePage() {
               variant="ghost"
               size="icon"
               onClick={() => navigate('/home')}
-              className="w-8 h-8 rounded-full bg-black/40 text-white backdrop-blur-md hover:bg-black/60 shrink-0"
+              className="w-11 h-11 rounded-full bg-black/40 text-white backdrop-blur-md hover:bg-black/60 shrink-0"
               title="Voltar ao feed"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1414,7 +1415,7 @@ export default function LivePage() {
               variant="ghost"
               size="icon"
               onClick={toggleMute}
-              className="w-8 h-8 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70 border border-white/10"
+              className="w-11 h-11 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70 border border-white/10"
               title={isMuted ? 'Ativar som' : 'Silenciar'}
             >
               {isMuted ? <VolumeX className="w-4 h-4 text-amber-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
@@ -1427,7 +1428,7 @@ export default function LivePage() {
                   variant="ghost"
                   size="icon"
                   aria-label="Mais opções"
-                  className="w-8 h-8 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70 border border-white/10"
+                  className="w-11 h-11 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70 border border-white/10"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </Button>
@@ -1483,9 +1484,10 @@ export default function LivePage() {
                 onChange={(e) => setChatMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={isConnected ? 'Escreva algo...' : 'A ligar ao chat...'}
+                aria-label="Mensagem para o chat da live"
                 maxLength={300}
                 disabled={!isConnected || streamEnded}
-                className="bg-black/60 border-white/20 text-white placeholder:text-white/50 text-xs h-10 rounded-full pr-12 backdrop-blur-md focus-visible:ring-primary focus-visible:border-primary"
+                className="bg-black/60 border-white/20 text-white placeholder:text-white/50 text-base h-11 rounded-full pr-14 backdrop-blur-md focus-visible:ring-primary focus-visible:border-primary"
               />
               {chatMessage.length > 0 && (
                 <span
@@ -1504,7 +1506,7 @@ export default function LivePage() {
               size="icon"
               onClick={handleSendMessage}
               disabled={!chatMessage.trim() || !isConnected || isSending}
-              className="w-10 h-10 rounded-full bg-primary hover:bg-primary/90 text-white shrink-0 shadow-lg"
+              className="w-11 h-11 rounded-full bg-primary hover:bg-primary/90 text-white shrink-0 shadow-lg"
               title="Enviar mensagem"
             >
               <Send className="w-4 h-4" />
@@ -1515,7 +1517,7 @@ export default function LivePage() {
               <Button
                 size="icon"
                 onClick={() => setTipOpen(true)}
-                className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shrink-0 shadow-lg border-0"
+                className="w-11 h-11 rounded-full bg-gradient-to-tr from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shrink-0 shadow-lg border-0"
                 title="Enviar Gorjeta"
               >
                 <Gift className="w-4 h-4" />
