@@ -13,7 +13,11 @@ export async function enviarImagem(file: File): Promise<{ url: string; urlVisual
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
-  if (!res.ok) throw new Error('Erro no upload');
+  if (!res.ok) {
+    // Com `status` e `data` o tradutor de erros (lib/erroApi.ts) dá a mensagem certa: 413 (ficheiro grande, também de um proxy sem JSON), 415 (tipo)
+    const data = await res.json().catch(() => null);
+    throw Object.assign(new Error('Erro no upload'), { status: res.status, data });
+  }
   const data = await res.json();
   const relativeUrl = data.files?.[0]?.url;
   const urlVisualizacao = data.files?.[0]?.urlVisualizacao;

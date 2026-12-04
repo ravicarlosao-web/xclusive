@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { enviarImagem } from '@/lib/uploadImagem';
+import { LIMITE_CAPA_MB } from '@/lib/limitesUpload';
+import { mensagemDeErro } from '@/lib/erroApi';
 
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_MB = 5;
+const MAX_MB = LIMITE_CAPA_MB;
 const MSG_TIPO = 'Usa uma imagem JPG, PNG ou WEBP.';
 const MSG_TAMANHO = `A imagem é demasiado grande. O máximo é ${MAX_MB} MB.`;
 const MSG_GUARDAR = 'Não foi possível guardar o banner. Tenta novamente.';
@@ -62,9 +64,10 @@ export function BannerEditor({ username, temCapa, onPreview }: { username: strin
       await refrescar();
       limpar();
       toast({ title: 'Banner atualizado' });
-    } catch {
-      // Sem detalhes do servidor nem do armazenamento: só uma mensagem segura.
-      setErroGuardar(MSG_GUARDAR);
+    } catch (e) {
+      // Sem detalhes do servidor nem do armazenamento: só uma mensagem segura (a recusa por tamanho/tipo explica a causa).
+      const st = (e as { status?: number } | null)?.status;
+      setErroGuardar(st === 413 || st === 415 ? mensagemDeErro(e) : MSG_GUARDAR);
     } finally {
       setAGuardar(false);
     }
