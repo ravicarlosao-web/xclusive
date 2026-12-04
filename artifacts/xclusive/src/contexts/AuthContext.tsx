@@ -1,4 +1,5 @@
 import { consumirDestinoDepoisDoLogin } from '@/lib/voltarDepoisLogin';
+import { apagarRascunho } from '@/lib/rascunhoPublicar';
 import { createContext, useContext, ReactNode, useEffect, useState, useCallback } from 'react';
 import { useLocation } from 'wouter';
 import {
@@ -1074,6 +1075,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error('Logout failed:', err);
     } finally {
+      apagarRascunho();   // o rascunho de publicação não sobrevive à saída da conta
       setToken(null);
       setMockUser(null);
       setIsMockMode(false);

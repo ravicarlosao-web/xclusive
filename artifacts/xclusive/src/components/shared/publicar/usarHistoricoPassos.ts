@@ -56,5 +56,7 @@ export function usarHistoricoPassos<P extends string>(o: {
     const n = nivel.current; nivel.current = 0;
     if (n > 0) { ignorar.current = true; history.go(-n); }
   }, []);
-  return { avancar, recuar, limpar, nivelAtual: () => nivel.current };
+  /** Volta ao passo 1 de uma vez (ex.: o único ficheiro foi recusado pelo servidor). */
+  const voltarAoInicio = useCallback(() => { if (nivel.current > 1) history.go(1 - nivel.current); }, []);
+  return { avancar, recuar, limpar, voltarAoInicio, nivelAtual: () => nivel.current };
 }

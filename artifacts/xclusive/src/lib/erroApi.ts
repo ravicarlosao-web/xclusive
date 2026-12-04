@@ -15,6 +15,8 @@ export const MSG_ERRO = {
   dadosInvalidos: 'Os dados enviados não são válidos. Verifica e tenta novamente.',
   semPermissao: 'Não tens permissão para fazer isto.',
   generica: 'Não foi possível concluir. Tenta novamente.',
+  tipoFicheiro: 'Este tipo de ficheiro não é suportado. Usa fotos (JPG, PNG, WEBP, GIF) ou vídeos (MP4, MOV, WEBM).',
+  ficheiroGrande: 'O ficheiro é demasiado grande. O máximo são 500 MB por ficheiro.',
 } as const;
 
 /** Textos que denunciam um erro técnico (nunca se mostram). */
@@ -59,6 +61,8 @@ export function mensagemDeErro(err: unknown, contexto: ContextoErro = 'geral'): 
   if (estado === 408 || estado === 504) return MSG_ERRO.tempo;
   if (estado === 429) { const s = esperaDe(e); return s ? `Demasiadas tentativas. Tenta novamente daqui a ${textoEspera(s)}.` : MSG_ERRO.demasiadosPedidos; }
   if (estado >= 500) return MSG_ERRO.servidor;
+  if (estado === 415) return textoDoServidor(e) ?? MSG_ERRO.tipoFicheiro;   // upload: tipo real não suportado (inclui HEIC)
+  if (estado === 413) return textoDoServidor(e) ?? MSG_ERRO.ficheiroGrande;
   if (estado === 403) return textoDoServidor(e) ?? MSG_ERRO.semPermissao;
   if (estado === 400 || estado === 409 || estado === 422 || estado === 404) return textoDoServidor(e) ?? (estado === 404 ? MSG_ERRO.generica : MSG_ERRO.dadosInvalidos);
   return MSG_ERRO.generica;

@@ -17,6 +17,7 @@ import { CreatePostModal } from '@/components/shared/CreatePostModal';
 import { StoryPreviewModal } from '@/components/shared/StoryPreviewModal';
 import { MobileDataWarningDialog } from '@/components/shared/MobileDataWarningDialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { temRascunho } from '@/lib/rascunhoPublicar';
 import { Button } from '@/components/ui/button';
 import { Link } from 'wouter';
 import { MOCK_FEED_POSTS } from '@/data/mockPosts';
@@ -40,6 +41,8 @@ export default function Home() {
 
   // Inline composer → full modal (for media posts)
   const [modalOpen, setModalOpen] = useState(false);
+  // Rascunho guardado quando a sessão expirou a publicar: ao voltar a entrar (e só desta conta) reabre o assistente, que o repõe.
+  useEffect(() => { if (user?.id && temRascunho(user.id)) setModalOpen(true); }, [user?.id]);
   const [modalInitialFiles, setModalInitialFiles] = useState<File[]>([]);
   const [modalPasso, setModalPasso] = useState<'enquete' | undefined>(undefined);
 

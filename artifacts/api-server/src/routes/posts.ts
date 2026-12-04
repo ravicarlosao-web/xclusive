@@ -131,6 +131,19 @@ router.post("/posts", requireAuth, validate(createPostSchema), async (req: AuthR
     }
   }
 
+  // Reenvio seguro: se a rede falhou DEPOIS de o servidor criar o post, o cliente repete o pedido (cabeçalho `X-Reenvio: 1`) com os mesmos ficheiros já enviados.
+  // Cada ficheiro enviado tem um URL/chave único, por isso um post PRÓPRIO que já usa um deles é a mesma publicação: devolve-a (200) em vez de criar outra.
+  // Só com o cabeçalho: sem ele o comportamento é o de sempre (um mesmo ficheiro pode ser usado por mais de um post).
+  if (req.header("x-reenvio") === "1" && mediaToStore.length > 0) {
+    const [ja] = await db.select({ id: postsTable.id }).from(postMediaTable)
+      .innerJoin(postsTable, eq(postsTable.id, postMediaTable.postId))
+      .where(and(eq(postsTable.autorId, userId), inArray(postMediaTable.url, mediaToStore.map((m) => m.url)))).limit(1);
+    if (ja) {
+      const [existente] = await db.select().from(postsTable).where(eq(postsTable.id, ja.id)).limit(1);
+      if (existente) { res.status(200).json(await formatPost(existente, userId)); return; }
+    }
+  }
+
   let post: typeof postsTable.$inferSelect;
   if (novaEnquete && novaEnquete.ok) {
     const valor = novaEnquete.valor;
