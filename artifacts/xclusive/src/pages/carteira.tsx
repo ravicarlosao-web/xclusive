@@ -35,8 +35,11 @@ type DisplayTx = {
   pendente?: boolean;
 };
 
-/** O servidor descreve o carregamento da kursiPay (Express/Referência/online: automático) como «Carregamento online»; as transferências com comprovativo são tratadas pela equipa. */
-const ehCarregamentoOnline = (tx: { descricao?: string }) => tx.descricao === 'Carregamento online';
+/**
+ * REGRA DE SEGURANÇA: só se fala da equipa e do comprovativo quando o método é identificado POSITIVAMENTE como transferência (a descrição exata que o servidor
+ * envia para esse método). Em qualquer outro caso (online, método ou descrição desconhecidos ou novos) fica a frase neutra, que não promete nada nem culpa a equipa.
+ */
+const ehTransferencia = (tx: { descricao?: string }) => tx.descricao === 'Carregamento por transferência';
 
 // ─── Metadata por tipo ────────────────────────────────────────────────────────
 
@@ -290,10 +293,10 @@ export default function Carteira() {
             <div className="m-4 flex items-start gap-2 bg-secondary border border-border rounded-xl p-3" data-testid="nota-pendentes">
               <Clock className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
               <div className="space-y-1 text-xs text-muted-foreground">
-                {displayTxs.some((t) => t.pendente && ehCarregamentoOnline(t)) && (
-                  <p data-testid="nota-pendente-online">Estamos a aguardar a confirmação do pagamento. O saldo é creditado automaticamente assim que for confirmado.</p>
+                {displayTxs.some((t) => t.pendente && !ehTransferencia(t)) && (
+                  <p data-testid="nota-pendente-neutra">Estamos a aguardar a confirmação do pagamento. O saldo é creditado automaticamente assim que for confirmado.</p>
                 )}
-                {displayTxs.some((t) => t.pendente && !ehCarregamentoOnline(t)) && (
+                {displayTxs.some((t) => t.pendente && ehTransferencia(t)) && (
                   <p data-testid="nota-pendente-transferencia">Transferência: a nossa equipa vai verificar o comprovativo. O saldo é creditado assim que a transferência for confirmada.</p>
                 )}
               </div>
