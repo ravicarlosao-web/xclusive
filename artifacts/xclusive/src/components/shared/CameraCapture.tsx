@@ -2,6 +2,11 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { Camera, RefreshCw, AlertTriangle, Loader2, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { appEmbutidaAtual } from '@/lib/appEmbutida';
+import { AvisoAbrirNoNavegador } from '@/components/auth/AvisoAbrirNoNavegador';
+
+/** Tempo máximo à espera da resposta da câmara (o pedido de permissão pode nunca ser respondido, ex.: em navegadores embutidos). */
+export const TEMPO_LIMITE_CAMARA_MS = 15000;
 
 export type CameraOverlay = 'document' | 'face' | 'face-document' | 'none';
 export type CameraFacing = 'user' | 'environment';
@@ -18,7 +23,16 @@ interface CameraCaptureProps {
 }
 
 type Status = 'loading' | 'ready' | 'captured' | 'error';
-type ErrorType = 'denied' | 'not-found' | 'general';
+type ErrorType = 'denied' | 'not-found' | 'busy' | 'unavailable' | 'timeout' | 'general';
+
+/** Causa do erro da câmara a partir do nome do erro do navegador. */
+export function causaDoErroDaCamara(name: string): ErrorType {
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return 'denied';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') return 'not-found';
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return 'busy';
+  if (name === 'SecurityError' || name === 'TypeError' || name === 'NotSupportedError') return 'unavailable';
+  return 'general';
+}
 
 export function CameraCapture({
   facingMode,
@@ -36,8 +50,13 @@ export function CameraCapture({
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null);
   // Começa no valor atual do sinal: ao voltar a este passo (novo montar) NÃO dispara uma captura automática com o sinal antigo.
   const prevSignal = useRef(captureSignal);
+  // Navegador embutido numa app: avisa-se (e dão-se instruções) antes de tentar; «Tentar mesmo assim» deixa experimentar.
+  const embutida = appEmbutidaAtual();
+  const [tentarMesmoAssim, setTentarMesmoAssim] = useState(false);
+  const pedido = useRef(0);
 
   const startCamera = useCallback(async () => {
+    const meu = ++pedido.current;
     setStatus('loading');
     setError(null);
     setCapturedUrl(null);
@@ -45,8 +64,11 @@ export function CameraCapture({
     // Stop any existing stream first
     streamRef.current?.getTracks().forEach(t => t.stop());
 
+    if (!navigator.mediaDevices?.getUserMedia) { setError('unavailable'); setStatus('error'); return; }
+
+    let relogio: ReturnType<typeof setTimeout> | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const obter = navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: facingMode },
           width: { ideal: 1280 },
@@ -54,6 +76,14 @@ export function CameraCapture({
         },
         audio: false,
       });
+      // Se a câmara não responder (permissão nunca respondida), passa-se a um erro com «Tentar de novo»; uma resposta tardia é fechada.
+      obter.then((tardio) => { if (pedido.current !== meu) tardio.getTracks().forEach((t) => t.stop()); }, () => {});
+      const stream = await Promise.race([
+        obter,
+        new Promise<never>((_, rejeitar) => { relogio = setTimeout(() => rejeitar(Object.assign(new Error('timeout'), { name: 'TempoEsgotado' })), TEMPO_LIMITE_CAMARA_MS); }),
+      ]);
+      clearTimeout(relogio);
+      if (pedido.current !== meu) { stream.getTracks().forEach((t) => t.stop()); return; }
 
       streamRef.current = stream;
       if (videoRef.current) {
@@ -62,24 +92,23 @@ export function CameraCapture({
       }
       setStatus('ready');
     } catch (err: any) {
+      clearTimeout(relogio);
+      if (pedido.current !== meu) return;
       const name = err?.name ?? '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setError('denied');
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        setError('not-found');
-      } else {
-        setError('general');
-      }
+      if (name === 'TempoEsgotado') { pedido.current++; setError('timeout'); }
+      else setError(causaDoErroDaCamara(name));
       setStatus('error');
     }
   }, [facingMode]);
 
   useEffect(() => {
+    if (embutida && !tentarMesmoAssim) return;   // navegador embutido: primeiro o aviso
     startCamera();
     return () => {
+      pedido.current++;
       streamRef.current?.getTracks().forEach(t => t.stop());
     };
-  }, [startCamera]);
+  }, [startCamera, embutida, tentarMesmoAssim]);
 
   // Captura automática só quando o sinal AUMENTA (se o pai o repõe a 0, só se acompanha o valor, sem capturar).
   useEffect(() => {
@@ -167,11 +196,21 @@ export function CameraCapture({
     </div>
   );
 
+  // ── Navegador embutido numa app (Instagram, TikTok, Facebook…) ───────────────
+  if (embutida && !tentarMesmoAssim) {
+    return (
+      <div className={cn('dark text-foreground relative bg-secondary rounded-2xl overflow-hidden flex flex-col items-center justify-center gap-4 p-6 text-center min-h-[280px]', className)} data-testid="camara-app-embutida">
+        <AvisoAbrirNoNavegador contexto="camara" className="w-full" />
+        <Button onClick={() => setTentarMesmoAssim(true)} variant="ghost" className="gap-2 min-h-[44px]" data-testid="camara-tentar-mesmo-assim">Tentar mesmo assim</Button>
+      </div>
+    );
+  }
+
   // ── Error states ──────────────────────────────────────────────────────────
 
   if (status === 'error') {
     return (
-      <div className={cn('dark text-foreground relative bg-secondary rounded-2xl overflow-hidden flex flex-col items-center justify-center gap-4 p-8 text-center min-h-[280px]', className)}>
+      <div className={cn('dark text-foreground relative bg-secondary rounded-2xl overflow-hidden flex flex-col items-center justify-center gap-4 p-8 text-center min-h-[280px]', className)} data-testid={`camara-erro-${error}`} role="alert">
         <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
           <AlertTriangle className="w-7 h-7 text-destructive" />
         </div>
@@ -194,14 +233,33 @@ export function CameraCapture({
             <p className="text-muted-foreground text-sm">Certifica-te de que o teu dispositivo tem uma câmera ligada.</p>
           </div>
         )}
-        {error === 'general' && (
+        {error === 'busy' && (
           <div>
-            <p className="font-semibold text-white text-base mb-1">Erro ao aceder à câmera</p>
-            <p className="text-muted-foreground text-sm">Ocorreu um erro inesperado. Tenta novamente.</p>
+            <p className="font-semibold text-white text-base mb-1">Câmara ocupada</p>
+            <p className="text-muted-foreground text-sm">Outra app ou outro separador está a usar a câmara. Fecha-os e tenta novamente.</p>
           </div>
         )}
+        {error === 'unavailable' && (
+          <div>
+            <p className="font-semibold text-white text-base mb-1">Câmara indisponível neste navegador</p>
+            <p className="text-muted-foreground text-sm">Este navegador não permite usar a câmara. Abre o xclusive no Chrome ou no Safari.</p>
+          </div>
+        )}
+        {error === 'timeout' && (
+          <div>
+            <p className="font-semibold text-white text-base mb-1">A câmara não respondeu</p>
+            <p className="text-muted-foreground text-sm">Se apareceu um pedido de permissão, toca em «Permitir». Se não apareceu, tenta de novo.</p>
+          </div>
+        )}
+        {error === 'general' && (
+          <div>
+            <p className="font-semibold text-white text-base mb-1">Não foi possível abrir a câmara</p>
+            <p className="text-muted-foreground text-sm">Tenta novamente. Se continuar, abre o xclusive no Chrome ou no Safari.</p>
+          </div>
+        )}
+        {embutida && error !== 'not-found' && error !== 'busy' && <AvisoAbrirNoNavegador contexto="camara" className="w-full" />}
         <Button onClick={startCamera} variant="outline" className="gap-2 mt-2">
-          <RefreshCw className="w-4 h-4" /> Tentar novamente
+          <RefreshCw className="w-4 h-4" /> {error === 'timeout' ? 'Tentar de novo' : 'Tentar novamente'}
         </Button>
       </div>
     );
