@@ -1,8 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Input } from '@/components/ui/input';
-import { ArrowDown, ArrowLeft, Ban, Info, Image as ImageIcon, Heart, Loader2, MoreVertical, UserRoundCheck, X } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowLeft, Ban, Check, Info, Image as ImageIcon, Heart, Loader2, MoreVertical, Send, Trash2, UserRoundCheck, WifiOff, X } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { BloqueioDialog, textoErroServidor } from './bloqueio';
 import { GorjetaCartao } from './GorjetaCartao';
@@ -15,7 +14,7 @@ import { VisualizadorImagens, type ImagemVista } from './VisualizadorImagens';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   useGetMessages,
-  useSendMessage,
+  sendMessage,
   useGetUserProfile,
   getGetUserProfileQueryKey,
   useMarkConversationRead,
@@ -27,6 +26,9 @@ import { getMessages, type Message } from '@workspace/api-client-react';
 import { useConversas, zerarNaoLidasNosExtras } from '@/hooks/useConversas';
 import { useNovasMensagens, type RespostaDepois } from '@/hooks/useNovasMensagens';
 import { useQueryClient } from '@tanstack/react-query';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { CONSULTA_COMPACTO, depoisDasCamadas, listaPorBaixo, prepararEntradaConversa, usarCamadaVoltar } from './camadasHistorico';
+import { gravarPendentes, lerPendentes, type Pendente } from './pendentes';
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
 
@@ -41,6 +43,9 @@ function formatMsgTime(dateStr: string) {
 
 const TEXTO_GENERICO = 'Não é possível enviar mensagens nesta conversa.';
 
+/** Identificador único da mensagem, gerado no cliente (vai no cabeçalho Idempotency-Key). */
+const novoId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
+
 /** Painel da conversa: cabeçalho, mensagens com scroll próprio e composer fixo em baixo. Sem ícones de chamada. */
 export function ConversaPainel({ convId }: { convId: number }) {
   const { user } = useAuth();
@@ -51,7 +56,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const jaAbriu = useRef(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
   // Anexo em preparação: miniatura, estado (pronto / a enviar / erro) e URL já enviado (para não repetir o upload ao tentar de novo)
-  const [anexo, setAnexo] = useState<{ file: File; preview: string; estado: 'pronto' | 'a_enviar' | 'erro'; erro?: string; url?: string } | null>(null);
+  const [anexo, setAnexo] = useState<{ file: File; preview: string; estado: 'pronto' | 'a_enviar' | 'erro'; erro?: string; url?: string; clientId: string } | null>(null);
   const [erroAnexo, setErroAnexo] = useState<string | null>(null);
   const [vista, setVista] = useState<number | null>(null);
   const gatilho = useRef<HTMLElement | null>(null);
@@ -60,7 +65,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const ultimoAuto = useRef(0); // instante do último scroll programático (os seus eventos de scroll não contam como gesto do utilizador)
   const irParaFim = (el: HTMLElement, comportamento: ScrollBehavior = 'auto') => { ultimoAuto.current = Date.now(); el.scrollTo({ top: el.scrollHeight, behavior: comportamento }); };
 
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  // Voltar (Android/iPhone): na conversa leva à lista; cada diálogo, visualizador ou menu aberto fecha primeiro (camadas de histórico)
+  useEffect(() => { if (compacto) prepararEntradaConversa(location); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [dialogoBloqueio, setDialogoBloqueio] = useState<'bloquear' | 'desbloquear' | null>(null);
   // Menu → diálogo: o menu não pode devolver o foco ao seu botão depois de o diálogo abrir (senão o foco escapa do diálogo)
   const abriuDialogoDoMenu = useRef(false);
@@ -71,6 +78,14 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const gatilhoDenuncia = useRef<HTMLElement | null>(null);
   // Texto que não chegou a ser enviado (o composer pode passar a restrito depois do erro: o texto continua visível)
   const [naoEnviado, setNaoEnviado] = useState<string | null>(null);
+  // Mensagens de texto ainda não confirmadas pelo servidor («a enviar» / «não enviada»): ficam por baixo das confirmadas, na ordem em que foram escritas
+  const [pendentes, setPendentes] = useState<Pendente[]>(() => lerPendentes(user?.id, convId));
+  const pendentesRef = useRef<Pendente[]>(pendentes);
+  pendentesRef.current = pendentes;
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const compacto = useMediaQuery(CONSULTA_COMPACTO);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [menuAberto, setMenuAberto] = useState(false);
 
   // Dados da conversa (para obter o parceiro)
   const { conversas: conversations } = useConversas();
@@ -195,16 +210,13 @@ export function ConversaPainel({ convId }: { convId: number }) {
     }
   }, [convId, markConversationRead]);
 
-  // Enviar mensagem
-  const { mutate: sendMsg, mutateAsync: sendMsgAsync, isPending: isSendingTexto } = useSendMessage({
-    mutation: {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) });
-        queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() });
-        reiniciarPollRef.current();   // depois de enviar, o ritmo do poll volta ao base
-      },
-    },
-  });
+  // Envio: pedido direto com identificador único (Idempotency-Key) por mensagem; depois de gravar atualiza a conversa e a lista
+  const aposEnvio = () => {
+    void queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) });
+    void queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() });
+    reiniciarPollRef.current();   // depois de enviar, o ritmo do poll volta ao base
+  };
+  const juntarMensagens = (novas: Message[]) => setMessages((prev) => { const porId = new Map(prev.map((m) => [m.id, m] as const)); for (const m of novas) porId.set(m.id, m); return [...porId.values()].sort((a, b) => a.id - b.id); });
 
   // ── Mensagens novas na conversa aberta (poll inteligente) ──────────────────────────────────────────────────────────────────────────
   const reiniciarPollRef = useRef<() => void>(() => {});
@@ -260,6 +272,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
   // Depende do id da ÚLTIMA mensagem (não do total): acrescentar mensagens antigas no topo não faz saltar para o fim.
   // Se a pessoa está a ler mais acima, uma mensagem nova DO OUTRO não a puxa para baixo; as suas desce sempre.
   const ultimaMsg = messages.length ? messages[messages.length - 1] : null;
+  const ultimaMensagemId = ultimaMsg && ultimaMsg.autorId === (user as any)?.id ? ultimaMsg.id : -1;   // «Enviada» só na última mensagem, se é minha
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -270,7 +283,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
     jaAbriu.current = true;
   }, [ultimaMsg?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isSending = isSendingTexto || anexo?.estado === 'a_enviar';
+  const isSending = anexo?.estado === 'a_enviar';
 
   // Miniatura: URL local libertado ao remover/trocar/sair
   useEffect(() => () => { if (anexo) URL.revokeObjectURL(anexo.preview); }, [anexo?.preview]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -282,7 +295,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
     const problema = validarImagem(file);
     if (problema) { setErroAnexo(problema); return; }
     setErroAnexo(null);
-    setAnexo({ file, preview: URL.createObjectURL(file), estado: 'pronto' });
+    setAnexo({ file, preview: URL.createObjectURL(file), estado: 'pronto', clientId: novoId() });
   };
   const removerAnexo = () => { setAnexo(null); setErroAnexo(null); };
 
@@ -293,7 +306,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
     try {
       const url = anexo.url ?? await enviarImagemMensagem(anexo.file);
       try {
-        await sendMsgAsync({ id: convId, data: { tipo: 'imagem', mediaUrl: url, ...(legenda ? { conteudo: legenda } : {}) } });
+        // ENCAIXE-PR-MEDIA-DADOS: aqui entram o aviso de dados móveis e a compressão/limite de anexos antes do envio (hoje só `enviarImagemMensagem`).
+        const m = await sendMessage(convId, { tipo: 'imagem', mediaUrl: url, ...(legenda ? { conteudo: legenda } : {}) }, { headers: { 'Idempotency-Key': anexo.clientId } });
+        juntarMensagens([m]); aposEnvio();
       } catch (e) {
         setAnexo((a) => (a ? { ...a, estado: 'erro', erro: textoErro(e), url } : a));
         return;
@@ -310,6 +325,13 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const abrirImagem = (id: number, el: HTMLElement) => { gatilho.current = el; const i = imagens.findIndex((x) => x.id === id); if (i >= 0) setVista(i); };
   const fecharVista = useCallback(() => { setVista(null); const g = gatilho.current; if (g && g.isConnected) setTimeout(() => g.focus(), 0); }, []);
 
+  // Voltar fecha primeiro o que está aberto por cima (cada um é uma camada de histórico)
+  usarCamadaVoltar(vista !== null, fecharVista);
+  usarCamadaVoltar(menuAberto, () => setMenuAberto(false));
+  const camadaBloqueio = usarCamadaVoltar(dialogoBloqueio !== null, () => setDialogoBloqueio(null));
+  usarCamadaVoltar(gorjetaAberta, () => setGorjetaAberta(false));
+  usarCamadaVoltar(denunciarId !== null, () => { setDenunciarId(null); });
+
   // Qualquer crescimento do conteúdo (imagens que carregam) mantém o painel no fim, se lá estava
   const conteudoRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -320,11 +342,68 @@ export function ConversaPainel({ convId }: { convId: number }) {
     return () => ro.disconnect();
   }, []);
 
+  // A altura do painel muda (teclado virtual, rotação): quem estava no fim continua no fim; quem lia mais acima mantém a posição
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { if (noFim.current) irParaFim(el); else alinharAncora(); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [indisponivel]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // Uma imagem que acaba de carregar aumenta a altura: se estávamos no fim, continua no fim
   const aoCarregarImagem = useCallback(() => {
     const el = scrollRef.current;
     if (el && noFim.current) irParaFim(el);
   }, []);
+
+  /** Texto → mensagem pendente (visível já, com estado) → servidor. Falha de ligação: «Não enviada» com Reenviar/Apagar; recusa definitiva (400/403/404): o texto volta à caixa como sempre. */
+  const atualizarPendente = (clientId: string, mudar: Partial<Pendente>) => setPendentes((l) => l.map((p) => (p.clientId === clientId ? { ...p, ...mudar } : p)));
+  const removerPendente = (clientId: string) => setPendentes((l) => l.filter((p) => p.clientId !== clientId));
+  const enviarPendente = async (p: Pendente, reenvio: boolean) => {
+    atualizarPendente(p.clientId, { estado: 'a_enviar', erro: undefined });
+    try {
+      let msg: Message | undefined;
+      if (reenvio) {
+        // O servidor pode já ter gravado a mensagem (a resposta perdeu-se): procura-a entre as mensagens novas antes de enviar outra
+        const r = await getMessages(convId, { depois: p.ultimoIdAntes ?? 0, limite: 50 });
+        const conhecidas = new Set(mensagensRef.current.map((m) => m.id));
+        msg = r.messages.find((m) => m.autorId === (user as any)?.id && m.tipo === 'texto' && m.conteudo === p.texto && !conhecidas.has(m.id));
+      }
+      if (!msg) msg = await sendMessage(convId, { tipo: 'texto', conteudo: p.texto }, { headers: { 'Idempotency-Key': p.clientId } });
+      juntarMensagens([msg]); removerPendente(p.clientId); aposEnvio();
+    } catch (e) {
+      const st = (e as { status?: number } | null)?.status;
+      if (st === 400 || st === 403 || st === 404) {
+        // Recusa definitiva: não adianta reenviar. O texto volta à caixa e o aviso mostra a causa; a conversa recarrega para o composer refletir o estado
+        removerPendente(p.clientId);
+        setInputText((atual) => (atual.trim() ? `${p.texto} ${atual}` : p.texto));
+        setNaoEnviado(p.texto);
+        setAvisoEnvio(st === 404 ? TEXTO_GENERICO : textoErroServidor(e, 'Não foi possível enviar a mensagem. Tenta novamente.'));
+        void queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) });
+        return;
+      }
+      const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+      atualizarPendente(p.clientId, { estado: 'falhou', rede: true, erro: semRede ? 'Sem ligação.' : textoErroServidor(e, 'Não foi possível enviar.') });
+    }
+  };
+  // Quando a ligação volta, as «não enviadas» por falta de ligação seguem sozinhas, pela ordem em que foram escritas
+  useEffect(() => {
+    const voltou = async () => {
+      setOnline(true);
+      for (const p of pendentesRef.current.filter((x) => x.estado === 'falhou' && x.rede)) await enviarPendente(p, true);
+    };
+    const caiu = () => setOnline(false);
+    window.addEventListener('online', voltou); window.addEventListener('offline', caiu);
+    return () => { window.removeEventListener('online', voltou); window.removeEventListener('offline', caiu); };
+  });   // sem dependências: vê sempre o estado atual
+  // Guarda as pendentes (memória + armazenamento) para sobreviverem a sair da conversa ou a recarregar
+  useEffect(() => { gravarPendentes(user?.id, convId, pendentes); }, [pendentes, convId, user?.id]);
+  // Mensagem própria nova: a conversa desce ao fim
+  useEffect(() => { const el = scrollRef.current; if (el && pendentes.length) { noFim.current = true; irParaFim(el); } }, [pendentes.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // O campo cresce com o texto (até 5 linhas; depois rola por dentro)
+  useEffect(() => { const el = inputRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }, [inputText]);
 
   const handleSend = () => {
     if (anexo) { void enviarAnexo(); return; }
@@ -333,24 +412,21 @@ export function ConversaPainel({ convId }: { convId: number }) {
     setInputText('');
     setAvisoEnvio(null);
     setNaoEnviado(null);
-    sendMsg({ id: convId, data: { tipo: 'texto', conteudo: text } }, {
-      // O texto NÃO se perde: volta à caixa e o aviso mostra a causa; a conversa recarrega para o composer refletir o estado
-      onError: (e) => {
-        setInputText((atual) => (atual.trim() ? `${text} ${atual}` : text));
-        setNaoEnviado(text);
-        const st = (e as { status?: number } | null)?.status;
-        setAvisoEnvio(st === 404 ? TEXTO_GENERICO : textoErroServidor(e, 'Não foi possível enviar a mensagem. Tenta novamente.'));
-        void queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) });
-      },
-    });
+    const ultimo = mensagensRef.current.length ? mensagensRef.current[mensagensRef.current.length - 1].id : null;
+    const p: Pendente = { clientId: novoId(), texto: text, estado: 'a_enviar', criadoEm: Date.now(), ultimoIdAntes: ultimo };
+    const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (semRede) { setPendentes((l) => [...l, { ...p, estado: 'falhou', rede: true, erro: 'Sem ligação.' }]); return; }
+    setPendentes((l) => [...l, p]);
+    void enviarPendente(p, false);
+    inputRef.current?.focus();
   };
 
   return (
-    <section aria-label="Conversa" data-testid="conversa-painel" className="h-[calc(100dvh-60px)] md:h-full min-w-0 flex flex-col bg-background relative">
+    <section aria-label="Conversa" data-testid="conversa-painel" className="h-full min-w-0 flex flex-col bg-background relative">
       {/* Header */}
-      <div className="h-16 border-b border-border flex items-center justify-between px-4 bg-card/80 backdrop-blur-md shrink-0">
+      <div data-testid="conversa-cabecalho" className="h-16 border-b border-border flex items-center justify-between px-4 bg-card/80 backdrop-blur-md shrink-0">
         <div className="flex items-center gap-4">
-          <Link href="/mensagens" aria-label="Voltar às conversas" data-testid="conversa-voltar" className="md:hidden -ml-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Link href="/mensagens" aria-label="Voltar às conversas" data-testid="conversa-voltar" onClick={(e) => { if (compacto && listaPorBaixo()) { e.preventDefault(); history.back(); } }} className={`${compacto ? '' : 'md:hidden'} -ml-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
             <ArrowLeft className="w-6 h-6" aria-hidden="true" />
           </Link>
           {partner ? (
@@ -375,7 +451,8 @@ export function ConversaPainel({ convId }: { convId: number }) {
         </div>
         <div className="flex items-center">
           {partner && !indisponivel && (
-            <DropdownMenu>
+            // ENCAIXE-PR-GORJETA: o atalho de gorjeta no cabeçalho/menu da conversa entra aqui (hoje a gorjeta está no campo de escrever).
+            <DropdownMenu open={menuAberto} onOpenChange={setMenuAberto}>
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label="Mais opções da conversa" data-testid="conversa-menu"
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -384,9 +461,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60" onCloseAutoFocus={(e) => { if (abriuDialogoDoMenu.current) { e.preventDefault(); abriuDialogoDoMenu.current = false; } }}>
                 {restricao === 'bloqueaste' ? (
-                  <DropdownMenuItem data-testid="conversa-desbloquear" onSelect={() => { abriuDialogoDoMenu.current = true; setDialogoBloqueio('desbloquear'); }} className="min-h-[44px] gap-2"><UserRoundCheck className="h-4 w-4" aria-hidden="true" /> Desbloquear @{partner.username}</DropdownMenuItem>
+                  <DropdownMenuItem data-testid="conversa-desbloquear" onSelect={() => { abriuDialogoDoMenu.current = true; setMenuAberto(false); depoisDasCamadas(() => setDialogoBloqueio('desbloquear')); }} className="min-h-[44px] gap-2"><UserRoundCheck className="h-4 w-4" aria-hidden="true" /> Desbloquear @{partner.username}</DropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem data-testid="conversa-bloquear" onSelect={() => { abriuDialogoDoMenu.current = true; setDialogoBloqueio('bloquear'); }} className="min-h-[44px] gap-2"><Ban className="h-4 w-4 text-destructive" aria-hidden="true" /> Bloquear @{partner.username}</DropdownMenuItem>
+                  <DropdownMenuItem data-testid="conversa-bloquear" onSelect={() => { abriuDialogoDoMenu.current = true; setMenuAberto(false); depoisDasCamadas(() => setDialogoBloqueio('bloquear')); }} className="min-h-[44px] gap-2"><Ban className="h-4 w-4 text-destructive" aria-hidden="true" /> Bloquear @{partner.username}</DropdownMenuItem>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -413,9 +490,11 @@ export function ConversaPainel({ convId }: { convId: number }) {
       ) : (<>
 
       <div role="status" aria-live="polite" className="sr-only" data-testid="conversa-novas-aviso">{naoVistas > 0 ? (naoVistas === 1 ? 'Nova mensagem' : `${naoVistas} novas mensagens`) : ''}</div>
-      {semLigacao && (
-        <div role="status" data-testid="conversa-sem-ligacao" className="flex items-center justify-center gap-3 border-b border-border bg-secondary px-4 py-1.5 text-xs text-muted-foreground">
-          <span>Sem ligação. A tentar de novo…</span>
+      {(!online || semLigacao) && (
+        <div role="status" data-testid="conversa-sem-ligacao" className="flex flex-wrap items-center justify-center gap-x-3 border-b border-border bg-secondary px-4 py-1.5 text-xs text-muted-foreground">
+          {online
+            ? <span>Sem ligação. A tentar de novo…</span>
+            : <span className="inline-flex items-center gap-1.5"><WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Sem ligação. As mensagens serão enviadas quando voltar a ligação.</span>}
           <button type="button" data-testid="conversa-tentar-agora" onClick={tentarAgora} className="inline-flex min-h-[44px] items-center font-semibold text-foreground underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Tentar agora</button>
         </div>
       )}
@@ -511,6 +590,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
                       {msg.conteudo}
                     </div>
                   )}
+                  {isMe && msg.id === ultimaMensagemId && pendentes.length === 0 && !msg.retirada && (
+                    <span data-testid="msg-enviada" className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Check className="h-3 w-3" aria-hidden="true" /> Enviada</span>
+                  )}
                   <span className={`text-[10px] text-muted-foreground mt-1 invisible group-hover:visible absolute ${isMe ? 'right-0 -bottom-4' : 'left-0 -bottom-4'}`}>
                     {formatMsgTime(msg.criadoEm)}
                   </span>
@@ -530,6 +612,29 @@ export function ConversaPainel({ convId }: { convId: number }) {
               </div>
             );
           })}
+          {/* Mensagens ainda não confirmadas: «a enviar» (discreto) ou «Não enviada. Toca para reenviar» (com Reenviar e Apagar). O texto nunca se perde. */}
+          {pendentes.map((p) => (
+            <div key={p.clientId} data-testid="msg-pendente" data-estado={p.estado} className="flex justify-end">
+              <div className="flex min-w-0 max-w-[75%] flex-col items-end gap-1">
+                <div className={`max-w-full break-words rounded-2xl rounded-br-sm px-4 py-2.5 text-[15px] ${p.estado === 'a_enviar' ? 'bg-primary/70 text-white' : 'border border-destructive/60 bg-primary/25 text-foreground'}`}>{p.texto}</div>
+                {p.estado === 'a_enviar' ? (
+                  <span data-testid="msg-a-enviar" role="status" className="text-[11px] text-muted-foreground">A enviar…</span>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-end gap-x-1" data-testid="msg-nao-enviada">
+                    <button type="button" data-testid="msg-reenviar" onClick={() => { void enviarPendente(p, true); }} disabled={!online}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+                      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" /> Não enviada. Toca para reenviar
+                    </button>
+                    <button type="button" data-testid="msg-apagar" onClick={() => removerPendente(p.clientId)} aria-label="Apagar mensagem não enviada"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    {p.erro && <span className="basis-full text-right text-[11px] text-muted-foreground" data-testid="msg-erro-envio">{p.erro}</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
           <div className="h-4" />
           {/* Mensagens novas do outro enquanto se lê mais acima: não salta; um botão leva ao fim */}
           {naoVistas > 0 && (
@@ -546,7 +651,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
       </div>
 
       {/* Input Area */}
-      <div className="p-4 border-t border-border bg-card shrink-0">
+      <div data-testid="conversa-compositor" className="shrink-0 border-t border-border bg-card px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4">
         {erroAnexo && <p role="alert" data-testid="anexo-erro-tipo" className="mb-2 text-sm text-destructive">{erroAnexo}</p>}
         {anexo && (
           <div data-testid="anexo" className="mb-3 flex items-start gap-3">
@@ -593,7 +698,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
             )}
           </div>
         ) : (
-        <div className="flex items-center gap-2 bg-secondary rounded-full px-4 py-1 border border-transparent focus-within:border-border">
+        <div className="flex items-end gap-1 rounded-3xl border border-transparent bg-secondary px-1.5 py-1 focus-within:border-border">
           <input ref={imageInputRef} type="file" accept={ACCEPT_IMAGEM} onChange={escolherImagem} data-testid="conversa-ficheiro" className="hidden" tabIndex={-1} aria-hidden="true" />
           {mostraGorjeta && (
             <button type="button" aria-label="Enviar gorjeta" data-testid="conversa-gorjeta" onClick={() => setGorjetaAberta(true)} disabled={isSending}
@@ -608,24 +713,27 @@ export function ConversaPainel({ convId }: { convId: number }) {
           >
             <ImageIcon className="w-5 h-5 text-primary" />
           </button>
-          <Input
+          {/* Campo: mínimo 44 px, cresce até 5 linhas e depois rola por dentro; 16 px (o iOS não amplia o ecrã ao focar); nunca encolhe abaixo de 120 px */}
+          <textarea
+            ref={inputRef} rows={1}
             value={inputText}
             onChange={(e) => { setInputText(e.target.value); if (avisoEnvio) setAvisoEnvio(null); }}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend(); } }}
             placeholder={anexo ? 'Adicionar legenda…' : 'Mensagem...'} aria-label={anexo ? 'Legenda da imagem' : 'Escrever mensagem'} data-testid="conversa-input"
-            className="flex-1 bg-transparent border-none focus-visible:ring-0 shadow-none h-10"
+            enterKeyHint="send"
+            className="block min-h-[44px] max-h-[8.75rem] min-w-[120px] flex-1 resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
             disabled={isSending}
           />
           {inputText.trim() || anexo ? (
             <button
               onClick={handleSend}
               disabled={isSending}
-              aria-label="Enviar mensagem" data-testid="conversa-enviar" className="min-h-[44px] text-primary hover:text-primary/80 font-bold px-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+              aria-label="Enviar mensagem" data-testid="conversa-enviar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {isSending ? <Loader2 className="w-4 h-4 animate-spin" aria-label="A enviar" /> : 'Enviar'}
+              {isSending ? <Loader2 className="w-5 h-5 animate-spin" aria-label="A enviar" /> : <Send className="h-5 w-5" aria-hidden="true" />}
             </button>
           ) : (
-            <button type="button" aria-label="Gosto" className="flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full">
+            <button type="button" aria-label="Gosto" className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full">
               <Heart className="w-6 h-6" aria-hidden="true" />
             </button>
           )}
@@ -640,7 +748,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
       )}
       {partner && dialogoBloqueio && (
         <BloqueioDialog aberto modo={dialogoBloqueio} username={partner.username} onFechar={() => setDialogoBloqueio(null)}
-          onConcluido={() => { if (dialogoBloqueio === 'bloquear') setLocation('/mensagens'); else void queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) }); }} />
+          onConcluido={() => { if (dialogoBloqueio === 'bloquear') { if (camadaBloqueio.consumir()) setLocation('/mensagens', { replace: true }); else setLocation('/mensagens'); } else void queryClient.invalidateQueries({ queryKey: getGetMessagesQueryKey(convId) }); }} />
       )}
       {denunciarId !== null && (
         <ReportDialog open targetType="mensagem" targetId={denunciarId} conversaId={convId}

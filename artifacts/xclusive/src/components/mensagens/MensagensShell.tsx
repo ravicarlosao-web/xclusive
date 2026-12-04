@@ -9,6 +9,9 @@ import { formatDistanceToNow } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import { ConversaPainel } from './ConversaPainel';
 import { NovaMensagemDialog } from './NovaMensagemDialog';
+import { CONSULTA_COMPACTO, marcarVeioDaLista } from './camadasHistorico';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { usarVisualViewport } from '@/components/shared/publicar/usarVisualViewport';
 
 import { textoErroCarregar } from '@/lib/textoErro';
 import { Button } from '@/components/ui/button';
@@ -43,6 +46,16 @@ export function MensagensShell({ convId }: { convId: number }) {
   const [novaAberta, setNovaAberta] = useState(false);
   const listaRef = useRef<HTMLDivElement>(null);
   const aberta = convId > 0;
+  // Telemóvel (largura < 768 px ou horizontal baixo): a conversa ocupa EXATAMENTE a área visível (visualViewport: altura e deslocamento do teclado) por cima da barra de baixo
+  const compacto = useMediaQuery(CONSULTA_COMPACTO);
+  const telaCheia = aberta && compacto;
+  const area = usarVisualViewport(telaCheia);
+  useEffect(() => {
+    if (!telaCheia) return;
+    const html = document.documentElement, antes = html.style.overflow;
+    html.style.overflow = 'hidden';   // a página por baixo não rola (nem desloca) com o teclado aberto
+    return () => { html.style.overflow = antes; };
+  }, [telaCheia]);
 
   useLayoutEffect(() => {
     const el = listaRef.current;
@@ -99,7 +112,7 @@ export function MensagensShell({ convId }: { convId: number }) {
     <div className="h-[calc(100dvh-60px)] md:h-[100dvh] flex flex-col md:flex-row bg-background" data-testid="mensagens-shell">
       {/* Lista (em < md some quando há conversa aberta) */}
       <aside aria-label="Conversas" data-testid="mensagens-lista"
-        className={`${aberta ? 'hidden md:flex' : 'flex'} w-full md:w-[280px] lg:w-[340px] xl:w-[380px] 2xl:w-[400px] shrink-0 flex-col h-full border-r border-border bg-card`}>
+        className={`${aberta ? (compacto ? 'hidden' : 'hidden md:flex') : 'flex'} w-full md:w-[280px] lg:w-[340px] xl:w-[380px] 2xl:w-[400px] shrink-0 flex-col h-full border-r border-border bg-card`}>
         <div className="flex h-16 shrink-0 items-center justify-between px-4 border-b border-border">
           <h1 className="flex min-w-0 items-center gap-1 text-lg font-bold">
             <span className="truncate">{user?.username}</span>
@@ -130,7 +143,7 @@ export function MensagensShell({ convId }: { convId: number }) {
             const ativa = conv.id === convId;
             const nome = partner?.nomeExibicao ?? partner?.username ?? 'Utilizador';
             return (
-              <Link key={conv.id} href={`/mensagens/${conv.id}`} data-conversa="" data-testid="conversa-item" aria-current={ativa ? 'page' : undefined}
+              <Link key={conv.id} href={`/mensagens/${conv.id}`} onClick={marcarVeioDaLista} data-conversa="" data-testid="conversa-item" aria-current={ativa ? 'page' : undefined}
                 aria-label={unread > 0 ? `${nome}, ${unread} por ler` : nome}
                 className={`flex min-h-[72px] items-center gap-3 p-4 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${ativa ? 'bg-secondary' : ''}`}>
                 <Avatar className="h-14 w-14 shrink-0 border border-border">
@@ -171,7 +184,10 @@ export function MensagensShell({ convId }: { convId: number }) {
 
       {/* Painel da direita: conversa, ou o estado vazio (só em md+) */}
       {aberta ? (
-        <div className="flex-1 min-w-0 h-[calc(100dvh-60px)] md:h-full" data-testid="mensagens-painel">
+        <div data-testid="mensagens-painel" data-modo={telaCheia ? 'tela-cheia' : 'painel'}
+          className={telaCheia ? 'fixed inset-x-0 z-50 bg-background' : 'flex-1 min-w-0 md:h-full'}
+          style={telaCheia ? { top: area?.topo ?? 0, height: area ? area.altura : '100dvh' } : undefined}>
+          {telaCheia && <style>{'nav.md\\:hidden{display:none !important}'}</style>}
           <ConversaPainel key={convId} convId={convId} />
         </div>
       ) : (
