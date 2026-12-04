@@ -37,4 +37,11 @@ export class ErroTipoFicheiro extends Error {
     this.name = "ErroTipoFicheiro";
   }
 }
-function nomeCurto(n: string): string { const s = String(n ?? "").replace(/[\u0000-\u001f"]/g, "").trim(); return s.length > 60 ? s.slice(0, 57) + "…" : s || "sem nome"; }
+export function nomeCurto(n: string): string { const s = String(n ?? "").replace(/[\u0000-\u001f"]/g, "").trim(); return s.length > 60 ? s.slice(0, 57) + "…" : s || "sem nome"; }
+
+/** Ficheiro acima do limite de tamanho: a rota responde 413 em português (nunca o erro genérico). Nunca leva caminhos nem detalhes internos. */
+export class ErroTamanhoFicheiro extends Error {
+  readonly status = 413;
+  readonly codigo = "ficheiro_demasiado_grande";
+  constructor(readonly ficheiro: string, readonly mime: string) { super("ficheiro demasiado grande"); this.name = "ErroTamanhoFicheiro"; }
+}

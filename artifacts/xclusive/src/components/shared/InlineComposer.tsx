@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { avisoFicheiroGrande } from '@/lib/limitesUpload';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -24,7 +25,6 @@ interface InlineComposerProps {
 }
 
 const MAX_TEXTO = 2200;
-const MAX_SIZE_MB = 500;
 
 export function InlineComposer({ user, onOpenWithFiles, onAbrirEnquete }: InlineComposerProps) {
   const queryClient = useQueryClient();
@@ -74,8 +74,9 @@ export function InlineComposer({ user, onOpenWithFiles, onAbrirEnquete }: Inline
         toast.error(`"${f.name}" não é suportado.`);
         return false;
       }
-      if (f.size > MAX_SIZE_MB * 1024 * 1024) {
-        toast.error(`"${f.name}" é demasiado grande. Máx ${MAX_SIZE_MB}MB.`);
+      const grande = avisoFicheiroGrande(f);   // a mesma frase e o mesmo limite do assistente e do servidor
+      if (grande) {
+        toast.error(grande);
         return false;
       }
       return true;

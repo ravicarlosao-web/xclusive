@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { BYTES_CABECALHO, detetarTipoReal, ErroTipoFicheiro } from "../lib/tipoFicheiro";
+import { BYTES_CABECALHO, detetarTipoReal, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { db, usersTable } from "@workspace/db";
@@ -32,7 +32,11 @@ import {
 } from "../lib/storage";
 
 const router = Router();
-const MAX_UPLOAD_SIZE_BYTES = 500 * 1024 * 1024;
+/** Tamanho máximo de cada ficheiro. Em produção são 500 MB; `UPLOAD_MAX_MB` existe só para os testes não precisarem de ficheiros enormes. */
+const LIMITE_PADRAO_MB = 500;
+const LIMITE_MB = Number(process.env.UPLOAD_MAX_MB) > 0 ? Number(process.env.UPLOAD_MAX_MB) : LIMITE_PADRAO_MB;
+const MAX_UPLOAD_SIZE_BYTES = LIMITE_MB * 1024 * 1024;
+const MAX_FICHEIROS = 10;
 
 const ALLOWED_MIME = new Set([
   "image/jpeg", "image/png", "image/webp", "image/gif",
@@ -236,7 +240,7 @@ const streamingVideoStorage: multer.StorageEngine = {
     });
     file.stream.on("limit", () => {
       truncated = true;
-      writeStream.destroy(new Error("O vídeo excede o limite de 500 MB."));
+      writeStream.destroy(new ErroTamanhoFicheiro(file.originalname, file.mimetype));
     });
     file.stream.on("error", (err) => writeStream.destroy(err));
     file.stream.pipe(writeStream);
@@ -254,7 +258,7 @@ const streamingVideoStorage: multer.StorageEngine = {
       }
       if (truncated) {
         void fs.promises.unlink(inputTempPath).catch(() => undefined);
-        cb(new Error("O vídeo excede o limite de 500 MB."));
+        cb(new ErroTamanhoFicheiro(file.originalname, file.mimetype));
         return;
       }
 
@@ -314,6 +318,11 @@ const streamingVideoStorage: multer.StorageEngine = {
 
 const hybridStorage: multer.StorageEngine = {
   _handleFile: (req, file, cb) => {
+    // O multer aborta com «LIMIT_FILE_SIZE» sem dizer qual foi o ficheiro (e o seguinte já pode ter começado): guarda-se aqui o que rebentou o limite
+    file.stream.once("limit", () => {
+      const u = (req as any).__upload as { n: number; excedeu?: { nome: string; mime: string; n: number } } | undefined;
+      if (u && !u.excedeu) u.excedeu = { nome: file.originalname, mime: file.mimetype, n: u.n };
+    });
     if (file.mimetype.startsWith("video/")) {
       streamingVideoStorage._handleFile(req, file, cb);
       return;
@@ -337,22 +346,58 @@ const hybridStorage: multer.StorageEngine = {
 
 const upload = multer({
   storage: hybridStorage,
-  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES, files: 10 },
-  fileFilter: (_req, file, cb) => {
+  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES, files: MAX_FICHEIROS },
+  fileFilter: (req, file, cb) => {
+    // Regista o ficheiro que está a ser lido: se o limite de tamanho rebentar, é este (o multer não diz o nome)
+    const estado = ((req as any).__upload ??= { n: 0, nome: "", mime: "" }) as { n: number; nome: string; mime: string };
+    estado.n++; estado.nome = file.originalname; estado.mime = file.mimetype;
     if (ALLOWED_MIME.has(file.mimetype)) return cb(null, true);
     cb(new ErroTipoFicheiro(file.originalname, /^image\/hei[cf]/i.test(file.mimetype) || /\.hei[cf]$/i.test(file.originalname)));
   },
 });
 
-/** Tipo recusado → 415 em português (em vez do erro genérico «Erro interno.»); os outros erros seguem para o tratador global como sempre. */
+/** «O vídeo "x" tem cerca de 620 MB e o limite é 500 MB.» (o tamanho só quando é fiável: um único ficheiro no pedido). */
+function textoTamanho(req: { headers: Record<string, unknown> }, nome: string, mime: string, nFicheiros: number): string {
+  const cl = Number(req.headers["content-length"]);
+  const tipo = mime.startsWith("video/") ? "O vídeo" : mime.startsWith("image/") ? "A imagem" : "O ficheiro";
+  if (nFicheiros === 1 && Number.isFinite(cl) && cl > 0) {
+    const mb = Math.max(LIMITE_MB + 1, Math.round((cl - 1024) / (1024 * 1024)));   // menos o cabeçalho multipart; nunca abaixo do limite
+    return `${tipo} "${nomeCurto(nome)}" tem cerca de ${mb} MB e o limite é ${LIMITE_MB} MB.`;
+  }
+  return `${tipo} "${nomeCurto(nome)}" é maior do que o limite de ${LIMITE_MB} MB.`;
+}
+
+/**
+ * Erros ao ler o envio → respostas em português, sem detalhes internos (o log do servidor guarda só o código, sem nomes de ficheiros):
+ *  tipo recusado → 415; ficheiro acima do limite → 413; demasiados ficheiros, campo inesperado ou envio mal formado → 400;
+ *  pedido interrompido pelo cliente → sem resposta nem ruído. Tudo o resto segue para o tratador global (500) como sempre.
+ */
 const receberFicheiros: RequestHandler = (req, res, next) => {
-  upload.array("files", 10)(req, res, (err?: unknown) => {
-    if (err instanceof ErroTipoFicheiro) {
-      (req as any).log?.warn({ rota: "/upload", codigo: err.codigo }, "Ficheiro recusado: tipo não suportado");
-      if (!res.headersSent) res.status(415).json({ error: err.message, codigo: err.codigo, ficheiro: err.ficheiro.slice(0, 120) });
+  upload.array("files", MAX_FICHEIROS)(req, res, (err?: unknown) => {
+    if (!err) { next(); return; }
+    const e = err as { code?: string; message?: string; field?: string };
+    const responder = (status: number, corpo: Record<string, unknown>, aviso: string) => {
+      (req as any).log?.warn({ rota: "/upload", codigo: corpo.codigo, status }, aviso);
+      if (!res.headersSent) res.status(status).json(corpo);
+    };
+    if (err instanceof ErroTipoFicheiro) { responder(415, { error: err.message, codigo: err.codigo, ficheiro: err.ficheiro.slice(0, 120) }, "Ficheiro recusado: tipo não suportado"); return; }
+    if (e.message === "Request aborted" || e.code === "ECONNRESET" || e.code === "ECONNABORTED" || !res.socket || res.socket.destroyed) {
+      (req as any).log?.info({ rota: "/upload" }, "Envio interrompido pelo cliente");
       return;
     }
-    next(err as Error | undefined);
+    if (err instanceof ErroTamanhoFicheiro || e.code === "LIMIT_FILE_SIZE") {
+      const u = (req as any).__upload as { excedeu?: { nome: string; mime: string; n: number } } | undefined;
+      const nome = err instanceof ErroTamanhoFicheiro ? err.ficheiro : (u?.excedeu?.nome ?? "");
+      const mime = err instanceof ErroTamanhoFicheiro ? err.mime : (u?.excedeu?.mime ?? "");
+      responder(413, { error: textoTamanho(req, nome, mime, u?.excedeu?.n ?? 0), codigo: "ficheiro_demasiado_grande", ficheiro: nomeCurto(nome).slice(0, 120), limiteMb: LIMITE_MB }, "Ficheiro recusado: acima do limite de tamanho");
+      return;
+    }
+    if (e.code === "LIMIT_FILE_COUNT") { responder(400, { error: `Podes enviar no máximo ${MAX_FICHEIROS} ficheiros de cada vez.`, codigo: "demasiados_ficheiros" }, "Envio recusado: demasiados ficheiros"); return; }
+    if (e.code === "LIMIT_UNEXPECTED_FILE" || (typeof e.code === "string" && e.code.startsWith("LIMIT_")) || /multipart|boundary|end of form|malformed/i.test(String(e.message ?? ""))) {
+      responder(400, { error: "Não foi possível ler o envio. Atualiza a página e tenta novamente.", codigo: "envio_invalido" }, "Envio recusado: pedido inválido");
+      return;
+    }
+    next(err as Error);
   });
 };
 

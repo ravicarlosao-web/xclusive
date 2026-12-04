@@ -3,6 +3,7 @@
  * A pessoa nunca vê códigos HTTP («HTTP 401 Unauthorized: …») nem textos técnicos («Failed to fetch», «Dados inválidos»): só português claro.
  * Mensagens do servidor (já em português e pensadas para a pessoa, ex.: «Tens de ter pelo menos 18 anos…») passam; o resto traduz-se por estado.
  */
+import { LIMITE_UPLOAD_MB } from '@/lib/limitesUpload';
 export type ContextoErro = 'login' | 'geral';
 
 export const MSG_ERRO = {
@@ -16,7 +17,7 @@ export const MSG_ERRO = {
   semPermissao: 'Não tens permissão para fazer isto.',
   generica: 'Não foi possível concluir. Tenta novamente.',
   tipoFicheiro: 'Este tipo de ficheiro não é suportado. Usa fotos (JPG, PNG, WEBP, GIF) ou vídeos (MP4, MOV, WEBM).',
-  ficheiroGrande: 'O ficheiro é demasiado grande. O máximo são 500 MB por ficheiro.',
+  ficheiroGrande: `Os ficheiros são demasiado grandes para enviar de uma vez. Envia menos ficheiros ou ficheiros mais pequenos (máximo ${LIMITE_UPLOAD_MB} MB cada).`,
 } as const;
 
 /** Textos que denunciam um erro técnico (nunca se mostram). */

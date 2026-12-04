@@ -27,6 +27,8 @@ import { QuemPodeEscrever, ContasBloqueadas } from '@/components/mensagens/Priva
 import { useTema } from '@/hooks/useTema';
 import { cn } from '@/lib/utils';
 import { enviarImagem } from '@/lib/uploadImagem';
+import { avisoFicheiroGrande } from '@/lib/limitesUpload';
+import { mensagemDeErro } from '@/lib/erroApi';
 import { InstalarAppDefinicoes } from '@/components/shared/PwaAvisos';
 
 const SECCOES = [
@@ -104,6 +106,8 @@ export default function Settings() {
       toast({ variant: 'destructive', title: 'Seleciona uma imagem (JPG, PNG, WEBP, GIF)' });
       return;
     }
+    const grande = avisoFicheiroGrande(file);   // acima do limite: recusa logo, sem enviar nada
+    if (grande) { toast({ variant: 'destructive', title: 'Foto demasiado grande', description: grande }); return; }
 
     setIsUploadingAvatar(true);
     try {
@@ -125,7 +129,8 @@ export default function Settings() {
       toast({ title: 'Foto de perfil atualizada!' });
     } catch (err) {
       console.error(err);
-      toast({ variant: 'destructive', title: 'Erro ao atualizar foto de perfil' });
+      const st = (err as { status?: number } | null)?.status;
+      toast({ variant: 'destructive', title: 'Erro ao atualizar foto de perfil', ...(st === 413 || st === 415 ? { description: mensagemDeErro(err) } : {}) });   // só as recusas de tamanho/tipo explicam a causa
     } finally {
       setIsUploadingAvatar(false);
     }

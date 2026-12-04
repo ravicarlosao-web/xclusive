@@ -26,6 +26,7 @@ import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
 import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
 import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
 import { mensagemDeErro } from '@/lib/erroApi';
+import { avisoFicheiroGrande, LIMITE_UPLOAD_MB, MAX_FICHEIROS_UPLOAD, tamanhoEmMb } from '@/lib/limitesUpload';
 import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunhoPublicar';
 
 interface CreatePostModalProps {
@@ -51,8 +52,8 @@ interface MediaFile {
   height?: number;
 }
 
-const MAX_FILES = 10;
-const MAX_SIZE_MB = 500;
+const MAX_FILES = MAX_FICHEIROS_UPLOAD;
+const MAX_SIZE_MB = LIMITE_UPLOAD_MB;
 const MAX_TEXTO = 2200;
 
 function formatFileSize(bytes: number) {
@@ -311,8 +312,9 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         recusar(f, 'Não é uma foto nem um vídeo.', `"${f.name}" não é suportado. Usa imagens ou vídeos.`);
         return false;
       }
-      if (f.size > MAX_SIZE_MB * 1024 * 1024) {
-        recusar(f, `Passa o limite de ${MAX_SIZE_MB} MB.`, `"${f.name}" é demasiado grande. Máximo ${MAX_SIZE_MB}MB.`);
+      const grande = avisoFicheiroGrande(f);
+      if (grande) {
+        recusar(f, `tem ${tamanhoEmMb(f.size)} e o limite é ${MAX_SIZE_MB} MB.`, grande);   // recusado AQUI: o ficheiro nem chega a ser enviado
         return false;
       }
       return true;
@@ -433,9 +435,9 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         // ENCAIXE-PR-RASCUNHO (implementado): sessão expirada (401 sem renovação possível) → guarda o rascunho da conta; o login leva de volta aqui.
         if (err instanceof ErroEnvio && err.tipo === 'sessao') guardarRascunhoAgora();
         let texto = textoDoErroEnvio(err);
-        if (err instanceof ErroEnvio && err.status === 415) {   // tipo recusado: tira esse ficheiro da seleção (os restantes ficam) e diz qual foi
+        if (err instanceof ErroEnvio && (err.status === 415 || err.status === 413)) {   // tipo recusado ou ficheiro acima do limite: tira esse ficheiro da seleção (os restantes ficam) e diz qual foi
           const nome = typeof err.data?.ficheiro === 'string' ? err.data.ficheiro : '';
-          const i = mediaFiles.findIndex(m => m.file.name === nome);
+          const i = mediaFiles.findIndex(m => m.file.name === nome || (nome.endsWith('…') && m.file.name.startsWith(nome.slice(0, -1))));
           if (i >= 0) { removeFile(i); setRecusados(prev => [...prev, { nome, motivo: texto }]); }
         }
         setUploadStage('error');
