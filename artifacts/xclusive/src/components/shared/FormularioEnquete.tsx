@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,7 +16,11 @@ const grupo = (ativo: boolean) => cn(
 );
 
 /** Formulário de criação da enquete: pergunta, 2 a 4 opções (até 60 caracteres), duração (1, 3 ou 7 dias) e quem pode votar. */
-export function FormularioEnquete({ aPublicar, onPublicar }: { aPublicar: boolean; onPublicar: (d: DadosEnquete) => void }) {
+export function FormularioEnquete({ aPublicar, onPublicar, idFormulario, semBotao, aoValidar }: {
+  aPublicar: boolean; onPublicar: (d: DadosEnquete) => void;
+  /** Assistente de publicar: o botão «Publicar enquete» vive no rodapé fixo (atributo `form`), por isso o formulário perde o seu. `aoValidar` diz ao rodapé se pode ligar. */
+  idFormulario?: string; semBotao?: boolean; aoValidar?: (valida: boolean) => void;
+}) {
   const [pergunta, setPergunta] = useState('');
   const [opcoes, setOpcoes] = useState<string[]>(['', '']);
   const [dias, setDias] = useState<1 | 3 | 7>(1);
@@ -26,10 +30,12 @@ export function FormularioEnquete({ aPublicar, onPublicar }: { aPublicar: boolea
   const repetidas = useMemo(() => new Set(limpas.filter(Boolean).map(chave)).size !== limpas.filter(Boolean).length, [limpas]);
   const valida = pergunta.trim().length > 0 && limpas.length >= 2 && limpas.every((o) => o.length > 0) && !repetidas;
 
+  useEffect(() => { aoValidar?.(valida); }, [valida, aoValidar]);
+
   const mudar = (i: number, v: string) => setOpcoes((os) => os.map((o, k) => (k === i ? v.slice(0, MAX_OPCAO) : o)));
 
   return (
-    <form className="flex flex-col gap-5 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (valida && !aPublicar) onPublicar({ pergunta: pergunta.trim(), opcoes: limpas, duracaoDias: dias, audiencia }); }} data-testid="enquete-formulario">
+    <form id={idFormulario} className="flex flex-col gap-5 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (valida && !aPublicar) onPublicar({ pergunta: pergunta.trim(), opcoes: limpas, duracaoDias: dias, audiencia }); }} data-testid="enquete-formulario">
       <div className="flex flex-col gap-2">
         <label htmlFor="enquete-pergunta" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pergunta</label>
         <Textarea id="enquete-pergunta" value={pergunta} onChange={(e) => setPergunta(e.target.value.slice(0, MAX_PERGUNTA))} maxLength={MAX_PERGUNTA} placeholder="Faz uma pergunta"
@@ -73,9 +79,11 @@ export function FormularioEnquete({ aPublicar, onPublicar }: { aPublicar: boolea
         </div>
       </div>
 
-      <Button type="submit" disabled={!valida || aPublicar} className="min-h-[44px] rounded-xl bg-primary/10 font-bold text-primary hover:bg-primary/20" data-testid="enquete-publicar">
-        {aPublicar ? 'A publicar…' : 'Publicar enquete'}
-      </Button>
+      {!semBotao && (
+        <Button type="submit" disabled={!valida || aPublicar} className="min-h-[44px] rounded-xl bg-primary/10 font-bold text-primary hover:bg-primary/20" data-testid="enquete-publicar">
+          {aPublicar ? 'A publicar…' : 'Publicar enquete'}
+        </Button>
+      )}
     </form>
   );
 }
