@@ -47,7 +47,7 @@ export default function EsquecestePassword() {
       });
       if (res.status === 202) { setSubmitted(true); return; }
       if (res.status === 400) { setErro('Insere um email válido.'); return; }
-      setErro(mensagemDeErro({ status: res.status }));
+      setErro(mensagemDeErro({ status: res.status, data: await res.json().catch(() => null), headers: res.headers }));
     } catch (e) {
       setErro(mensagemDeErro(e));
     }

@@ -8,6 +8,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger, serializarErro } from "./lib/logger";
+import { responder429 } from "./lib/limitesAuth";
 import { verifyToken } from "./lib/auth";
 
 const app: Express = express();
@@ -106,21 +107,17 @@ app.use(
 );
 
 // ─── Rate limiting ────────────────────────────────────────────────────────────
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 10,
-  message: { error: "Demasiadas tentativas de login. Tenta novamente em 15 minutos." },
-  standardHeaders: true,
-  legacyHeaders: false,
+// Login, registo e recuperação: os limites a sério (por IP real e por conta/email, só falhas no login, só pedidos válidos no registo) estão em lib/limitesAuth.ts, na BD.
+// Aqui ficam só TETOS contra inundações (em memória, por IP, contam todos os pedidos): muito acima do uso de uma rede móvel partilhada.
+const tetoInundacao = (windowMs: number, max: number) => rateLimit({
+  windowMs, max, standardHeaders: true, legacyHeaders: false,
+  handler: (req, res) => {
+    const fim = (req as unknown as { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime?.getTime() ?? Date.now() + windowMs;
+    responder429(res, Math.max(1, Math.ceil((fim - Date.now()) / 1000)));
+  },
 });
-
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hora
-  max: 5,
-  message: { error: "Demasiados registos a partir deste IP. Tenta novamente em 1 hora." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+const loginLimiter = tetoInundacao(15 * 60 * 1000, 600);      // 600 pedidos de login / 15 min / IP
+const registerLimiter = tetoInundacao(60 * 60 * 1000, 200);   // 200 pedidos de registo / hora / IP (válidos ou não)
 
 // Login com o Google: entrar 10 por IP em 15 minutos (como o login); criar conta 5 por hora (como o registo); nonce, ligar/desligar e leitura com limites próprios.
 const googleEntrarLimiter = rateLimit({
@@ -152,14 +149,8 @@ const googleConfigLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Recuperação de palavra-passe: 5 pedidos por IP em 15 minutos; redefinir: 10 tentativas por IP em 15 minutos.
-const esqueciLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { error: "Demasiados pedidos de recuperação. Tenta novamente dentro de 15 minutos." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Recuperação de palavra-passe: teto de inundação (100/15 min/IP, abaixo) + 30/hora por IP na BD (lib/limitesAuth.ts); redefinir: 10 tentativas por IP em 15 minutos.
+const esqueciLimiter = tetoInundacao(15 * 60 * 1000, 100);   // 100 pedidos de recuperação / 15 min / IP (o limite a sério, 30/hora, está em lib/limitesAuth.ts)
 const redefinirLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,

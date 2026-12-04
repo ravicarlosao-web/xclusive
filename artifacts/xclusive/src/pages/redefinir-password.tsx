@@ -45,7 +45,7 @@ export default function RedefinirPassword() {
       const j = await res.json().catch(() => null);
       if (res.status === 400 && j?.codigo === 'token_invalido') { setTokenInvalido(true); return; }
       if (res.status === 400) { setErro('A palavra-passe não é válida. Usa entre 8 e 128 caracteres.'); return; }
-      setErro(mensagemDeErro({ status: res.status }));
+      setErro(mensagemDeErro({ status: res.status, data: j, headers: res.headers }));
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {

@@ -23,6 +23,7 @@ import { MSG_CONTA_BANIDA, identificadorBloqueado } from "../lib/banimento";
 import { mensagemContaEncerrada, CODIGO_CONTA_ENCERRADA, utilizadorAtivo } from "../lib/encerramento";
 import { emailLegal } from "../lib/contactos";
 import { logger } from "../lib/logger";
+import { LIMITES_AUTH, chaveEmailAuth, chaveIpAuth, segundosBloqueadoAuth, registarFalhaAuth, limparFalhasAuth, consumirAuth, responder429, avisarSeSemIpReal } from "../lib/limitesAuth";
 import { enviarEmail, lerConfigEmail, urlPublico } from "../lib/email";
 import { emailRecuperacao, emailPasswordAlterada, emailVerificacao } from "../lib/emailsConta";
 import { criarTokenRecuperacao, consumirTokenRecuperacao, invalidarTokensRecuperacao, pedidosNaUltimaHora, tokenComFormato, MAX_EMAILS_POR_ENDERECO_HORA, criarTokenVerificacao, consumirTokenVerificacao, verificacoesNaUltimaHora, segundosAteReenvio, descartarToken } from "../lib/tokensEmail";
@@ -231,6 +232,13 @@ router.post("/auth/register", validate(registerSchema), async (req, res): Promis
     return;
   }
 
+  // Limites do registo: SÓ os pedidos válidos que chegam aqui (a validação acima, 400, não gasta quota). 20/hora por IP real e 5/hora por email.
+  avisarSeSemIpReal(req);
+  {
+    const [porIp, porEmail] = await Promise.all([consumirAuth(LIMITES_AUTH.registoIp, chaveIpAuth(req)), consumirAuth(LIMITES_AUTH.registoEmail, chaveEmailAuth(emailN))]);
+    if (!porIp.permitido || !porEmail.permitido) { responder429(res, Math.max(porIp.segundos, porEmail.segundos)); return; }
+  }
+
   try {
     // Email banido (ou variante normalizada): recusa genérica, sem dizer porquê. Antes de bcrypt e de qualquer escrita; uma só
     // consulta indexada, como as outras recusas deste ponto. Sem BAN_HASH_PEPPER a verificação fica desligada (aviso seguro).
@@ -330,6 +338,12 @@ router.post("/auth/login", validate(loginSchema), async (req, res): Promise<void
     // REGRA: compara lower(users.email) com o identificador já em minúsculas — funciona com emails guardados com maiúsculas
     // (contas antigas), antes e depois de qualquer correção de dados, e nunca bloqueia uma conta existente.
     const ident = normalizarEmailConta(email);
+    // Limites do login: só as falhas contam. Verifica-se o bloqueio ANTES de tudo (igual para contas que existem e que não existem: a chave é o SHA-256 do que foi escrito).
+    avisarSeSemIpReal(req);
+    const chaveConta = chaveEmailAuth(ident), chaveIp = chaveIpAuth(req);
+    const espera = await segundosBloqueadoAuth([{ tipo: LIMITES_AUTH.loginConta.tipo, chave: chaveConta }, { tipo: LIMITES_AUTH.loginIp.tipo, chave: chaveIp }]);
+    if (espera > 0) { responder429(res, espera); return; }
+    const falhou = () => Promise.all([registarFalhaAuth(LIMITES_AUTH.loginConta, chaveConta), registarFalhaAuth(LIMITES_AUTH.loginIp, chaveIp)]);
     const [[byEmail], [byUsername]] = await Promise.all([
       db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${ident}`).orderBy(usersTable.id).limit(1),
       db.select().from(usersTable).where(sql`lower(${usersTable.username}) = ${ident}`).orderBy(usersTable.id).limit(1),
@@ -342,15 +356,18 @@ router.post("/auth/login", validate(loginSchema), async (req, res): Promise<void
       // latência ao caminho de "password errada" (onde comparePassword é sempre
       // invocado). Sem isto, a ausência do compare seria detectável por timing.
       await comparePassword(password, DUMMY_HASH);
+      await falhou();
       res.status(401).json({ error: "Credenciais inválidas" });
       return;
     }
 
     const valid = await comparePassword(password, user.passwordHash);
     if (!valid) {
+      await falhou();
       res.status(401).json({ error: "Credenciais inválidas" });
       return;
     }
+    await limparFalhasAuth(LIMITES_AUTH.loginConta.tipo, chaveConta);   // login certo: não gasta quota e apaga as falhas da conta
 
     // Conta suspensa: SÓ depois de a password estar certa (quem não a sabe não descobre que a conta existe
     // nem o seu estado). Sem token, sem sessão, sem cookie.
@@ -435,7 +452,11 @@ async function processarRecuperacao(emailN: string, ip: string): Promise<void> {
   if (!r.ok) logger.warn({ motivo: r.motivo }, "Recuperação de palavra-passe: o email não foi enviado");
 }
 
-router.post("/auth/esqueci-password", validate(esqueciSchema), (req, res): void => {
+router.post("/auth/esqueci-password", validate(esqueciSchema), async (req, res): Promise<void> => {
+  // Limite por IP (30/hora, na BD) ANTES de responder: igual para qualquer email, por isso nada revela se a conta existe. Os 3/hora por email continuam em processarRecuperacao.
+  avisarSeSemIpReal(req);
+  const lim = await consumirAuth(LIMITES_AUTH.recuperarIp, chaveIpAuth(req));
+  if (!lim.permitido) { responder429(res, lim.segundos); return; }
   // Resposta SEMPRE igual (202) e imediata: a existência da conta não se revela, nem pelo tempo. O trabalho corre depois.
   const emailN = normalizarEmailConta(req.body.email), ip = (req.ip ?? "").slice(0, 45);
   res.status(202).json({ mensagem: MSG_RECUPERACAO });
