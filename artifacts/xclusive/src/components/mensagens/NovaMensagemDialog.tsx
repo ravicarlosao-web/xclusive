@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUserFollowing, useCreateConversation, getGetConversationsQueryKey, type Conversation, type UserSummary } from '@workspace/api-client-react';
+import { marcarVeioDaLista, usarCamadaVoltar } from './camadasHistorico';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
@@ -21,6 +22,8 @@ export function NovaMensagemDialog({ open, onClose, conversas }: { open: boolean
   const [termo, setTermo] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const criar = useCreateConversation();
+  // Voltar (Android/iPhone) fecha este diálogo antes de sair da lista
+  const camada = usarCamadaVoltar(open, () => { setTermo(''); setErro(null); onClose(); });
 
   const username = user?.username ?? '';
   const { data, isLoading, isError, refetch } = useQuery({
@@ -44,7 +47,8 @@ export function NovaMensagemDialog({ open, onClose, conversas }: { open: boolean
       if (!existente) void queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() });
       setTermo('');
       onClose();
-      setLocation(`/mensagens/${id}`);
+      marcarVeioDaLista();
+      if (camada.consumir()) setLocation(`/mensagens/${id}`, { replace: true }); else setLocation(`/mensagens/${id}`);   // substitui a entrada da camada: não fica nenhuma presa
     } catch (e) {
       // 403 mensagens_restritas e 404 trazem o texto do servidor; o resto, o genérico
       const st = (e as { status?: number } | null)?.status;

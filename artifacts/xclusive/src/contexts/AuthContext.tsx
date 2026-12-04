@@ -1,5 +1,6 @@
 import { consumirDestinoDepoisDoLogin } from '@/lib/voltarDepoisLogin';
 import { apagarRascunho } from '@/lib/rascunhoPublicar';
+import { apagarTodosPendentes } from '@/components/mensagens/pendentes';
 import { createContext, useContext, ReactNode, useEffect, useState, useCallback } from 'react';
 import { useLocation } from 'wouter';
 import {
@@ -1076,6 +1077,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error('Logout failed:', err);
     } finally {
       apagarRascunho();   // o rascunho de publicação não sobrevive à saída da conta
+      apagarTodosPendentes();   // nem as mensagens por enviar
       setToken(null);
       setMockUser(null);
       setIsMockMode(false);

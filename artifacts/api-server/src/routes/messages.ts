@@ -1,5 +1,5 @@
 import { eContaAdmin } from "../lib/contasPublicas";
-import { Router, type Response } from "express";
+import { Router, type RequestHandler, type Response } from "express";
 import { db, conversationsTable, conversationParticipantsTable, messagesTable, usersTable, messageTipsTable, reportsTable } from "@workspace/db";
 import { eq, and, sql, desc, asc, inArray, lt, gt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -396,7 +396,35 @@ router.patch("/conversations/:id/read", requireAuth, async (req: AuthRequest, re
 });
 
 // Enviar mensagem
-router.post("/conversations/:id/messages", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+/**
+ * Reenvio seguro de mensagens: o cliente gera um identificador por mensagem (cabeçalho `Idempotency-Key`, 8–64 letras, números, «-» e «_»).
+ * Se o pedido chega duas vezes (a ligação caiu depois de o servidor gravar e o cliente reenvia), a segunda devolve a MESMA mensagem (200) em vez de criar outra.
+ * Sem migração: memória do processo, 15 minutos, no máximo 5000 entradas. O cliente confirma também pela conversa (mensagens novas), por isso um reinício do servidor
+ * no meio não duplica. Sem o cabeçalho nada muda.
+ */
+const ENVIOS_RECENTES = new Map<string, { em: number; corpo?: unknown }>();
+const VALIDADE_ENVIO_MS = 15 * 60_000;
+const MAX_ENVIOS_RECENTES = 5000;
+const idempotenciaEnvio: RequestHandler = (req, res, next) => {
+  const chave = req.header("idempotency-key");
+  if (!chave || !/^[A-Za-z0-9_-]{8,64}$/.test(chave)) { next(); return; }
+  const agora = Date.now();
+  if (ENVIOS_RECENTES.size >= MAX_ENVIOS_RECENTES) for (const [k, v] of ENVIOS_RECENTES) { if (agora - v.em > VALIDADE_ENVIO_MS || ENVIOS_RECENTES.size >= MAX_ENVIOS_RECENTES) ENVIOS_RECENTES.delete(k); else break; }
+  const k = `${(req as AuthRequest).userId}:${req.params.id}:${chave}`;
+  const antes = ENVIOS_RECENTES.get(k);
+  if (antes && agora - antes.em <= VALIDADE_ENVIO_MS) {
+    if (antes.corpo) { res.status(200).json(antes.corpo); return; }
+    res.status(409).json({ error: "A mensagem já está a ser enviada.", codigo: "envio_em_curso" }); return;
+  }
+  const entrada: { em: number; corpo?: unknown } = { em: agora };
+  ENVIOS_RECENTES.set(k, entrada);
+  const json = res.json.bind(res);
+  (res as any).json = (corpo: unknown) => { if (res.statusCode === 201) entrada.corpo = corpo; else ENVIOS_RECENTES.delete(k); return json(corpo); };
+  res.on("close", () => { if (!entrada.corpo) ENVIOS_RECENTES.delete(k); });
+  next();
+};
+
+router.post("/conversations/:id/messages", requireAuth, idempotenciaEnvio, async (req: AuthRequest, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "ID inválido" }); return; }
 

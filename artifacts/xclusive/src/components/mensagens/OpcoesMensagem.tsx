@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Flag, MoreHorizontal } from 'lucide-react';
+import { depoisDasCamadas, usarCamadaVoltar } from './camadasHistorico';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 const PRESSAO_LONGA_MS = 500;
@@ -11,6 +12,7 @@ const PRESSAO_LONGA_MS = 500;
  */
 export function OpcoesMensagem({ children, onDenunciar }: { children: React.ReactNode; onDenunciar: (gatilho: HTMLElement | null) => void }) {
   const [aberto, setAberto] = useState(false);
+  usarCamadaVoltar(aberto, () => setAberto(false));   // voltar fecha o menu antes de sair da conversa
   const botao = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abriuDialogo = useRef(false);
@@ -34,7 +36,7 @@ export function OpcoesMensagem({ children, onDenunciar }: { children: React.Reac
         <DropdownMenuContent align="start" className="w-56"
           onCloseAutoFocus={(e) => { if (abriuDialogo.current) { e.preventDefault(); abriuDialogo.current = false; } }}>
           <DropdownMenuItem data-testid="msg-denunciar" className="min-h-[44px] gap-2"
-            onSelect={() => { abriuDialogo.current = true; onDenunciar(botao.current); }}>
+            onSelect={() => { abriuDialogo.current = true; setAberto(false); depoisDasCamadas(() => onDenunciar(botao.current)); }}>
             <Flag className="h-4 w-4 text-destructive" aria-hidden="true" /> Denunciar mensagem
           </DropdownMenuItem>
         </DropdownMenuContent>
