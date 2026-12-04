@@ -20,7 +20,7 @@ export const MSG_ERRO = {
 /** Textos que denunciam um erro técnico (nunca se mostram). */
 const TECNICO = /HTTP\s*\d{3}|Unauthorized|Forbidden|Bad Request|Not Found|Internal Server|Gateway|Failed to fetch|NetworkError|Load failed|AbortError|TypeError|ApiError|SyntaxError|Dados inválidos|Invalid input|Too (big|small)|<\/?html|undefined|\[object|\bnull\b|ECONN|ETIMEDOUT/i;
 
-interface ErroDaApi { status?: number; name?: string; message?: string; data?: { error?: unknown } | null; response?: { status?: number }; tempoEsgotado?: boolean }
+interface ErroDaApi { status?: number; name?: string; message?: string; data?: { error?: unknown; esperarSegundos?: unknown } | null; response?: { status?: number }; headers?: { get?: (nome: string) => string | null } | null; tempoEsgotado?: boolean }
 
 /** Erro de «tempo esgotado» criado pelos ecrãs (ex.: registo com limite de 20 s). */
 export class TempoEsgotadoError extends Error { readonly tempoEsgotado = true; constructor() { super('tempo esgotado'); this.name = 'TempoEsgotadoError'; } }
@@ -28,6 +28,23 @@ export class TempoEsgotadoError extends Error { readonly tempoEsgotado = true; c
 function textoDoServidor(e: ErroDaApi): string | null {
   const t = e.data?.error;
   return typeof t === 'string' && t.trim() !== '' && t.length <= 200 && !TECNICO.test(t) ? t : null;
+}
+
+/** «1 minuto», «15 minutos», «2 horas»: o mesmo arredondamento do servidor (lib/limitesAuth.ts). */
+export function textoEspera(segundos: number): string {
+  const min = Math.max(1, Math.ceil(segundos / 60));
+  if (min === 1) return '1 minuto';
+  if (min <= 90) return `${min} minutos`;
+  const h = Math.ceil(min / 60);
+  return h === 1 ? '1 hora' : `${h} horas`;
+}
+
+/** Segundos de espera de um 429: `esperarSegundos` do corpo ou o cabeçalho `Retry-After`; `null` se não vier nenhum. */
+function esperaDe(e: ErroDaApi): number | null {
+  const d = e.data?.esperarSegundos;
+  if (typeof d === 'number' && Number.isFinite(d) && d > 0) return d;
+  const h = Number(e.headers?.get?.('retry-after') ?? NaN);
+  return Number.isFinite(h) && h > 0 ? h : null;
 }
 
 export function mensagemDeErro(err: unknown, contexto: ContextoErro = 'geral'): string {
@@ -40,7 +57,7 @@ export function mensagemDeErro(err: unknown, contexto: ContextoErro = 'geral'): 
   }
   if (estado === 401) return contexto === 'login' ? MSG_ERRO.credenciais : MSG_ERRO.sessao;
   if (estado === 408 || estado === 504) return MSG_ERRO.tempo;
-  if (estado === 429) return MSG_ERRO.demasiadosPedidos;
+  if (estado === 429) { const s = esperaDe(e); return s ? `Demasiadas tentativas. Tenta novamente daqui a ${textoEspera(s)}.` : MSG_ERRO.demasiadosPedidos; }
   if (estado >= 500) return MSG_ERRO.servidor;
   if (estado === 403) return textoDoServidor(e) ?? MSG_ERRO.semPermissao;
   if (estado === 400 || estado === 409 || estado === 422 || estado === 404) return textoDoServidor(e) ?? (estado === 404 ? MSG_ERRO.generica : MSG_ERRO.dadosInvalidos);
