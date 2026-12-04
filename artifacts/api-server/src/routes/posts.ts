@@ -15,7 +15,7 @@ import {
 import { postsComInfracaoAtiva } from "../lib/infracoesMais18";
 import { getCommissionRate, CommissionNotConfiguredError } from "../lib/commission";
 import { bloquearUtilizadores, comissaoParaCobranca } from "../lib/bloqueioSaldo";
-import { lerFeed, lerFiltro } from "../lib/feed";
+import { lerFeed, lerFiltro, lerCursor } from "../lib/feed";
 import { bloqueadoEntre } from "../lib/permissaoMensagem";
 import { erroSeguro } from "../lib/erroSeguro";
 import { criarEnquete, validarNovaEnquete, lerEnquetesEmLote, votar, EnqueteErro, MSG_ENQUETE } from "../lib/enquetes";
@@ -62,8 +62,11 @@ router.get("/feed", requireAuth, async (req: AuthRequest, res): Promise<void> =>
   // Separador: tudo (por omissão, como antes) | seguindo | para-ti | em-alta. Uma só chamada por separador.
   const filtro = lerFiltro(req.query.filtro);
   if (!filtro) { res.status(400).json({ error: "Filtro inválido." }); return; }
+  // Cursor (paginação estável, ver lib/feed.ts): opcional; sem ele o comportamento é o de sempre (page/limit).
+  const cursor = lerCursor(req.query.cursor, filtro);
+  if (cursor === "invalido") { res.status(400).json({ error: "Cursor inválido." }); return; }
   try {
-    res.json(await lerFeed({ userId, filtro, page, limit }));
+    res.json(await lerFeed({ userId, filtro, page, limit, cursor }));
   } catch (err) {
     req.log?.error(erroSeguro(err), "Erro ao carregar o feed");
     res.status(500).json({ error: "Erro interno." });

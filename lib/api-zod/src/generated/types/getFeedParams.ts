@@ -14,4 +14,9 @@ limit?: number;
  * Separador do feed: tudo (por omissão), seguindo, para-ti ou em-alta.
  */
 filtro?: GetFeedFiltro;
+/**
+ * Cursor opaco (campo nextCursor da resposta anterior) para a página SEGUINTE, estável mesmo que cheguem publicações novas. Só vale para o mesmo separador (senão 400). Sem cursor o pedido funciona como sempre (page/limit).
+ * @maxLength 300
+ */
+cursor?: string;
 };

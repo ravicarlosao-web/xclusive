@@ -839,13 +839,22 @@ paths:
             type: string
             enum: [tudo, seguindo, para-ti, em-alta]
             default: tudo
+        - name: cursor
+          in: query
+          required: false
+          description: "Cursor opaco (campo nextCursor da resposta anterior) para a página SEGUINTE, estável mesmo que cheguem publicações novas. Só vale para o mesmo separador (senão 400). Sem cursor o pedido funciona como sempre (page/limit)."
+          schema:
+            type: string
+            maxLength: 300
       responses:
         "200":
           description: Posts do feed
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PaginatedPosts"
+                $ref: "#/components/schemas/PaginatedFeed"
+        "400":
+          description: Filtro ou cursor inválido
 
   # POSTS
   /posts:
@@ -2897,6 +2906,26 @@ components:
         mais18:
           type: boolean
 
+    PaginatedFeed:
+      type: object
+      description: "Página do feed. Sem cursor traz também total e page (como sempre); com cursor só traz as publicações seguintes."
+      required: [posts, page, hasMore]
+      properties:
+        posts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+        total:
+          type: integer
+          description: "Só nos pedidos sem cursor."
+        page:
+          type: integer
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: string
+          nullable: true
+          description: "Cursor para a página seguinte; null quando não há mais."
     PaginatedPosts:
       type: object
       required: [posts, total, page, hasMore]

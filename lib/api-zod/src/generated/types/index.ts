@@ -109,6 +109,7 @@ export * from './notification';
 export * from './notificationTipo';
 export * from './okResposta';
 export * from './paginatedComments';
+export * from './paginatedFeed';
 export * from './paginatedMessages';
 export * from './paginatedMessagesRestricao';
 export * from './paginatedNotifications';
