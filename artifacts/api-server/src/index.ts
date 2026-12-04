@@ -15,6 +15,7 @@ import { avisarConfigEmail } from "./lib/email";
 import { avisoChaveTotp } from "./lib/totpCripto";
 import { avisoConfigKursipay } from "./lib/kursipay";
 import { garantirAmbienteArranque } from "./lib/ambienteArranque";
+import { verificarLimitesAuthArranque } from "./lib/limitesAuth";
 
 // Falhas não tratadas: regista (o hook do logger redige erros de BD: sem query nem parâmetros) e TERMINA com
 // código 1 após um pequeno atraso para o log sair; o PM2 reinicia. Nunca engole o erro e continua.
@@ -62,6 +63,9 @@ if (Number.isNaN(port) || port <= 0) {
 const server = app.listen(port, () => {
   logger.info({ port }, "Server listening");
 });
+
+// Limites de autenticação: teste de escrita por tipo de contador (transação revertida). Se falhar, grita «LIMITES DE AUTENTICAÇÃO COM FALHA» mas NÃO impede o arranque (há limitador em memória).
+void verificarLimitesAuthArranque().catch(() => { /* nunca impede o arranque */ });
 
 // Inicializar Socket.io (partilha a mesma porta do HTTP)
 initSocket(server);

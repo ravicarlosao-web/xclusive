@@ -1,6 +1,6 @@
 # Limites de pedidos do registo, login e recuperação de palavra-passe
 
-Código: `artifacts/api-server/src/lib/limitesAuth.ts` (+ tetos em `app.ts`). **Sem migração**: os contadores usam a tabela que já existe, `admin_login_controlo`, com tipos próprios (`lgc`, `lgi`, `rgi`, `rge`, `rci`; os do admin são `conta` e `ip`). Sobrevivem a `pm2 restart` e valem para todas as instâncias.
+Código: `artifacts/api-server/src/lib/limitesAuth.ts` (+ tetos em `app.ts`). Os contadores usam a tabela `admin_login_controlo`, com tipos próprios (`lgc`, `lgi`, `rgi`, `rge`, `rci`; os do admin são `conta` e `ip`). **Exige a migração `alargar_admin_login_controlo_tipos.sql`** (alarga o CHECK `admin_login_controlo_tipo_chk` aos 7 tipos; idempotente; reversão em `migrations-reversao/reverter_admin_login_controlo_tipos.sql`): sem ela a BD recusa os 5 tipos novos (erro 23514). Sobrevivem a `pm2 restart` e valem para todas as instâncias.
 
 ## Valores
 | Rota | O que conta | Limite | Bloqueio |
@@ -36,3 +36,8 @@ select tipo, count(*) from admin_login_controlo where tipo in ('lgc','lgi','rgi'
 delete from admin_login_controlo where tipo = 'lgc' and chave = encode(sha256(convert_to(lower(trim('pessoa@exemplo.com')), 'UTF8')), 'hex');
 ```
 Nota: um atacante que falhe 8 vezes o email de outra pessoa bloqueia essa conta durante 15 min (compromisso do limite por conta; a mitigação a seguir seria um desafio/captcha).
+
+## Se a BD recusar os contadores (sem falha silenciosa)
+- Cada falha de leitura/escrita regista um **ERRO** (`Limites de autenticação: a escrita ou leitura dos contadores na BD FALHOU…`, com `codigo` do Postgres, `operacao` e `suprimidos`; no máximo 1 por operação e por 10 s; nunca email, IP nem SQL) e o pedido é limitado por um contador **em memória** com os mesmos valores (por processo: perde-se num `pm2 restart`).
+- No arranque, a API grava e apaga uma linha de ensaio por tipo numa transação revertida. Se falhar, escreve `LIMITES DE AUTENTICAÇÃO COM FALHA` (log em nível error e no stderr) e arranca na mesma. Ver: `pm2 logs <api> | grep -E "LIMITES DE AUTENTICA|Limites de autentica"`.
+- Verificação SQL (só leitura): `select pg_get_constraintdef(oid) from pg_constraint where conname = 'admin_login_controlo_tipo_chk';` deve listar `conta, ip, lgc, lgi, rgi, rge, rci`.
