@@ -1,0 +1,40 @@
+/**
+ * Tipo REAL de um ficheiro enviado: lê os primeiros bytes («magic numbers»), sem confiar no nome nem no cabeçalho `Content-Type` do pedido.
+ * Só o /api/upload usa isto. Devolve a família e o tipo MIME certo, ou `heic` (formato de foto do iPhone, que o servidor não aceita), ou `null`.
+ */
+export type TipoReal =
+  | { familia: "imagem"; mime: "image/jpeg" | "image/png" | "image/gif" | "image/webp" }
+  | { familia: "video"; mime: "video/mp4" | "video/quicktime" | "video/webm" }
+  | { familia: "heic" };
+
+/** Bytes de cabeçalho suficientes para decidir (a «ftyp» do MP4/MOV/HEIC lê-se até ao byte 12 + marcas). */
+export const BYTES_CABECALHO = 32;
+
+export function detetarTipoReal(b: Buffer): TipoReal | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { familia: "imagem", mime: "image/jpeg" };
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { familia: "imagem", mime: "image/png" };
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.subarray(0, 6).toString("latin1"))) return { familia: "imagem", mime: "image/gif" };
+  if (b.length >= 12 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return { familia: "imagem", mime: "image/webp" };
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { familia: "video", mime: "video/webm" };
+  if (b.length >= 12 && b.subarray(4, 8).toString("latin1") === "ftyp") {
+    const marca = b.subarray(8, 12).toString("latin1");
+    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1|heif)$/.test(marca)) return { familia: "heic" };
+    if (marca === "qt  ") return { familia: "video", mime: "video/quicktime" };
+    return { familia: "video", mime: "video/mp4" };   // isom, mp41, mp42, avc1, M4V, 3gp… (o servidor recodifica sempre para MP4)
+  }
+  return null;
+}
+
+/** Erro de tipo: a rota responde 415 com esta mensagem em português (nunca o erro genérico). */
+export class ErroTipoFicheiro extends Error {
+  readonly status = 415;
+  readonly codigo = "tipo_nao_suportado";
+  constructor(readonly ficheiro: string, readonly heic: boolean) {
+    const nome = nomeCurto(ficheiro);
+    super(heic
+      ? `A foto "${nome}" está em formato HEIC/HEIF, que não é suportado. Converte-a para JPG (ou escolhe outra foto) e tenta de novo.`
+      : `O ficheiro "${nome}" não é uma imagem ou vídeo suportado. Usa JPG, PNG, WEBP, GIF, MP4, MOV ou WEBM.`);
+    this.name = "ErroTipoFicheiro";
+  }
+}
+function nomeCurto(n: string): string { const s = String(n ?? "").replace(/[\u0000-\u001f"]/g, "").trim(); return s.length > 60 ? s.slice(0, 57) + "…" : s || "sem nome"; }

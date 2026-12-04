@@ -5,14 +5,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { useCreatePost, getFreshAuthToken, executeTokenRefresh } from '@workspace/api-client-react';
+import { useCreatePost } from '@workspace/api-client-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { MobileDataWarningDialog } from './MobileDataWarningDialog';
 import {
   ImagePlus, MapPin, Lock, X, ChevronLeft, ChevronRight,
   Film, Upload, Hash, AtSign, Smile, Type,
   Clock, HardDrive, CheckCircle2, AlertCircle,
-  Video, RefreshCw, BarChart2
+  Video, RefreshCw, BarChart2, WifiOff
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -22,6 +23,10 @@ import { FormularioEnquete, type DadosEnquete } from './FormularioEnquete';
 import { UploadProgressCircle } from './UploadProgressCircle';
 import { ShellAssistente } from './publicar/ShellAssistente';
 import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
+import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
+import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
+import { mensagemDeErro } from '@/lib/erroApi';
+import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunhoPublicar';
 
 interface CreatePostModalProps {
   open: boolean;
@@ -93,77 +98,20 @@ function isLongVideo(m?: MediaFile): boolean {
   return (m.duration !== undefined && m.duration > 45) || m.file.size > 15 * 1024 * 1024;
 }
 
-/** Upload with real-time XMLHttpRequest progress, proactive token refresh, and 401 retry */
-async function uploadWithProgress(
-  url: string,
-  formData: FormData,
-  onProgress: (loaded: number, total: number) => void,
-  isRetry = false
-): Promise<{ files: { url: string; tipo: string }[] }> {
-  // Proactively fetch a 100% fresh token before starting the upload stream
-  const token = await getFreshAuthToken(true);
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    xhr.withCredentials = true;
-    if (token) {
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    }
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        onProgress(e.loaded, e.total);
-      }
-    };
-
-    xhr.onload = async () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const json = JSON.parse(xhr.responseText);
-          resolve(json);
-        } catch {
-          reject(new Error('Resposta inválida do servidor.'));
-        }
-      } else if (xhr.status === 401 && !isRetry) {
-        // 401 Interceptor: attempt silent refresh and replay once
-        try {
-          const newToken = await executeTokenRefresh();
-          if (newToken) {
-            const retryRes = await uploadWithProgress(url, formData, onProgress, true);
-            resolve(retryRes);
-            return;
-          }
-        } catch {
-          // Fall through to error
-        }
-        try {
-          const json = JSON.parse(xhr.responseText);
-          reject(new Error(json.error || 'Sessão expirada. Inicia sessão novamente.'));
-        } catch {
-          reject(new Error('Sessão expirada. Faz login novamente.'));
-        }
-      } else {
-        try {
-          const json = JSON.parse(xhr.responseText);
-          reject(new Error(json.error || 'Não foi possível enviar os ficheiros.'));
-        } catch {
-          reject(new Error('Não foi possível enviar os ficheiros.'));
-        }
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new Error('Erro de ligação de rede durante o upload.'));
-    };
-
-    xhr.ontimeout = () => {
-      reject(new Error('Tempo limite de upload excedido.'));
-    };
-
-    xhr.send(formData);
-  });
+/** Texto em português para cada causa de falha do envio (nunca códigos nem «Failed to fetch»). */
+function textoDoErroEnvio(err: unknown): string {
+  if (err instanceof ErroEnvio) {
+    if (err.tipo === 'offline') return 'Sem ligação à internet. A legenda, as escolhas e os ficheiros continuam aqui: toca em «Tentar de novo» quando a ligação voltar.';
+    if (err.tipo === 'tempo') return err.message.startsWith('O servidor') ? 'O servidor demorou demasiado a processar os ficheiros. Os teus dados continuam aqui: toca em «Tentar de novo».' : 'O envio parou: passou 1 minuto sem avançar. A legenda, as escolhas e os ficheiros continuam aqui: toca em «Tentar de novo».';
+    if (err.tipo === 'sessao') return MSG_SESSAO_EXPIROU;
+    if (err.tipo === 'rede') return 'A ligação falhou durante o envio. Os teus dados continuam aqui: toca em «Tentar de novo».';
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Sem ligação à internet. Os teus dados continuam aqui: toca em «Tentar de novo» quando a ligação voltar.';
+  if ((err as { status?: number } | null)?.status === 401) return MSG_SESSAO_EXPIROU;
+  return mensagemDeErro(err);
 }
+const MSG_SESSAO_EXPIROU = 'A tua sessão expirou. Entra novamente para continuares; guardámos a legenda e as escolhas como rascunho.';
+const MSG_RASCUNHO = 'Recuperámos o teu rascunho. Escolhe de novo os ficheiros para continuar.';
 
 const AUDIENCIAS = [{ value: 'todos', label: 'Todos' }, { value: 'seguidores', label: 'Seguidores' }, { value: 'subscritores', label: 'Subscritores' }] as const;
 type Audiencia = typeof AUDIENCIAS[number]['value'];
@@ -178,7 +126,8 @@ function nomePassoInicial(d?: CreatePostModalProps['defaultStep']): Step {
 
 export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: CreatePostModalProps) {
   const queryClient = useQueryClient();
-  const { mutate: createPost, isPending: isCreatingPost } = useCreatePost();
+  const cabecalhosPost = useRef<Record<string, string>>({}).current;   // `X-Reenvio: 1` só nas repetições da criação (o servidor devolve a publicação que já existe)
+  const { mutate: createPost, isPending: isCreatingPost } = useCreatePost({ request: { headers: cabecalhosPost } });
 
   const [step, setStep] = useState<Step>('ficheiros');
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
@@ -214,6 +163,15 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   const [dataWarningConfirmed, setDataWarningConfirmed] = useState(false);
   const [largeVideoSizeBytes, setLargeVideoSizeBytes] = useState(0);
   const [descartar, setDescartar] = useState(false);
+  const [confirmarCancelar, setConfirmarCancelar] = useState(false);
+  const [aGuardarPost, setAGuardarPost] = useState(false);   // o envio dos ficheiros acabou e falta só criar a publicação (já não se cancela)
+  const [recusados, setRecusados] = useState<{ nome: string; motivo: string }[]>([]);
+  const [aConverter, setAConverter] = useState(0);
+  const [rascunhoRecuperado, setRascunhoRecuperado] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const { user } = useAuth();
+  const abortRef = useRef<AbortController | null>(null);
+  const midiaEnviadaRef = useRef<{ url: string; tipo: 'imagem' | 'video' }[] | null>(null);   // ficheiros já enviados: «Tentar de novo» só repete a criação da publicação (sem reenviar nem duplicar)
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textoRef = useRef<HTMLTextAreaElement>(null);
@@ -250,6 +208,24 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     if (p !== 'ficheiros') irPara(p); else setStep('ficheiros');
     if (initialFiles && initialFiles.length > 0) processFiles(initialFiles);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+
+  // Rascunho guardado quando a sessão expirou (só desta conta): repõe os campos, apaga-o do armazenamento e pede os ficheiros de novo
+  useEffect(() => {
+    if (!open || !user?.id) return;
+    const r = lerRascunho(user.id);
+    if (!r) return;
+    apagarRascunho();
+    setLegenda(r.legenda); setLocalizacao(r.localizacao); setAudiencia(r.audiencia); setMais18(r.mais18); setExclusivo(r.exclusivo); setPreco(r.preco);
+    if (r.textoConteudo) setTextoConteudo(r.textoConteudo);
+    if (r.textoLocalizacao) setTextoLocalizacao(r.textoLocalizacao);
+    setRascunhoRecuperado(true);
+  }, [open, user?.id]);
 
   // Auto-focus text area when switching to text step
   useEffect(() => {
@@ -300,6 +276,13 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setDataWarningConfirmed(false);
     setLargeVideoSizeBytes(0);
     setDescartar(false);
+    setConfirmarCancelar(false);
+    setAGuardarPost(false);
+    setRecusados([]);
+    setAConverter(0);
+    setRascunhoRecuperado(false);
+    abortRef.current?.abort(); abortRef.current = null;
+    midiaEnviadaRef.current = null;
     onClose();
   }
 
@@ -312,18 +295,29 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
   async function processFiles(files: FileList | File[]) {
     const arr = Array.from(files);
-    // ENCAIXE-PR-HEIC: aqui validam-se os tipos; a conversão de HEIC/HEIF (e tipos vazios do iOS) entra antes deste filtro.
-    const allowed = arr.filter(f => {
+    const novosRecusados: { nome: string; motivo: string }[] = [];
+    const recusar = (f: File, motivo: string, aviso: string) => { novosRecusados.push({ nome: f.name, motivo }); toast.error(aviso); };
+    // HEIC/HEIF (fotos do iPhone): converte para JPEG aqui, antes do filtro de tipos. Sem conversão possível, recusa só essa foto e diz como resolver.
+    const prontos: File[] = [];
+    for (const f of arr) {
+      if (!ehHeic(f)) { prontos.push(f); continue; }
+      setAConverter(n => n + 1);
+      try { prontos.push(await converterHeic(f)); }
+      catch { recusar(f, MSG_HEIC_FALHOU, `"${f.name}": ${MSG_HEIC_FALHOU}`); }
+      finally { setAConverter(n => n - 1); }
+    }
+    const allowed = prontos.filter(f => {
       if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) {
-        toast.error(`"${f.name}" não é suportado. Usa imagens ou vídeos.`);
+        recusar(f, 'Não é uma foto nem um vídeo.', `"${f.name}" não é suportado. Usa imagens ou vídeos.`);
         return false;
       }
       if (f.size > MAX_SIZE_MB * 1024 * 1024) {
-        toast.error(`"${f.name}" é demasiado grande. Máximo ${MAX_SIZE_MB}MB.`);
+        recusar(f, `Passa o limite de ${MAX_SIZE_MB} MB.`, `"${f.name}" é demasiado grande. Máximo ${MAX_SIZE_MB}MB.`);
         return false;
       }
       return true;
     });
+    if (novosRecusados.length > 0) setRecusados(prev => [...prev, ...novosRecusados]);
 
     const total = mediaFiles.length + allowed.length;
     const toAdd = total > MAX_FILES ? allowed.slice(0, MAX_FILES - mediaFiles.length) : allowed;
@@ -340,7 +334,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     }));
 
     setMediaFiles(prev => [...prev, ...newMedia]);
-    if (toAdd.length > 0) setCurrentIndex(mediaFiles.length);
+    if (toAdd.length > 0) { setCurrentIndex(mediaFiles.length); setRascunhoRecuperado(false); midiaEnviadaRef.current = null; }
   }
 
   function handleFileInput(e: React.ChangeEvent<HTMLInputElement>) {
@@ -356,6 +350,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   }, [mediaFiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function removeFile(idx: number) {
+    midiaEnviadaRef.current = null;
     URL.revokeObjectURL(mediaFiles[idx].previewUrl);
     setMediaFiles(prev => prev.filter((_, i) => i !== idx));
     setCurrentIndex(prev => Math.max(0, prev >= idx ? prev - 1 : prev));
@@ -394,54 +389,97 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setUploadStage('uploading');
     setUploadError(null);
 
-    let uploadedMedia: { url: string; tipo: 'imagem' | 'video' }[] = [];
-    try {
-      const formData = new FormData();
-      mediaFiles.forEach(m => formData.append('files', m.file));
-      const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
-      // ENCAIXE-PR-TIMEOUT-CANCELAR: `uploadWithProgress` (xhr.timeout, xhr.abort() e o botão «Cancelar envio» do rodapé do estado «uploading»).
-      const uploadJson = await uploadWithProgress(
-        `${base}/api/upload${exclusivo ? "?privado=1" : ""}`,
-        formData,
-        (loaded, total) => {
-          const pct = Math.min(99, Math.round((loaded / total) * 100));
-          setUploadPercent(pct); setUploadLoadedBytes(loaded); setUploadTotalBytes(total);
-          if (pct >= 99) setUploadStage('processing');
+    const uid = user?.id;
+    const guardarRascunhoAgora = () => { if (uid) guardarRascunho(uid, { passo: 'acesso', legenda, localizacao, audiencia, mais18, exclusivo, preco }); };
+    setAGuardarPost(false);
+    abortRef.current = new AbortController();
+    const sinal = abortRef.current.signal;
+
+    // Reenvio seguro: se os ficheiros já tinham chegado ao servidor numa tentativa anterior, só se repete a criação da publicação
+    // (o servidor também reconhece a mesma publicação pelos mesmos ficheiros e devolve a que já existe, sem a duplicar).
+    let uploadedMedia = midiaEnviadaRef.current;
+    if (uploadedMedia) cabecalhosPost['X-Reenvio'] = '1'; else delete cabecalhosPost['X-Reenvio'];
+    if (!uploadedMedia) {
+      try {
+        const formData = new FormData();
+        mediaFiles.forEach(m => formData.append('files', m.file));
+        const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+        // Tempo por INATIVIDADE (60 s sem avançar), cancelável (`sinal`), offline antes/durante e 401 → renovar e repetir uma vez: tudo em `enviarFicheiros`.
+        const uploadJson = await enviarFicheiros(
+          `${base}/api/upload${exclusivo ? "?privado=1" : ""}`,
+          formData,
+          (loaded, total) => {
+            const pct = Math.min(99, Math.round((loaded / total) * 100));
+            setUploadPercent(pct); setUploadLoadedBytes(loaded); setUploadTotalBytes(total);
+            if (pct >= 99) setUploadStage('processing');
+          },
+          { signal: sinal },
+        );
+        setUploadPercent(100);
+        setUploadStage('processing');
+        uploadedMedia = uploadJson.files.map(f => ({
+          url: new URL(f.url, window.location.origin).href,
+          tipo: f.tipo === 'video' ? 'video' as const : 'imagem' as const,
+        }));
+        midiaEnviadaRef.current = uploadedMedia;
+      } catch (err: any) {
+        enviandoRef.current = false;
+        if (err instanceof ErroEnvio && err.tipo === 'cancelado') {   // «Cancelar envio»: volta ao passo 3 com tudo preservado
+          setIsUploading(false); setUploadStage('uploading'); setUploadPercent(0);
+          toast.info('Envio cancelado. Os teus dados continuam aqui.');
+          return;
         }
-      );
-      setUploadPercent(100);
-      setUploadStage('processing');
-      uploadedMedia = uploadJson.files.map(f => ({
-        url: new URL(f.url, window.location.origin).href,
-        tipo: f.tipo === 'video' ? 'video' : 'imagem',
-      }));
-    } catch (err: any) {
-      // ENCAIXE-PR-RASCUNHO: 401/sessão expirada chega aqui; é onde o rascunho seria guardado antes de pedir novo login.
-      console.error('[CreatePostModal] upload error:', err);
-      enviandoRef.current = false;
-      setUploadStage('error');
-      setUploadError(err?.message || 'Falha no upload dos ficheiros. Verifica a tua ligação.');
-      toast.error('Erro ao enviar ficheiros. Tenta novamente.');
-      return;
+        console.error('[CreatePostModal] upload error:', err);
+        // ENCAIXE-PR-RASCUNHO (implementado): sessão expirada (401 sem renovação possível) → guarda o rascunho da conta; o login leva de volta aqui.
+        if (err instanceof ErroEnvio && err.tipo === 'sessao') guardarRascunhoAgora();
+        let texto = textoDoErroEnvio(err);
+        if (err instanceof ErroEnvio && err.status === 415) {   // tipo recusado: tira esse ficheiro da seleção (os restantes ficam) e diz qual foi
+          const nome = typeof err.data?.ficheiro === 'string' ? err.data.ficheiro : '';
+          const i = mediaFiles.findIndex(m => m.file.name === nome);
+          if (i >= 0) { removeFile(i); setRecusados(prev => [...prev, { nome, motivo: texto }]); }
+        }
+        setUploadStage('error');
+        setUploadError(texto);
+        toast.error(texto.length <= 120 ? texto : 'Erro ao enviar ficheiros. Tenta novamente.');
+        return;
+      }
     }
 
+    setAGuardarPost(true);
     createPost(
       { data: { legenda: legenda.trim() || undefined, localizacao: localizacao.trim() || undefined, tipo, media: uploadedMedia, exclusivo, mais18, precoDesbloqueio: precoNumerico } },
       {
         onSuccess: () => {
           setUploadStage('done');
+          apagarRascunho();
+          midiaEnviadaRef.current = null;
           queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
           toast.success('Publicação criada com sucesso!');
           setTimeout(() => { handleClose(true); }, 800);   // forçado: este fecho corre num closure antigo
         },
         onError: (err: any) => {
           enviandoRef.current = false;
+          setAGuardarPost(false);
+          if ((err as { status?: number } | null)?.status === 401) guardarRascunhoAgora();
+          const texto = textoDoErroEnvio(err);
           setUploadStage('error');
-          setUploadError(err?.message || 'Erro ao guardar a publicação no feed.');
+          setUploadError(texto);
           toast.error('Erro ao criar publicação.');
         },
       }
     );
+  }
+
+  /** «Cancelar envio» (depois da confirmação): aborta o pedido; o servidor apaga o que já tinha guardado. */
+  function cancelarEnvio() {
+    setConfirmarCancelar(false);
+    abortRef.current?.abort();
+  }
+  /** Erro de envio → «Voltar e Rever»: volta ao passo 3 (ou ao 1, se o único ficheiro foi recusado). Os dados mantêm-se. */
+  function voltarARever() {
+    midiaEnviadaRef.current = null;
+    setIsUploading(false); setUploadStage('uploading'); setUploadError(null);
+    if (mediaFiles.length === 0) historico.voltarAoInicio();
   }
 
   // ── Submit: text post ──
@@ -455,7 +493,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     createPost(
       { data: { legenda: textoConteudo.trim(), localizacao: textoLocalizacao.trim() || undefined, tipo: 'texto', media: [], exclusivo: textoExclusivo, precoDesbloqueio: precoNumerico } },
       {
-        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Publicação criada!'); handleClose(true); },
+        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Publicação criada!'); apagarRascunho(); handleClose(true); },
         onError: () => { toast.error('Erro ao criar publicação.'); handleClose(true); },
       }
     );
@@ -468,7 +506,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     createPost(
       { data: { tipo: 'texto', legenda: d.pergunta, enquete: { opcoes: d.opcoes, duracaoDias: d.duracaoDias, audiencia: d.audiencia } } },
       {
-        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Enquete publicada!'); handleClose(true); },
+        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Enquete publicada!'); apagarRascunho(); handleClose(true); },
         onError: (err: any) => { enviandoRef.current = false; toast.error(err?.data?.error || 'Não foi possível publicar a enquete.'); },
       }
     );
@@ -524,7 +562,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   );
   const miniatura = current && (
     <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border bg-black">
-      {current.tipo === 'video' ? <video src={current.previewUrl} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={current.previewUrl} alt="" className="h-full w-full object-cover" />}
+      {current.tipo === 'video' ? <video src={`${current.previewUrl}#t=0.1`} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={current.previewUrl} alt="" className="h-full w-full object-cover" />}
     </div>
   );
 
@@ -545,7 +583,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       {mainVideo && (
         <div className="mb-2 flex w-full items-center gap-3.5 rounded-2xl border border-border/80 bg-secondary/60 p-4 text-left">
           <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-border bg-black/60">
-            <video src={mainVideo.previewUrl} className="h-full w-full object-cover" muted playsInline />
+            <video src={`${mainVideo.previewUrl}#t=0.1`} className="h-full w-full object-cover" muted playsInline preload="metadata" />
             <div className="absolute inset-0 flex items-center justify-center bg-black/30"><Video className="h-4 w-4 text-white" /></div>
           </div>
           <div className="min-w-0 flex-1">
@@ -564,8 +602,24 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     </div>
   );
 
+  const avisosPasso1 = (
+    <>
+      {rascunhoRecuperado && <p role="status" data-testid="rascunho-recuperado" className="mx-4 mt-3 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground">{MSG_RASCUNHO}</p>}
+      {aConverter > 0 && <p role="status" data-testid="a-converter" className="mx-4 mt-3 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-sm text-muted-foreground">A converter {aConverter === 1 ? 'a foto' : 'as fotos'}…</p>}
+      {recusados.length > 0 && (
+        <div role="alert" data-testid="ficheiros-recusados" className="mx-4 mt-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground">
+          <p className="font-semibold">{recusados.length === 1 ? 'Um ficheiro não foi aceite:' : 'Alguns ficheiros não foram aceites:'}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">{recusados.map((r, i) => <li key={i}><span className="break-all font-medium">{r.nome}</span> — {r.motivo}</li>)}</ul>
+          <button type="button" onClick={() => setRecusados([])} className="mt-1 min-h-11 font-semibold text-primary underline">Entendi</button>
+        </div>
+      )}
+    </>
+  );
+
   const corpoFicheiros = mediaFiles.length === 0 ? (
-    <div className="flex flex-col gap-3 p-4">
+    <div className="flex flex-col pb-4">
+     {avisosPasso1}
+     <div className="flex flex-col gap-3 p-4">
       <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
       <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
         className={cn('relative flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-5 text-center transition-colors', isDragging ? 'border-primary bg-primary/5' : 'border-border')}>
@@ -593,10 +647,12 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><BarChart2 className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>
         <div><p className="text-sm font-semibold text-foreground">Enquete</p><p className="mt-0.5 text-xs text-muted-foreground">Faz uma pergunta com 2 a 4 opções para votarem</p></div>
       </button>
+     </div>
     </div>
   ) : (
     <div className="flex flex-col" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
       <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileInput} />
+      {avisosPasso1}
       <p className="px-4 py-2 text-xs text-muted-foreground" data-testid="previsao-feed">Assim aparece no feed: com a proporção original, sem cortes.</p>
       {/* Pré-visualização com altura limitada: nunca ocupa mais de ~40 % do ecrã */}
       <div className="relative flex h-[min(40dvh,22rem)] w-full items-center justify-center overflow-hidden bg-black" data-testid="previsao-media">
@@ -604,7 +660,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
           {current && (
             <motion.div key={currentIndex} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="flex h-full w-full items-center justify-center">
               {current.tipo === 'video'
-                ? <video src={current.previewUrl} className="max-h-full max-w-full object-contain" controls loop muted playsInline />
+                ? <video src={current.previewUrl} className="max-h-full max-w-full object-contain" controls loop muted playsInline preload="metadata" />
                 : <img src={current.previewUrl} alt={`Pré-visualização ${currentIndex + 1}`} className="max-h-full max-w-full object-contain" />}
             </motion.div>
           )}
@@ -622,7 +678,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         {mediaFiles.map((m, idx) => (
           <button key={m.previewUrl} type="button" onClick={() => setCurrentIndex(idx)} aria-label={`Ver ficheiro ${idx + 1}`} aria-current={idx === currentIndex}
             className={cn('h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-black transition-colors', idx === currentIndex ? 'border-primary' : 'border-transparent opacity-70')}>
-            {m.tipo === 'video' ? <video src={m.previewUrl} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />}
+            {m.tipo === 'video' ? <video src={`${m.previewUrl}#t=0.1`} className="h-full w-full object-cover" muted playsInline preload="metadata" /> : <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />}
           </button>
         ))}
         {mediaFiles.length < MAX_FILES && (
@@ -718,11 +774,17 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     if (uploadStage === 'done') rodape = <Button className={principal} onClick={() => handleClose(true)} data-testid="publicacao-fechar">Fechar</Button>;
     else if (uploadStage === 'error') rodape = (
       <div className="flex gap-3">
-        <Button variant="outline" className="min-h-12 flex-1 rounded-xl" onClick={() => { setIsUploading(false); setUploadStage('uploading'); }}>Voltar e Rever</Button>
-        <Button className="min-h-12 flex-1 gap-1.5 rounded-xl font-bold" onClick={() => handleSubmit(true)}><RefreshCw className="h-4 w-4" /> Tentar Novamente</Button>
+        <Button variant="outline" className="min-h-12 flex-1 rounded-xl" onClick={voltarARever} data-testid="voltar-e-rever">Voltar e Rever</Button>
+        <Button className="min-h-12 flex-1 gap-1.5 rounded-xl font-bold" disabled={!online} onClick={() => handleSubmit(true)} data-testid="tentar-de-novo"><RefreshCw className="h-4 w-4" /> Tentar de novo</Button>
       </div>
     );
-    else rodape = <Button className={principal} disabled data-testid="assistente-principal">A publicar…</Button>;   // ENCAIXE-PR-TIMEOUT-CANCELAR: o botão «Cancelar envio» entra aqui, ao lado/por baixo deste
+    else rodape = (
+      <div className="flex flex-col gap-2">
+        <Button className={principal} disabled data-testid="assistente-principal">A publicar…</Button>
+        {!aGuardarPost && <Button variant="outline" className="min-h-11 w-full rounded-xl" onClick={() => setConfirmarCancelar(true)} data-testid="cancelar-envio">Cancelar envio</Button>}
+      </div>
+    );
+    if (uploadStage === 'error' && !online) aviso = <span data-testid="aviso-offline" className="inline-flex items-center gap-1.5"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Sem ligação à internet. «Tentar de novo» liga-se quando a ligação voltar.</span>;
   } else if (step === 'ficheiros') {
     corpo = corpoFicheiros;
     aviso = mediaFiles.length === 0 ? 'Escolhe pelo menos 1 foto ou vídeo para continuar.' : undefined;
@@ -761,6 +823,19 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         {corpo}
       </ShellAssistente>
 
+      <AlertDialog open={confirmarCancelar} onOpenChange={setConfirmarCancelar}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancelar o envio?</AlertDialogTitle>
+            <AlertDialogDescription>O envio pára e voltas ao último passo. A legenda, as escolhas e os ficheiros ficam como estavam.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Continuar a enviar</AlertDialogCancel>
+            <AlertDialogAction className="min-h-11" onClick={cancelarEnvio} data-testid="cancelar-envio-confirmar">Cancelar envio</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={descartar} onOpenChange={setDescartar}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -769,7 +844,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="min-h-11">Continuar a editar</AlertDialogCancel>
-            <AlertDialogAction className="min-h-11" onClick={() => handleClose(true)}>Descartar</AlertDialogAction>
+            <AlertDialogAction className="min-h-11" onClick={() => { apagarRascunho(); handleClose(true); }}>Descartar</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

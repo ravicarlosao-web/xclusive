@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { BYTES_CABECALHO, detetarTipoReal, ErroTipoFicheiro } from "../lib/tipoFicheiro";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { db, usersTable } from "@workspace/db";
@@ -218,9 +219,20 @@ const streamingVideoStorage: multer.StorageEngine = {
     const writeStream = fs.createWriteStream(inputTempPath);
     let bytesWritten = 0;
     let truncated = false;
+    let cabecalho = Buffer.alloc(0);
+    let tipoVerificado = false;
 
     file.stream.on("data", (chunk: Buffer) => {
       bytesWritten += chunk.length;
+      // Tipo REAL do vídeo: verificado nos primeiros bytes (o cabeçalho enviado e o nome não contam).
+      if (!tipoVerificado) {
+        cabecalho = Buffer.concat([cabecalho, chunk.subarray(0, BYTES_CABECALHO)]).subarray(0, BYTES_CABECALHO);
+        if (cabecalho.length >= 12) {
+          tipoVerificado = true;
+          const real = detetarTipoReal(cabecalho);
+          if (real?.familia !== "video") writeStream.destroy(new ErroTipoFicheiro(file.originalname, real?.familia === "heic"));
+        }
+      }
     });
     file.stream.on("limit", () => {
       truncated = true;
@@ -235,6 +247,11 @@ const streamingVideoStorage: multer.StorageEngine = {
     });
 
     writeStream.on("finish", async () => {
+      if (!tipoVerificado) {   // ficheiro com menos de 12 bytes: não é um vídeo
+        void fs.promises.unlink(inputTempPath).catch(() => undefined);
+        cb(new ErroTipoFicheiro(file.originalname, false));
+        return;
+      }
       if (truncated) {
         void fs.promises.unlink(inputTempPath).catch(() => undefined);
         cb(new Error("O vídeo excede o limite de 500 MB."));
@@ -301,7 +318,13 @@ const hybridStorage: multer.StorageEngine = {
       streamingVideoStorage._handleFile(req, file, cb);
       return;
     }
-    imageStorage._handleFile(req, file, cb);
+    // Imagem: o ficheiro fica em memória; confirma-se pelos primeiros bytes que é mesmo uma imagem suportada (o nome e o Content-Type não contam).
+    imageStorage._handleFile(req, file, (err, info) => {
+      if (err) { cb(err); return; }
+      const real = detetarTipoReal((info as Express.Multer.File).buffer ?? Buffer.alloc(0));
+      if (real?.familia !== "imagem") { cb(new ErroTipoFicheiro(file.originalname, real?.familia === "heic")); return; }
+      cb(null, info);
+    });
   },
   _removeFile: (req, file, cb) => {
     if (file.mimetype.startsWith("video/")) {
@@ -317,16 +340,28 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_SIZE_BYTES, files: 10 },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME.has(file.mimetype)) return cb(null, true);
-    cb(new Error(`Tipo não suportado: ${file.mimetype}`));
+    cb(new ErroTipoFicheiro(file.originalname, /^image\/hei[cf]/i.test(file.mimetype) || /\.hei[cf]$/i.test(file.originalname)));
   },
 });
+
+/** Tipo recusado → 415 em português (em vez do erro genérico «Erro interno.»); os outros erros seguem para o tratador global como sempre. */
+const receberFicheiros: RequestHandler = (req, res, next) => {
+  upload.array("files", 10)(req, res, (err?: unknown) => {
+    if (err instanceof ErroTipoFicheiro) {
+      (req as any).log?.warn({ rota: "/upload", codigo: err.codigo }, "Ficheiro recusado: tipo não suportado");
+      if (!res.headersSent) res.status(415).json({ error: err.message, codigo: err.codigo, ficheiro: err.ficheiro.slice(0, 120) });
+      return;
+    }
+    next(err as Error | undefined);
+  });
+};
 
 router.post(
   "/upload",
   requireAuth,
   requirePrivateUploadAccess,
   requireStorage,
-  upload.array("files", 10),
+  receberFicheiros,
   async (req: AuthRequest, res): Promise<void> => {
     const privado = isPrivateUpload(req);
     if (!privado && !isStorageConfigured()) {
@@ -335,6 +370,13 @@ router.post(
     }
 
     const files = req.files as CustomMulterFile[];
+    // O cliente cancelou ou perdeu a ligação enquanto o servidor ainda processava (ex.: a recodificar um vídeo): ninguém vai receber os URLs,
+    // por isso os ficheiros já guardados seriam órfãos. Apaga-os e termina.
+    const clienteSaiu = (): boolean => !res.socket || res.socket.destroyed;
+    if (clienteSaiu()) {
+      await Promise.allSettled((files ?? []).filter((f) => f.mimetype.startsWith("video/") && (f.storageKey || (f as any).path)).map((f) => removeObject(f.storageKey || (f as any).path)));
+      return;
+    }
     if (!files || files.length === 0) {
       res.status(400).json({ error: "Nenhum ficheiro enviado." });
       return;
@@ -379,6 +421,10 @@ router.post(
         };
       }));
 
+      if (clienteSaiu()) {
+        await Promise.allSettled(uploadedKeys.map((key) => removeObject(key)));
+        return;
+      }
       res.status(201).json({ files: uploaded });
     } catch (error) {
       // Remove objects created by a partially failed multi-file upload.
