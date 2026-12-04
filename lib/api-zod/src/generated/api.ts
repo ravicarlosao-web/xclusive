@@ -847,11 +847,15 @@ export const GetUserPostsResponse = zod.object({
 export const getFeedQueryPageDefault = 1;
 export const getFeedQueryLimitDefault = 12;
 export const getFeedQueryFiltroDefault = `tudo`;
+export const getFeedQueryCursorMax = 300;
+
+
 
 export const GetFeedQueryParams = zod.object({
   "page": zod.coerce.number().int().default(getFeedQueryPageDefault),
   "limit": zod.coerce.number().int().default(getFeedQueryLimitDefault),
-  "filtro": zod.enum(['tudo', 'seguindo', 'para-ti', 'em-alta']).default(getFeedQueryFiltroDefault).describe('Separador do feed: tudo (por omissão), seguindo, para-ti ou em-alta.')
+  "filtro": zod.enum(['tudo', 'seguindo', 'para-ti', 'em-alta']).default(getFeedQueryFiltroDefault).describe('Separador do feed: tudo (por omissão), seguindo, para-ti ou em-alta.'),
+  "cursor": zod.coerce.string().max(getFeedQueryCursorMax).optional().describe('Cursor opaco (campo nextCursor da resposta anterior) para a página SEGUINTE, estável mesmo que cheguem publicações novas. Só vale para o mesmo separador (senão 400). Sem cursor o pedido funciona como sempre (page\/limit).')
 })
 
 export const GetFeedResponse = zod.object({
@@ -905,10 +909,11 @@ export const GetFeedResponse = zod.object({
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
 }).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
 })),
-  "total": zod.int(),
+  "total": zod.int().optional().describe('Só nos pedidos sem cursor.'),
   "page": zod.int(),
-  "hasMore": zod.boolean()
-})
+  "hasMore": zod.boolean(),
+  "nextCursor": zod.string().nullish().describe('Cursor para a página seguinte; null quando não há mais.')
+}).describe('Página do feed. Sem cursor traz também total e page (como sempre); com cursor só traz as publicações seguintes.')
 
 
 /**

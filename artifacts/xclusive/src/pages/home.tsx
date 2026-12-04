@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { useGetFeed, useGetStoriesFeed, useDeleteStory, StoryGroup, getFreshAuthToken } from '@workspace/api-client-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useGetStoriesFeed, useDeleteStory, StoryGroup, getFreshAuthToken } from '@workspace/api-client-react';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { PostCard } from '@/components/shared/PostCard';
 import { StoryViewer } from '@/components/shared/StoryViewer';
@@ -7,6 +7,9 @@ import { PostSkeleton } from '@/components/shared/SkeletonLoaders';
 import { FeedHeader } from '@/components/feed/FeedHeader';
 import { ColunaDescobrir } from '@/components/feed/ColunaDescobrir';
 import { FeedTabs, type FiltroFeed } from '@/components/feed/FeedTabs';
+import { useFeedInfinito, LIMITE_POSTS } from '@/components/feed/useFeedInfinito';
+import { ItemFeed } from '@/components/feed/ItemFeed';
+import { acompanharScroll, estadoAoVoltar, reporScroll } from '@/components/feed/scrollInicio';
 import { StoriesLiveRow, type LiveAtiva } from '@/components/feed/StoriesLiveRow';
 import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoEmAnalise';
 import { InlineComposer } from '@/components/shared/InlineComposer';
@@ -22,13 +25,17 @@ import { addLocalStory, deleteLocalStory, getLocalStoriesForUser, localStoryToSt
 import { toast } from 'sonner';
 
 const MAX_STORY_SIZE_MB = 500;
+/** As 12 primeiras publicações montam-se sempre; as das páginas seguintes só perto do ecrã (ver components/feed/ItemFeed.tsx). */
+const POSTS_PRIMEIRA_PAGINA = 12;
 
 export default function Home() {
   const { user, isMockMode } = useAuth();
   const queryClient = useQueryClient();
   const deleteStoryMutation = useDeleteStory();
   // Separador ativo do feed: uma só chamada por separador (sem polling).
-  const [filtro, setFiltro] = useState<FiltroFeed>('tudo');
+  // Ao voltar de um perfil pelo botão voltar, repõe o separador e (mais abaixo) o scroll em que a pessoa ia; senão começa em «Tudo», no topo.
+  const voltar = useRef(estadoAoVoltar()).current;
+  const [filtro, setFiltro] = useState<FiltroFeed>(voltar?.filtro ?? 'tudo');
 
   // Inline composer → full modal (for media posts)
   const [modalOpen, setModalOpen] = useState(false);
@@ -60,15 +67,33 @@ export default function Home() {
   const [storyPreviewUrl, setStoryPreviewUrl] = useState<string | null>(null);
 
   // Queries
-  const { data: feedData, isLoading: isLoadingFeed, isError: isFeedError, isFetching: isFetchingFeed, refetch: refetchFeed } = useGetFeed(
-    { page: 1, limit: 10, filtro },
-    { query: { queryKey: ['/api/feed', filtro, 1] } }
-  );
+  // Feed por cursor (páginas de 12, scroll infinito + botão «Carregar mais»): ver components/feed/useFeedInfinito.ts
+  const feed = useFeedInfinito(filtro);
+  const { aCarregar: isLoadingFeed, erroInicial: isFeedError, aAtualizar: isFetchingFeed, atualizar: refetchFeed } = feed;
 
   // Em modo mock sem DB, usa posts demonstrativos
-  const posts = isMockMode && !feedData?.posts?.length
+  const posts = isMockMode && feed.posts.length === 0
     ? MOCK_FEED_POSTS
-    : (feedData?.posts ?? []);
+    : feed.posts;
+
+  const filtroRef = useRef(filtro); filtroRef.current = filtro;
+  useEffect(() => acompanharScroll(() => filtroRef.current), []);
+  const reposto = useRef(false);
+  useLayoutEffect(() => {
+    if (reposto.current || !voltar || feed.posts.length === 0) return;
+    reposto.current = true; reporScroll(voltar.y);
+  }, [voltar, feed.posts.length]);
+
+  // Scroll infinito: quando o fim da lista está a ~600 px do ecrã pede a página seguinte (uma de cada vez; se falhar, para e mostra «Tentar novamente»).
+  const fimRef = useRef<HTMLDivElement>(null);
+  const { haMais, aCarregarMais, erroMais, carregarMais } = feed;
+  useEffect(() => {
+    const el = fimRef.current;
+    if (!el || !haMais || aCarregarMais || erroMais || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) carregarMais(); }, { rootMargin: '600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [haMais, aCarregarMais, erroMais, carregarMais, posts.length]);
 
   const { data: storiesData, isLoading: isLoadingStories } = useGetStoriesFeed({
     query: { queryKey: ['/api/stories/feed'] }
@@ -322,13 +347,29 @@ export default function Home() {
               <Button variant="outline" onClick={() => { void refetchFeed(); }}>Tentar novamente</Button>
             </div>
           ) : posts.length > 0 ? (
-            posts.map((post) => (
-              <PostCard
-                key={post.id}
-                post={post}
-                variante="feed"
-              />
-            ))
+            <>
+              {posts.map((post, i) => (
+                <ItemFeed key={post.id} id={post.id} autor={post.autor?.username ?? ''} janela={i >= POSTS_PRIMEIRA_PAGINA}>
+                  <PostCard post={post} variante="feed" />
+                </ItemFeed>
+              ))}
+              {!isMockMode && (
+                <div ref={fimRef} className="flex flex-col items-center gap-3 px-4 py-6" data-testid="feed-fim-area">
+                  {aCarregarMais && <div className="w-full" data-testid="feed-carregando-mais" aria-busy="true"><PostSkeleton /><PostSkeleton /></div>}
+                  {erroMais && <p role="alert" className="text-sm text-muted-foreground" data-testid="feed-erro-mais">Não foi possível carregar mais publicações.</p>}
+                  {(haMais || erroMais) && !aCarregarMais && (
+                    <Button variant="outline" className="min-h-[44px]" onClick={carregarMais} data-testid="feed-carregar-mais">{erroMais ? 'Tentar novamente' : 'Carregar mais'}</Button>
+                  )}
+                  {feed.noLimite && (
+                    <div className="text-center" data-testid="feed-limite">
+                      <p className="mb-3 text-sm text-muted-foreground">Já viste {LIMITE_POSTS} publicações nesta lista. Atualiza para ver as mais recentes ou descobre mais no Explorar.</p>
+                      <Link href="/explorar"><Button variant="outline" className="min-h-[44px]">Ir ao Explorar</Button></Link>
+                    </div>
+                  )}
+                  {!haMais && !erroMais && !aCarregarMais && !feed.noLimite && <p role="status" className="text-sm text-muted-foreground" data-testid="feed-fim">Chegaste ao fim</p>}
+                </div>
+              )}
+            </>
           ) : (
             <div className="mx-4 my-6 text-center p-12 bg-card border border-border rounded-xl" data-testid="feed-vazio">
               <h3 className="text-xl font-bold mb-2">{vazio.titulo}</h3>

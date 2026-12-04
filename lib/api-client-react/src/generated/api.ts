@@ -86,6 +86,7 @@ import type {
   MostrarOnlineResposta,
   OkResposta,
   PaginatedComments,
+  PaginatedFeed,
   PaginatedMessages,
   PaginatedNotifications,
   PaginatedPosts,
@@ -2715,9 +2716,9 @@ export const getGetFeedUrl = (params?: GetFeedParams,) => {
 /**
  * @summary Feed principal do utilizador
  */
-export const getFeed = async (params?: GetFeedParams, options?: Parameters<typeof customFetch>[1]): Promise<PaginatedPosts> => {
+export const getFeed = async (params?: GetFeedParams, options?: Parameters<typeof customFetch>[1]): Promise<PaginatedFeed> => {
 
-  return customFetch<PaginatedPosts>(getGetFeedUrl(params),
+  return customFetch<PaginatedFeed>(getGetFeedUrl(params),
   {
     ...options,
     method: 'GET'
@@ -2737,7 +2738,7 @@ export const getGetFeedQueryKey = (params?: GetFeedParams,) => {
     }
 
 
-export const getGetFeedQueryOptions = <TData = Awaited<ReturnType<typeof getFeed>>, TError = ErrorType<unknown>>(params?: GetFeedParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFeed>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetFeedQueryOptions = <TData = Awaited<ReturnType<typeof getFeed>>, TError = ErrorType<void>>(params?: GetFeedParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFeed>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2756,14 +2757,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFeedQueryResult = NonNullable<Awaited<ReturnType<typeof getFeed>>>
-export type GetFeedQueryError = ErrorType<unknown>
+export type GetFeedQueryError = ErrorType<void>
 
 
 /**
  * @summary Feed principal do utilizador
  */
 
-export function useGetFeed<TData = Awaited<ReturnType<typeof getFeed>>, TError = ErrorType<unknown>>(
+export function useGetFeed<TData = Awaited<ReturnType<typeof getFeed>>, TError = ErrorType<void>>(
  params?: GetFeedParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFeed>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {

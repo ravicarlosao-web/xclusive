@@ -719,6 +719,19 @@ export interface PostMais18 {
   mais18: boolean;
 }
 
+/**
+ * Página do feed. Sem cursor traz também total e page (como sempre); com cursor só traz as publicações seguintes.
+ */
+export interface PaginatedFeed {
+  posts: Post[];
+  /** Só nos pedidos sem cursor. */
+  total?: number;
+  page: number;
+  hasMore: boolean;
+  /** Cursor para a página seguinte; null quando não há mais. */
+  nextCursor?: string | null;
+}
+
 export interface PaginatedPosts {
   posts: Post[];
   total: number;
@@ -1398,6 +1411,11 @@ limit?: number;
  * Separador do feed: tudo (por omissão), seguindo, para-ti ou em-alta.
  */
 filtro?: GetFeedFiltro;
+/**
+ * Cursor opaco (campo nextCursor da resposta anterior) para a página SEGUINTE, estável mesmo que cheguem publicações novas. Só vale para o mesmo separador (senão 400). Sem cursor o pedido funciona como sempre (page/limit).
+ * @maxLength 300
+ */
+cursor?: string;
 };
 
 export type GetFeedFiltro = typeof GetFeedFiltro[keyof typeof GetFeedFiltro];

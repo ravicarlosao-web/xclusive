@@ -32,25 +32,62 @@ export function lerFiltro(v: unknown): FiltroFeed | null {
 
 type Linha = typeof postsTable.$inferSelect;
 
-/** Posts ordenados e já filtrados para o separador pedido, com a contagem total. */
-async function paginaDoFeed(o: { userId: number; filtro: FiltroFeed; limit: number; offset: number }): Promise<{ posts: Linha[]; total: number }> {
+/**
+ * CURSOR do feed (paginação estável): identifica a última publicação entregue pela ordem do separador, em vez de «saltar N linhas» (offset).
+ * Com o offset, uma publicação nova a meio empurra tudo uma posição e a página seguinte repete a última (ou salta uma). Com o cursor a página seguinte
+ * é «tudo o que vem DEPOIS desta publicação, pela mesma ordem»: sem duplicados e sem saltos.
+ *   c = criado_em com precisão total (texto do Postgres, com microssegundos: um Date do JS só tem milissegundos e perderia linhas empatadas)
+ *   i = id (desempate de publicações com o mesmo instante)   p = pontos 72 h no instante da página anterior (só «em-alta»)   f = separador
+ * Opaco para o cliente (base64url). A visibilidade (+18, suspensas, bloqueios, exclusivo) é aplicada de novo em CADA página.
+ */
+export interface CursorFeed { f: FiltroFeed; c: string; i: number; p?: number }
+export const TAMANHO_PAGINA_FEED = 12;
+
+export function codificarCursor(c: CursorFeed): string { return Buffer.from(JSON.stringify(c), "utf8").toString("base64url"); }
+export function lerCursor(v: unknown, filtro: FiltroFeed): CursorFeed | null | "invalido" {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || v.length > 300) return "invalido";
+  try {
+    const o = JSON.parse(Buffer.from(v, "base64url").toString("utf8")) as Partial<CursorFeed>;
+    if (o.f !== filtro || typeof o.c !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/.test(o.c) || !Number.isSafeInteger(o.i) || (o.i as number) < 1) return "invalido";
+    if (filtro === "em-alta" && !(Number.isSafeInteger(o.p) && (o.p as number) >= 0)) return "invalido";
+    return { f: filtro, c: o.c, i: o.i as number, ...(filtro === "em-alta" ? { p: o.p as number } : {}) };
+  } catch { return "invalido"; }
+}
+
+/** Posts ordenados e já filtrados para o separador pedido. Sem cursor: página por offset (com o total, como sempre). Com cursor: só o que vem depois dele (sem total, uma linha a mais para saber se há mais). */
+async function paginaDoFeed(o: { userId: number; filtro: FiltroFeed; limit: number; offset: number; cursor: CursorFeed | null }): Promise<{ posts: Linha[]; total: number | null; seguinte: CursorFeed | null; haMais: boolean }> {
   const visualizador = await lerVisualizador(o.userId);
   // REGRA ÚNICA (lib/contasPublicas.ts): o feed só mostra publicações de criadoras públicas (nunca contas admin); as do próprio visualizador ficam sempre.
   const visivel = and(postVisivelPara(visualizador), or(eq(postsTable.autorId, o.userId), criadorPublicoSql(postsTable.autorId)));
   const total = sql<number>`count(*) over()::int`;
+  const criadoTxt = sql<string>`${postsTable.criadoEm}::text`;   // instante com microssegundos, para o cursor
+  const cur = o.cursor;
+  // Depois do cursor, pela ordem (criado_em desc, id desc): (criado_em, id) < (c, i). O cast para timestamp mantém a precisão total.
+  const depoisDoCursor = cur ? sql`(${postsTable.criadoEm}, ${postsTable.id}) < (${cur.c}::timestamp, ${cur.i})` : undefined;
+  const lote = cur ? o.limit + 1 : o.limit;
+  const offset = cur ? 0 : o.offset;
+  const fim = (rows: { p: Linha; total: number; c: string; pts?: number }[]) => {
+    const total_ = cur ? null : (rows[0]?.total ?? 0);
+    const haMais = cur ? rows.length > o.limit : offset + rows.length < (total_ ?? 0);
+    const pagina = cur ? rows.slice(0, o.limit) : rows;
+    const ultima = pagina[pagina.length - 1];
+    const seguinte = haMais && ultima ? { f: o.filtro, c: ultima.c, i: ultima.p.id, ...(o.filtro === "em-alta" ? { p: ultima.pts ?? 0 } : {}) } as CursorFeed : null;
+    return { posts: pagina.map((r) => r.p), total: total_, seguinte, haMais };
+  };
 
   if (o.filtro === "tudo") {
-    const rows = await db.select({ p: postsTable, total }).from(postsTable).where(visivel).orderBy(desc(postsTable.criadoEm)).limit(o.limit).offset(o.offset);
-    return { posts: rows.map((r) => r.p), total: rows[0]?.total ?? 0 };
+    const rows = await db.select({ p: postsTable, total, c: criadoTxt }).from(postsTable).where(and(visivel, depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+    return fim(rows);
   }
 
   const seguidos = db.select({ id: followsTable.seguidoId }).from(followsTable)
     .where(and(eq(followsTable.seguidorId, o.userId), eq(followsTable.estado, "aceite")));
 
   if (o.filtro === "seguindo") {
-    const rows = await db.select({ p: postsTable, total }).from(postsTable)
-      .where(and(visivel, inArray(postsTable.autorId, seguidos))).orderBy(desc(postsTable.criadoEm)).limit(o.limit).offset(o.offset);
-    return { posts: rows.map((r) => r.p), total: rows[0]?.total ?? 0 };
+    const rows = await db.select({ p: postsTable, total, c: criadoTxt }).from(postsTable)
+      .where(and(visivel, inArray(postsTable.autorId, seguidos), depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+    return fim(rows);
   }
 
   // Pontuação das últimas 72 h: gostos + comentários visíveis, por agregação (uma passagem por tabela, sem N+1).
@@ -60,17 +97,19 @@ async function paginaDoFeed(o: { userId: number; filtro: FiltroFeed; limit: numb
   const comentarios = db.select({ postId: commentsTable.postId, cn: sql<number>`count(*)::int`.as("cn") }).from(commentsTable)
     .where(and(gt(commentsTable.criadoEm, desde), commentVisivel())).groupBy(commentsTable.postId).as("coment_72h");
   const pontos = sql<number>`coalesce(${gostos.gn}, 0) + coalesce(${comentarios.cn}, 0)`;
-  const base = db.select({ p: postsTable, total }).from(postsTable)
+  const base = db.select({ p: postsTable, total, c: criadoTxt, pts: pontos }).from(postsTable)
     .leftJoin(gostos, eq(gostos.alvoId, postsTable.id)).leftJoin(comentarios, eq(comentarios.postId, postsTable.id));
 
   if (o.filtro === "em-alta") {
-    const rows = await base.where(and(visivel, sql`${pontos} > 0`)).orderBy(desc(pontos), desc(postsTable.criadoEm)).limit(o.limit).offset(o.offset);
-    return { posts: rows.map((r) => r.p), total: rows[0]?.total ?? 0 };
+    // Ordem: pontos desc, criado_em desc, id desc. Os pontos podem mudar entre páginas (gostos novos): o cliente descarta repetidos por id.
+    const depoisEmAlta = cur ? sql`(${pontos} < ${cur.p ?? 0} OR (${pontos} = ${cur.p ?? 0} AND (${postsTable.criadoEm}, ${postsTable.id}) < (${cur.c}::timestamp, ${cur.i})))` : undefined;
+    const rows = await base.where(and(visivel, sql`${pontos} > 0`, depoisEmAlta)).orderBy(desc(pontos), desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+    return fim(rows);
   }
 
   // "Para ti": posts de quem sigo e os que estão em alta (mais recentes primeiro). Sem algoritmo novo.
-  const rows = await base.where(and(visivel, sql`(${postsTable.autorId} IN (${seguidos}) OR ${pontos} > 0)`)).orderBy(desc(postsTable.criadoEm)).limit(o.limit).offset(o.offset);
-  return { posts: rows.map((r) => r.p), total: rows[0]?.total ?? 0 };
+  const rows = await base.where(and(visivel, sql`(${postsTable.autorId} IN (${seguidos}) OR ${pontos} > 0)`, depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+  return fim(rows);
 }
 
 /** Mesma forma que `formatPost` (routes/posts.ts), calculada em lote para a página inteira. */
@@ -148,11 +187,15 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number) {
   });
 }
 
-export async function lerFeed(o: { userId: number; filtro: FiltroFeed; page: number; limit: number }) {
+/**
+ * Feed por separador. Sem `cursor` devolve o mesmo que sempre ({ posts, total, page, hasMore }) mais `nextCursor` (campo novo: os clientes antigos ignoram-no).
+ * Com `cursor` devolve só as publicações seguintes ({ posts, page, hasMore, nextCursor }, sem total: contar tudo a cada página seria desperdício).
+ */
+export async function lerFeed(o: { userId: number; filtro: FiltroFeed; page: number; limit: number; cursor?: CursorFeed | null }) {
   const offset = (o.page - 1) * o.limit;
-  const { posts, total } = await paginaDoFeed({ userId: o.userId, filtro: o.filtro, limit: o.limit, offset });
+  const { posts, total, seguinte, haMais } = await paginaDoFeed({ userId: o.userId, filtro: o.filtro, limit: o.limit, offset, cursor: o.cursor ?? null });
   const formatados = await formatarPostsEmLote(posts, o.userId);
-  return { posts: formatados, total, page: o.page, hasMore: offset + posts.length < total };
+  return { posts: formatados, ...(total !== null ? { total } : {}), page: o.cursor ? 1 : o.page, hasMore: haMais, nextCursor: seguinte ? codificarCursor(seguinte) : null };
 }
 
 /**
