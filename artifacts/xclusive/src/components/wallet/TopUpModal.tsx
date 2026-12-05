@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { GRUPO_KZ } from '@/lib/formatarKz';
 import { copiarTexto, MENSAGEM_COPIAR_FALHOU } from '@/lib/copiarTexto';
 interface TopUpModalProps {
@@ -351,6 +352,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               Continuar · {isAmountValid ? selectedAmount.toLocaleString('pt-PT', GRUPO_KZ) + ' Kz' : '–'}
               <ChevronRight className="w-4 h-4 ml-1" />
             </Button>
+            <div className="mt-2 flex justify-center"><LinkAjuda tema="pagamentos" novaAba /></div>
           </div>
         )}
 

@@ -27,6 +27,7 @@ import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
 import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
 import { mensagemDeErro } from '@/lib/erroApi';
 import { avisoFicheiroGrande, LIMITE_IMAGEM_MB, LIMITE_UPLOAD_MB, limiteDoFicheiroMb, MAX_FICHEIROS_UPLOAD, tamanhoEmMb } from '@/lib/limitesUpload';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunhoPublicar';
 
 interface CreatePostModalProps {
@@ -640,6 +641,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         <p className="text-xs text-muted-foreground">JPG · PNG · WEBP · MP4 · MOV · Imagens até {LIMITE_IMAGEM_MB} MB · vídeos até {MAX_SIZE_MB} MB · Até {MAX_FILES} ficheiros</p>
         {isDragging && <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl bg-primary/5"><p className="text-lg font-bold text-primary">Larga aqui!</p></div>}
       </div>
+      <div className="flex justify-center"><LinkAjuda tema="publicar" novaAba /></div>
       <div className="flex items-center gap-3"><div className="h-px flex-1 bg-border" /><span className="text-xs font-medium text-muted-foreground">ou</span><div className="h-px flex-1 bg-border" /></div>
       <button type="button" onClick={() => irPara('texto')} className="group flex min-h-11 items-center gap-4 rounded-2xl border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/50">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><Type className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>

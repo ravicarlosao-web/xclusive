@@ -38,6 +38,7 @@ import VerificarEmail from '@/pages/verificar-email';
 import LivePage from '@/pages/live';
 import LivePublishTest from '@/pages/live-publish-test';
 import IrEmDireto from '@/pages/ir-em-direto';
+import Ajuda from '@/pages/ajuda';
 import Termos from '@/pages/legal/termos';
 import Privacidade from '@/pages/legal/privacidade';
 import Cookies from '@/pages/legal/cookies';
@@ -132,7 +133,8 @@ function Router() {
       <Route path="/login">{(params) => <PublicOnlyRoute component={Login} path="/login" />}</Route>
       <Route path="/google/concluir">{() => <PublicOnlyRoute component={GoogleConcluir} path="/google/concluir" />}</Route>
       <Route path="/registo">{(params) => <PublicOnlyRoute component={Register} path="/registo" />}</Route>
-      {/* Páginas legais: públicas (abrem com ou sem sessão) */}
+      {/* Central de Ajuda e páginas legais: públicas (abrem com ou sem sessão) */}
+      <Route path="/ajuda" component={Ajuda} />
       <Route path="/termos" component={Termos} />
       <Route path="/privacidade" component={Privacidade} />
       <Route path="/cookies" component={Cookies} />

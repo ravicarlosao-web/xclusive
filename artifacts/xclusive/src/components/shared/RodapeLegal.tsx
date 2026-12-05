@@ -16,6 +16,9 @@ export function RodapeLegal({ className }: { className?: string }) {
           </Link>
         ))}
       </nav>
+      <nav aria-label="Ajuda" className="flex justify-center">
+        <Link href="/ajuda" data-testid="rodape-ajuda" className="inline-flex items-center min-h-[44px] lg:min-h-[32px] font-medium hover:text-primary hover:underline transition-colors">Ajuda</Link>
+      </nav>
     </footer>
   );
 }

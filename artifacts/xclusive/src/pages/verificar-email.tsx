@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, AlertTriangle, Loader2, WifiOff } from 'lucide
 import { Button } from '@/components/ui/button';
 import { VerificarEmail as BlocoVerificarEmail } from '@/components/settings/VerificarEmail';
 import { useEmailVerificado } from '@/hooks/useEmailVerificado';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 
 type Estado = 'a_verificar' | 'sucesso' | 'invalido' | 'rede';
 
@@ -102,6 +103,7 @@ export default function VerificarEmail() {
               <Button className="w-full h-12 bg-primary hover:bg-primary/90 text-white font-semibold" onClick={() => setTentativa((n) => n + 1)} data-testid="verificar-tentar">Tentar novamente</Button>
             </div>
           )}
+          <div className="mt-4 flex justify-center"><LinkAjuda tema="conta" /></div>
         </div>
       </div>
     </main>

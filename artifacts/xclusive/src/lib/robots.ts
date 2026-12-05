@@ -10,7 +10,9 @@ export const ROBOTS_PRIVADO = 'noindex, nofollow';
 
 /** Páginas legais públicas (sem login). */
 export const PAGINAS_LEGAIS = ['/termos', '/privacidade', '/cookies', '/politica-de-conteudo', '/direitos-de-autor', '/reembolsos', '/termos-criadoras', '/modelo-consentimento'] as const;
-export const PAGINAS_INDEXAVEIS: readonly string[] = ['/', ...PAGINAS_LEGAIS];
+/** Central de Ajuda (pública, indexável). */
+export const PAGINAS_AJUDA = ['/ajuda'] as const;
+export const PAGINAS_INDEXAVEIS: readonly string[] = ['/', ...PAGINAS_LEGAIS, ...PAGINAS_AJUDA];
 
 /** Valor do <meta name="robots"> para um caminho (sem base, sem query nem #); uma barra final é ignorada. */
 export function politicaRobots(caminho: string): string {
