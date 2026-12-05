@@ -9,6 +9,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { EMAIL_CONTACTO } from '@/lib/contactos';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { Loader2, FlaskConical } from 'lucide-react';
 import { AuthSplitLayout, AuthHeader } from '@/components/AuthSplitLayout';
 import { AvisoConsentimento } from '@/components/auth/AvisoConsentimento';
@@ -250,6 +251,7 @@ export default function Login() {
               </Link>
             )}
           </div>
+          <div className="flex justify-center"><LinkAjuda tema="conta" /></div>
     </AuthSplitLayout>
   );
 }

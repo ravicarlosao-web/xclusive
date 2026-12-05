@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { GRUPO_KZ } from '@/lib/formatarKz';
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -165,8 +166,9 @@ export default function Carteira() {
 
   return (
     <div className="w-full max-w-6xl mx-auto p-4 sm:p-8 pb-24">
-      <div className="mb-8">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-3xl font-extrabold tracking-tight">Carteira</h1>
+        <LinkAjuda tema="pagamentos" />
       </div>
 
       {/* ── Cartão de saldo (mesmo cartão do Painel do Criador) ─────────────── */}

@@ -20,6 +20,7 @@ import { mensagemDeErro, TempoEsgotadoError } from '@/lib/erroApi';
 import { escreverSessao, lerSessao, removerSessao } from '@/lib/armazenamento';
 import { ATRIBUTOS_EMAIL, ATRIBUTOS_USERNAME, CLASSE_CAMPO, CampoPalavraPasse, PASSWORD_MAX, RegrasPalavraPasse } from '@/components/auth/CamposAuth';
 import { AjudaCriarConta, faltaParaCriarConta } from '@/components/auth/AjudaCriarConta';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 
 // ── Zod schema ──────────────────────────────────────────────────────────────
 const registerSchema = z.object({
@@ -351,6 +352,7 @@ export default function Register() {
             Entra aqui
           </Link>
         </div>
+        <div className="flex justify-center"><LinkAjuda tema="conta" /></div>
         {/* Área segura do ecrã (barra inferior do telemóvel) */}
         <div aria-hidden className="h-[env(safe-area-inset-bottom)]" />
         </>)}

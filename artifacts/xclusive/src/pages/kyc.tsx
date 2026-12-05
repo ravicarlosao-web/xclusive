@@ -21,6 +21,7 @@ import { useKycEstado } from '@/hooks/useKycEstado';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Step = 'intro' | 'personal' | 'document' | 'selfie' | 'liveness' | 'review' | 'success';
 
@@ -395,6 +396,7 @@ export default function KYCPage() {
               {' '}e o{' '}
               <a href="/modelo-consentimento" target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-[44px] text-primary hover:underline">Modelo de Consentimento de Terceiros</a>.
             </p>
+            <div className="flex justify-center"><LinkAjuda tema="kyc" novaAba /></div>
 
             {emailPorVerificar && (
               <div className="rounded-2xl border border-border bg-secondary/40 p-4 space-y-3" data-testid="kyc-email-por-verificar">

@@ -6,6 +6,7 @@ import { mensagemDeErro } from '@/lib/erroApi';
 import { CampoPalavraPasse, PASSWORD_MAX, RegrasPalavraPasse } from '@/components/auth/CamposAuth';
 import { Label } from '@/components/ui/label';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 
 /** Redefinir a palavra-passe com a ligação enviada por email (/redefinir-password?token=…). O token sai do endereço assim que é lido. */
 export default function RedefinirPassword() {
@@ -100,6 +101,7 @@ export default function RedefinirPassword() {
               </form>
             </>
           ) : null}
+          <div className="mt-4 flex justify-center"><LinkAjuda tema="conta" /></div>
         </div>
       </div>
       <RodapeLegal className="max-w-sm mx-auto px-4 pb-6" />

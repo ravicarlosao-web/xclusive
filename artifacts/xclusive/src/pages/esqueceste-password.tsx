@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ArrowLeft, Mail, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
+import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { mensagemDeErro } from '@/lib/erroApi';
 import { ATRIBUTOS_EMAIL, CLASSE_CAMPO } from '@/components/auth/CamposAuth';
 import { Input } from '@/components/ui/input';
@@ -133,6 +134,7 @@ export default function EsquecestePassword() {
                   Entrar
                 </Link>
               </p>
+              <div className="flex justify-center"><LinkAjuda tema="conta" /></div>
             </>
           )}
         </div>

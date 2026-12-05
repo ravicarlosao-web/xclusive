@@ -26,6 +26,7 @@ import { MostrarOnline } from '@/components/settings/MostrarOnline';
 import { QuemPodeEscrever, ContasBloqueadas } from '@/components/mensagens/PrivacidadeMensagens';
 import { useTema } from '@/hooks/useTema';
 import { cn } from '@/lib/utils';
+import { Link } from 'wouter';
 import { enviarImagem } from '@/lib/uploadImagem';
 import { avisoFicheiroGrande } from '@/lib/limitesUpload';
 import { mensagemDeErro } from '@/lib/erroApi';
@@ -328,7 +329,8 @@ export default function Settings() {
               </Button>
             </div>
 
-            <div className="pt-8 mt-8 border-t border-border">
+            <div className="pt-8 mt-8 border-t border-border space-y-2">
+              <Link href="/ajuda" data-testid="definicoes-ajuda" className="inline-flex min-h-[48px] w-full items-center gap-2 rounded-md px-4 text-[15px] font-medium text-foreground hover:bg-secondary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto">Ajuda e contacto</Link>
               <Button 
                 variant="ghost" 
                 onClick={logout}
