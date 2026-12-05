@@ -19,16 +19,16 @@ export const PERGUNTAS: Pergunta[] = [
     'Na página inicial toca em [Criar conta](/registo) e preenche os dados. Para criares a conta tens de aceitar os Termos e as políticas, aceitar os cookies e o armazenamento local, e declarar que tens 18 anos ou mais.',
     'Os documentos estão em [Termos e Condições](/termos), [Política de Privacidade](/privacidade) e [Política de Cookies](/cookies).'] },
   { id: 'verificar-email', tema: 'conta', pergunta: 'Como verifico o meu email?', resposta: [
-    'Enviamos-te um email com uma ligação: abre-a para confirmar. Se a ligação já foi usada, expirou ou não está correta, entra na tua conta e pede um novo email de verificação.',
-    'Precisas do email verificado para pedires para ser criador ou criadora.'],
-    confirmar: 'Durante quanto tempo a ligação de verificação é válida (o ecrã só diz «já foi usada, expirou ou não está correta»).' },
+    'Enviamos-te um email com uma ligação: abre-a para confirmar. A ligação só pode ser usada uma vez e só vale durante um tempo limitado: o próprio email diz durante quanto tempo.',
+    'Se a ligação já foi usada, expirou ou não está correta, entra na tua conta e pede um novo email de verificação. Quando pedes um novo, o anterior deixa de funcionar.',
+    'Precisas do email verificado para pedires para ser criador ou criadora.'] },
   { id: 'recuperar-password', tema: 'conta', pergunta: 'Esqueci-me da palavra-passe. E agora?', resposta: [
     'Em [Esqueceste a palavra-passe?](/esqueceste-password) escreve o teu email e enviamos-te uma ligação para escolheres uma nova (entre 8 e 128 caracteres). Se o email não chegar, confirma que o escreveste bem e espreita a pasta de spam.',
-    'Se a ligação já foi usada ou expirou, pede uma nova. Quando mudas a palavra-passe, as sessões abertas são terminadas por segurança.'],
-    confirmar: 'Durante quanto tempo a ligação de recuperação é válida.' },
+    'A ligação só pode ser usada uma vez e só vale durante um tempo limitado: o próprio email diz durante quanto tempo. Se já foi usada ou expirou, pede uma nova (a anterior deixa de funcionar).',
+    'Quando mudas a palavra-passe, as sessões abertas são terminadas por segurança.'] },
   { id: 'sessao-expirada', tema: 'conta', pergunta: 'Porque me aparece «A tua sessão expirou»?', resposta: [
-    'Por segurança a tua sessão pode terminar. Basta entrares outra vez. Se estavas a publicar, guardamos neste aparelho a legenda e as escolhas como rascunho: ao voltares, os ficheiros têm de ser escolhidos de novo.'],
-    confirmar: 'Ao fim de quanto tempo a sessão expira (o produto renova-a sozinho enquanto for possível).' },
+    'Enquanto usas a app, a tua sessão renova-se sozinha. Quando já não é possível renová-la (por exemplo, passou muito tempo sem a usares) pedimos-te que entres outra vez e mostramos «A tua sessão expirou. Entra novamente para continuares.».',
+    'As sessões também terminam quando mudas a palavra-passe. Se estavas a publicar, guardamos neste aparelho a legenda e as escolhas como rascunho: ao voltares, os ficheiros têm de ser escolhidos de novo.'] },
   { id: 'conta-suspensa', tema: 'conta', pergunta: 'A minha conta foi suspensa. O que faço?', resposta: [
     `Se achas que é um engano, escreve-nos para ${EMAIL_CONTACTO} e ajudamos-te.`],
     confirmar: 'Processo e prazos de revisão de uma suspensão (o login só diz «contacta o suporte»).' },
@@ -52,9 +52,9 @@ export const PERGUNTAS: Pergunta[] = [
 
   // ── Pagamentos e carteira ──────────────────────────────────────────────────────────────────────────────────────────
   { id: 'carregar', tema: 'pagamentos', pergunta: 'Como carrego a minha carteira?', resposta: [
-    'Em [Carteira](/carteira) toca em carregar, escolhe o valor e o método. Os métodos que aparecem no ecrã são os que estão ativos nesse momento, e o valor mínimo também aparece aí.',
-    'Se o método for uma transferência bancária, anexas o comprovativo e a nossa equipa verifica a transferência. Nos pagamentos online o saldo é creditado automaticamente quando o pagamento é confirmado.'],
-    confirmar: 'Métodos de pagamento ativos e valor mínimo no momento da publicação da página (dependem de configurações do admin).' },
+    'Em [Carteira](/carteira) toca em carregar. Primeiro escolhes o valor (há valores sugeridos ou escreves outro; se for baixo demais, o ecrã diz qual é o valor mínimo) e depois o método.',
+    'Os métodos e o valor mínimo aparecem sempre no ecrã de carregar. Os métodos que não estão disponíveis nesse momento aparecem desativados, com o aviso respetivo.',
+    'Se o método for uma transferência bancária, anexas o comprovativo e a nossa equipa verifica a transferência. Nos pagamentos online o saldo é creditado automaticamente quando o pagamento é confirmado.'] },
   { id: 'saldo', tema: 'pagamentos', pergunta: 'Onde vejo o meu saldo e os movimentos?', resposta: [
     'Na [Carteira](/carteira) vês o saldo e o histórico de movimentos.'] },
   { id: 'pendente', tema: 'pagamentos', pergunta: 'O meu carregamento está «pendente». O que significa?', resposta: [
@@ -69,10 +69,11 @@ export const PERGUNTAS: Pergunta[] = [
   { id: 'o-que-e-exclusivo', tema: 'subscricoes', pergunta: 'O que é o conteúdo exclusivo?', resposta: [
     'São publicações marcadas como exclusivas pela criadora: ficam disponíveis a quem tem uma subscrição ativa. Algumas têm um preço de desbloqueio, que se paga com o saldo da carteira.'] },
   { id: 'como-subscrever', tema: 'subscricoes', pergunta: 'Como subscrevo uma criadora?', resposta: [
-    'Abre o perfil da criadora e procura a secção de subscrição. A carteira também mostra, em «Subscreve», que se pagam planos mensais ou conteúdo exclusivo com o saldo.', NEUTRA],
-    confirmar: 'Passo a passo exato da subscrição (e onde se vê o preço do plano antes de confirmar).' },
+    'Abre o perfil da criadora: na secção «Assinatura» está o botão «Subscrever». À direita do botão vês o preço do plano («… / mês») ou «GRATUITO», se o plano for gratuito. Nos perfis de quem não é criadora, e no teu próprio perfil, a secção não aparece.',
+    'Ao tocares em «Subscrever» abre-se uma janela com o nome do plano, os benefícios, o valor mensal e o teu saldo. Para confirmares precisas de saldo suficiente: se não tiveres, a janela avisa («Saldo insuficiente. Carrega a tua carteira primeiro.») e podes ir à [Carteira](/carteira).',
+    'Depois de confirmares, a subscrição fica ativa e vês até quando é válida. Dura 1 mês e a renovação é sempre manual. Se a criadora ainda não tem uma subscrição disponível, o perfil diz-te isso.'] },
   { id: 'renovacao', tema: 'subscricoes', pergunta: 'A subscrição renova sozinha?', resposta: [
-    'Não. Quando uma subscrição termina avisamos-te e a renovação é manual: só renova se quiseres.'] },
+    'Não. Quando uma subscrição termina avisamos-te e a renovação é manual: só renova se quiseres, no perfil da criadora («Renovar»). Na mesma secção podes cancelar a subscrição, e continuas a ter acesso até ao fim do período.'] },
   { id: 'desbloquear', tema: 'subscricoes', pergunta: 'Como desbloqueio uma publicação com preço?', resposta: [
     'Abre a publicação e escolhe desbloquear. O valor é descontado do saldo da tua carteira, por isso confirma que tens saldo suficiente. Para teres saldo, vê «Como carrego a minha carteira?».'] },
 
@@ -115,8 +116,8 @@ export const PERGUNTAS: Pergunta[] = [
   { id: 'motivos', tema: 'denunciar', pergunta: 'Que motivos posso escolher?', resposta: [
     'Menor de idade em conteúdo adulto; conteúdo partilhado sem consentimento; violação de direitos de autor; violência ou ameaças; assédio ou abuso; spam ou burla; conteúdo +18 que não está marcado; ou outro motivo.'] },
   { id: 'depois-de-denunciar', tema: 'denunciar', pergunta: 'O que acontece depois de denunciar?', resposta: [
-    'A nossa equipa analisa. Em alguns casos o conteúdo é retirado temporariamente enquanto é analisado. Não garantimos um prazo nem uma resposta individual. ' + NEUTRA],
-    confirmar: 'Se a pessoa que denuncia recebe uma resposta ou notificação do resultado, e quanto tempo demora a análise.' },
+    'Logo a seguir aparece a confirmação da denúncia. Em alguns casos o conteúdo é retirado temporariamente enquanto a equipa o analisa, e o ecrã diz-to.',
+    'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor nunca sabe quem denunciou.'] },
 ];
 
 /** Normaliza para pesquisar: minúsculas e sem acentos. */
