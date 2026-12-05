@@ -43,5 +43,12 @@ export function nomeCurto(n: string): string { const s = String(n ?? "").replace
 export class ErroTamanhoFicheiro extends Error {
   readonly status = 413;
   readonly codigo = "ficheiro_demasiado_grande";
-  constructor(readonly ficheiro: string, readonly mime: string) { super("ficheiro demasiado grande"); this.name = "ErroTamanhoFicheiro"; }
+  constructor(readonly ficheiro: string, readonly mime: string, /** Limite que se aplica a ESTE ficheiro (imagem ≠ vídeo). */ readonly limiteMb?: number) { super("ficheiro demasiado grande"); this.name = "ErroTamanhoFicheiro"; }
 }
+
+/** Envio parado (sem bytes durante o tempo de inatividade): 408 em português. */
+export class ErroInatividade extends Error { readonly status = 408; readonly codigo = "envio_parado"; constructor() { super("envio parado"); this.name = "ErroInatividade"; } }
+/** Sem espaço temporário no servidor: 503 em português (sem detalhes). */
+export class ErroSemEspaco extends Error { readonly status = 503; readonly codigo = "sem_espaco_temporario"; constructor() { super("sem espaço temporário"); this.name = "ErroSemEspaco"; } }
+/** Fila de recodificação cheia: 503 em português. */
+export class ErroServidorOcupado extends Error { readonly status = 503; readonly codigo = "servidor_ocupado"; constructor() { super("servidor ocupado"); this.name = "ErroServidorOcupado"; } }

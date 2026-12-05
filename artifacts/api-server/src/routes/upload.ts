@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { BYTES_CABECALHO, detetarTipoReal, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
+import { BYTES_CABECALHO, detetarTipoReal, ErroInatividade, ErroSemEspaco, ErroServidorOcupado, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { db, usersTable } from "@workspace/db";
@@ -24,9 +24,7 @@ import {
   isPaidKey,
   isPrivateStorageConfigured,
   isStorageConfigured,
-  uploadFile,
   uploadFileStream,
-  uploadPrivate,
   uploadPrivateStream,
   urlMedia,
 } from "../lib/storage";
@@ -37,6 +35,19 @@ const LIMITE_PADRAO_MB = 500;
 const LIMITE_MB = Number(process.env.UPLOAD_MAX_MB) > 0 ? Number(process.env.UPLOAD_MAX_MB) : LIMITE_PADRAO_MB;
 const MAX_UPLOAD_SIZE_BYTES = LIMITE_MB * 1024 * 1024;
 const MAX_FICHEIROS = 10;
+/**
+ * Imagens: 25 MB (as fotos de telemóvel pesam 2–12 MB em JPEG; 25 MB cobre as de 108 MP e as capturas PNG grandes). Nunca acima do limite geral.
+ * `UPLOAD_MAX_IMAGEM_MB` existe para afinar/testar; por omissão 25. Vídeos: o limite geral (500 MB). Capa (5 MB) e imagem de mensagem (10 MB) têm os seus limites noutros sítios.
+ */
+const LIMITE_IMAGEM_PADRAO_MB = 25;
+const LIMITE_IMAGEM_MB = Math.min(LIMITE_MB, Number(process.env.UPLOAD_MAX_IMAGEM_MB) > 0 ? Number(process.env.UPLOAD_MAX_IMAGEM_MB) : LIMITE_IMAGEM_PADRAO_MB);
+const MAX_IMAGEM_BYTES = LIMITE_IMAGEM_MB * 1024 * 1024;
+const limiteMbDe = (mime: string): number => (mime.startsWith("video/") ? LIMITE_MB : LIMITE_IMAGEM_MB);
+/** Sem um único byte durante este tempo, o envio é cortado e o temporário apagado (ligações paradas não prendem disco). */
+const INATIVIDADE_MS = Number(process.env.UPLOAD_INATIVIDADE_MS) > 0 ? Number(process.env.UPLOAD_INATIVIDADE_MS) : 120_000;
+/** Pedidos de envio em curso: por utilizador e por IP (contadores em memória, libertados sempre no fim do pedido). */
+const MAX_SIMULTANEOS_UTILIZADOR = Number(process.env.UPLOAD_MAX_SIMULTANEOS) > 0 ? Number(process.env.UPLOAD_MAX_SIMULTANEOS) : 3;
+const MAX_SIMULTANEOS_IP = Number(process.env.UPLOAD_MAX_SIMULTANEOS_IP) > 0 ? Number(process.env.UPLOAD_MAX_SIMULTANEOS_IP) : 10;
 
 const ALLOWED_MIME = new Set([
   "image/jpeg", "image/png", "image/webp", "image/gif",
@@ -49,6 +60,27 @@ interface CustomMulterFile extends Express.Multer.File {
 }
 
 const UPLOAD_TMP_DIR = process.env.UPLOAD_TMP_DIR || os.tmpdir();
+try { fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true }); } catch { /* o primeiro envio falha com erro claro se a pasta não for escrevível */ }
+
+/** Só ficheiros temporários NOSSOS (nome exato `xclusive_<uuid>_raw.<ext>` / `_faststart.mp4`), só nesta pasta e só se forem antigos. */
+const NOME_TEMPORARIO = /^xclusive_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_(raw\.[a-z0-9]+|faststart\.mp4)$/;
+export async function limparTemporariosAntigos(maxIdadeMs = 60 * 60 * 1000): Promise<number> {
+  let apagados = 0;
+  try {
+    for (const nome of await fs.promises.readdir(UPLOAD_TMP_DIR)) {
+      if (!NOME_TEMPORARIO.test(nome)) continue;
+      const caminho = path.join(UPLOAD_TMP_DIR, nome);
+      try {
+        const st = await fs.promises.lstat(caminho);
+        if (st.isFile() && Date.now() - st.mtimeMs > maxIdadeMs) { await fs.promises.unlink(caminho); apagados++; }
+      } catch { /* já desapareceu */ }
+    }
+  } catch { /* pasta ilegível: nada a limpar */ }
+  if (apagados > 0) logger.info({ apagados }, "Temporários de upload antigos removidos");
+  return apagados;
+}
+void limparTemporariosAntigos();                                   // ao arrancar
+setInterval(() => { void limparTemporariosAntigos(); }, 30 * 60 * 1000).unref();   // e de meia em meia hora
 
 /**
  * Checks if there is enough free disk space in the temporary directory.
@@ -76,7 +108,7 @@ class TranscodeQueue {
 
   async enqueue<T>(task: () => Promise<T>): Promise<T> {
     if (this.queue.length >= this.maxQueue) {
-      throw new Error("Servidor ocupado, tenta novamente daqui a alguns minutos.");
+      throw new ErroServidorOcupado();
     }
 
     return new Promise<T>((resolve, reject) => {
@@ -155,8 +187,6 @@ function transcodeAndFaststart(inputPath: string, outputPath: string): Promise<b
   });
 }
 
-const imageStorage = multer.memoryStorage();
-
 /** Apaga um objecto na zona certa: "paid/..." → privada, restantes → pública. */
 function removeObject(key: string): Promise<void> {
   return isPaidKey(key) ? deletePrivate(key) : deleteFile(key);
@@ -197,112 +227,99 @@ const requireStorage: RequestHandler = (req, res, next) => {
   next();
 };
 
+/** Lê só os primeiros bytes do ficheiro temporário (tipo real); nunca o ficheiro inteiro. */
+async function lerCabecalho(caminho: string): Promise<Buffer> {
+  const fh = await fs.promises.open(caminho, "r");
+  try {
+    const b = Buffer.alloc(BYTES_CABECALHO);
+    const { bytesRead } = await fh.read(b, 0, BYTES_CABECALHO, 0);
+    return b.subarray(0, bytesRead);
+  } finally { await fh.close(); }
+}
+
 /**
- * Stores large video files in a temporary file, optimizes container layout
- * with FFmpeg (+faststart for instant progressive mobile playback),
- * and streams the resulting optimized MP4 directly to Bunny Storage.
+ * Motor de armazenamento ÚNICO (imagens e vídeos): NENHUM ficheiro fica inteiro em memória.
+ *  1. o corpo do pedido vai para um ficheiro temporário em disco (`UPLOAD_TMP_DIR`), com limite por tipo e corte por inatividade;
+ *  2. o tipo REAL confirma-se lendo o início desse ficheiro (415 se não for o que diz ser);
+ *  3. vídeos: FFmpeg (+faststart); imagens: seguem tal e qual;
+ *  4. envia-se em stream para o armazenamento final (CDN) e o temporário é apagado SEMPRE (sucesso, falha, cancelamento, inatividade).
+ * Em erro, o que já estava no destino é apagado (aqui e, para os ficheiros anteriores do mesmo pedido, pelo multer através de `_removeFile`).
  */
-const streamingVideoStorage: multer.StorageEngine = {
+const discoStorage: multer.StorageEngine = {
   _handleFile: async (req, file, cb) => {
-    const hasSpace = await checkAvailableDiskSpace(MAX_UPLOAD_SIZE_BYTES);
-    if (!hasSpace) {
-      cb(new Error("Espaço em disco temporário insuficiente no servidor."));
-      return;
-    }
+    const eVideo = file.mimetype.startsWith("video/");
+    const limiteBytes = eVideo ? MAX_UPLOAD_SIZE_BYTES : MAX_IMAGEM_BYTES;
+    if (!(await checkAvailableDiskSpace(limiteBytes))) { cb(new ErroSemEspaco()); return; }
 
     const uuid = randomUUID();
-    const extension = file.mimetype.split("/")[1] ?? "mp4";
-    const inputTempPath = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_raw.${extension}`);
-    const outputTempPath = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_faststart.mp4`);
+    const extensao = file.mimetype.split("/")[1] ?? "bin";
+    const entrada = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_raw.${extensao.replace(/[^a-z0-9]/gi, "") || "bin"}`);
+    const saida = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_faststart.mp4`);
     const privado = isPrivateUpload(req);
-    const storageKey = createStorageKey(
-      privado ? `paid/${(req as AuthRequest).userId}` : `users/${(req as AuthRequest).userId}/media`,
-      "mp4",
-    );
+    const chave = createStorageKey(privado ? `paid/${(req as AuthRequest).userId}` : `users/${(req as AuthRequest).userId}/media`, eVideo ? "mp4" : extensao);
+    const apagarTemporarios = () => Promise.allSettled([fs.promises.unlink(entrada), fs.promises.unlink(saida)].map((p) => p.catch(() => undefined)));
 
-    const writeStream = fs.createWriteStream(inputTempPath);
-    let bytesWritten = 0;
-    let truncated = false;
-    let cabecalho = Buffer.alloc(0);
-    let tipoVerificado = false;
+    const escrita = fs.createWriteStream(entrada);
+    let bytes = 0, concluido = false, noDestino = false, relogio: ReturnType<typeof setTimeout> | undefined;
+    const terminar = (err: Error | null, info?: Record<string, unknown>) => {
+      if (concluido) return; concluido = true;
+      clearTimeout(relogio); req.off("close", aoFecharPedido);
+      if (err) {
+        escrita.destroy();
+        if (noDestino) void removeObject(chave).catch(() => undefined);
+        void apagarTemporarios();
+        cb(err);
+      } else cb(null, info);
+    };
+    // O multer aborta com «LIMIT_FILE_SIZE» sem dizer qual foi o ficheiro: guarda-se aqui o que rebentou o limite (e quantos ficheiros já tinham começado)
+    const marcarExcedeu = () => { const u = (req as any).__upload as { n: number; excedeu?: { nome: string; mime: string; n: number } } | undefined; if (u && !u.excedeu) u.excedeu = { nome: file.originalname, mime: file.mimetype, n: u.n }; };
+    const rearmar = () => {
+      clearTimeout(relogio);
+      relogio = setTimeout(() => {
+        // O multer só entrega o erro quando o pedido acaba de chegar, e um cliente parado nunca o acaba: responde-se já (e a ligação fecha) e só depois se limpa
+        const res = (req as any).res as import("express").Response | undefined;
+        if (res && !res.headersSent) { res.set("Connection", "close"); res.status(408).json({ error: "O envio ficou parado e foi cancelado. Tenta novamente.", codigo: "envio_parado" }); }
+        terminar(new ErroInatividade());
+      }, INATIVIDADE_MS);
+      relogio.unref?.();
+    };
+    const aoFecharPedido = () => { if (!concluido && !(req as any).complete) terminar(new Error("Request aborted")); };   // cancelamento do cliente
+    req.once("close", aoFecharPedido);
+    rearmar();
 
-    file.stream.on("data", (chunk: Buffer) => {
-      bytesWritten += chunk.length;
-      // Tipo REAL do vídeo: verificado nos primeiros bytes (o cabeçalho enviado e o nome não contam).
-      if (!tipoVerificado) {
-        cabecalho = Buffer.concat([cabecalho, chunk.subarray(0, BYTES_CABECALHO)]).subarray(0, BYTES_CABECALHO);
-        if (cabecalho.length >= 12) {
-          tipoVerificado = true;
-          const real = detetarTipoReal(cabecalho);
-          if (real?.familia !== "video") writeStream.destroy(new ErroTipoFicheiro(file.originalname, real?.familia === "heic"));
-        }
-      }
+    file.stream.on("data", (pedaco: Buffer) => {
+      bytes += pedaco.length; rearmar();
+      if (!eVideo && bytes > MAX_IMAGEM_BYTES) { marcarExcedeu(); terminar(new ErroTamanhoFicheiro(file.originalname, file.mimetype, LIMITE_IMAGEM_MB)); file.stream.unpipe(escrita); file.stream.resume(); }
     });
-    file.stream.on("limit", () => {
-      truncated = true;
-      writeStream.destroy(new ErroTamanhoFicheiro(file.originalname, file.mimetype));
-    });
-    file.stream.on("error", (err) => writeStream.destroy(err));
-    file.stream.pipe(writeStream);
+    file.stream.on("limit", () => { marcarExcedeu(); terminar(new ErroTamanhoFicheiro(file.originalname, file.mimetype, LIMITE_MB)); file.stream.unpipe(escrita); file.stream.resume(); });
+    file.stream.on("error", (e) => terminar(e));
+    escrita.on("error", (e) => terminar(e));
+    file.stream.pipe(escrita);
 
-    writeStream.on("error", (err) => {
-      void fs.promises.unlink(inputTempPath).catch(() => undefined);
-      cb(err);
-    });
-
-    writeStream.on("finish", async () => {
-      if (!tipoVerificado) {   // ficheiro com menos de 12 bytes: não é um vídeo
-        void fs.promises.unlink(inputTempPath).catch(() => undefined);
-        cb(new ErroTipoFicheiro(file.originalname, false));
-        return;
-      }
-      if (truncated) {
-        void fs.promises.unlink(inputTempPath).catch(() => undefined);
-        cb(new ErroTamanhoFicheiro(file.originalname, file.mimetype));
-        return;
-      }
-
-      let finalUploadPath = inputTempPath;
-      let faststartApplied = false;
-
+    escrita.on("finish", async () => {
+      if (concluido) { void apagarTemporarios(); return; }
       try {
-        try {
-          faststartApplied = await videoQueue.enqueue(() => transcodeAndFaststart(inputTempPath, outputTempPath));
-        } catch (queueErr) {
-          cb(queueErr as Error);
-          return;
+        const real = detetarTipoReal(await lerCabecalho(entrada));
+        if (real?.familia !== (eVideo ? "video" : "imagem")) { terminar(new ErroTipoFicheiro(file.originalname, real?.familia === "heic")); return; }
+
+        let origem = entrada;
+        if (eVideo) {
+          const otimizado = await videoQueue.enqueue(() => transcodeAndFaststart(entrada, saida));   // «Servidor ocupado» → 503
+          if (otimizado) origem = saida;
         }
-
-        if (faststartApplied) {
-          finalUploadPath = outputTempPath;
-        }
-
-        const stat = await fs.promises.stat(finalUploadPath);
-        const finalSize = stat.size;
-        const uploadReadStream = fs.createReadStream(finalUploadPath);
-
-        if (privado) {
-          await uploadPrivateStream(uploadReadStream, storageKey, "video/mp4");
-        } else {
-          await uploadFileStream(uploadReadStream, storageKey, "video/mp4");
-        }
-
-        (file as CustomMulterFile).storageKey = storageKey;
-        (file as CustomMulterFile).streamBytes = finalSize;
-
-        cb(null, {
-          path: storageKey,
-          size: finalSize,
-        });
-      } catch (uploadError) {
-        void removeObject(storageKey).catch(() => undefined);
-        cb(uploadError as Error);
-      } finally {
-        // Limpeza garantida de todos os ficheiros temporários do disco
-        await Promise.allSettled([
-          fs.promises.unlink(inputTempPath).catch(() => undefined),
-          fs.promises.unlink(outputTempPath).catch(() => undefined),
-        ]);
+        if (concluido) { void apagarTemporarios(); return; }   // o cliente desistiu enquanto o FFmpeg trabalhava
+        const tamanho = (await fs.promises.stat(origem)).size;
+        const leitura = fs.createReadStream(origem);
+        const tipoMime = eVideo ? "video/mp4" : file.mimetype;
+        noDestino = true;   // a partir daqui um erro tem de apagar o destino
+        if (privado) await uploadPrivateStream(leitura, chave, tipoMime, undefined, tamanho); else await uploadFileStream(leitura, chave, tipoMime, undefined, tamanho);
+        if (concluido) { void removeObject(chave).catch(() => undefined); void apagarTemporarios(); return; }
+        const guardado = { path: chave, size: tamanho, storageKey: chave, streamBytes: tamanho };
+        noDestino = false;
+        void apagarTemporarios();
+        terminar(null, guardado);
+      } catch (e) {
+        terminar(e as Error);
       }
     });
   },
@@ -316,36 +333,8 @@ const streamingVideoStorage: multer.StorageEngine = {
   },
 };
 
-const hybridStorage: multer.StorageEngine = {
-  _handleFile: (req, file, cb) => {
-    // O multer aborta com «LIMIT_FILE_SIZE» sem dizer qual foi o ficheiro (e o seguinte já pode ter começado): guarda-se aqui o que rebentou o limite
-    file.stream.once("limit", () => {
-      const u = (req as any).__upload as { n: number; excedeu?: { nome: string; mime: string; n: number } } | undefined;
-      if (u && !u.excedeu) u.excedeu = { nome: file.originalname, mime: file.mimetype, n: u.n };
-    });
-    if (file.mimetype.startsWith("video/")) {
-      streamingVideoStorage._handleFile(req, file, cb);
-      return;
-    }
-    // Imagem: o ficheiro fica em memória; confirma-se pelos primeiros bytes que é mesmo uma imagem suportada (o nome e o Content-Type não contam).
-    imageStorage._handleFile(req, file, (err, info) => {
-      if (err) { cb(err); return; }
-      const real = detetarTipoReal((info as Express.Multer.File).buffer ?? Buffer.alloc(0));
-      if (real?.familia !== "imagem") { cb(new ErroTipoFicheiro(file.originalname, real?.familia === "heic")); return; }
-      cb(null, info);
-    });
-  },
-  _removeFile: (req, file, cb) => {
-    if (file.mimetype.startsWith("video/")) {
-      streamingVideoStorage._removeFile(req, file, cb);
-      return;
-    }
-    imageStorage._removeFile(req, file, cb);
-  },
-};
-
 const upload = multer({
-  storage: hybridStorage,
+  storage: discoStorage,
   limits: { fileSize: MAX_UPLOAD_SIZE_BYTES, files: MAX_FICHEIROS },
   fileFilter: (req, file, cb) => {
     // Regista o ficheiro que está a ser lido: se o limite de tamanho rebentar, é este (o multer não diz o nome)
@@ -357,14 +346,14 @@ const upload = multer({
 });
 
 /** «O vídeo "x" tem cerca de 620 MB e o limite é 500 MB.» (o tamanho só quando é fiável: um único ficheiro no pedido). */
-function textoTamanho(req: { headers: Record<string, unknown> }, nome: string, mime: string, nFicheiros: number): string {
+function textoTamanho(req: { headers: Record<string, unknown> }, nome: string, mime: string, nFicheiros: number, limiteMb: number): string {
   const cl = Number(req.headers["content-length"]);
   const tipo = mime.startsWith("video/") ? "O vídeo" : mime.startsWith("image/") ? "A imagem" : "O ficheiro";
   if (nFicheiros === 1 && Number.isFinite(cl) && cl > 0) {
-    const mb = Math.max(LIMITE_MB + 1, Math.round((cl - 1024) / (1024 * 1024)));   // menos o cabeçalho multipart; nunca abaixo do limite
-    return `${tipo} "${nomeCurto(nome)}" tem cerca de ${mb} MB e o limite é ${LIMITE_MB} MB.`;
+    const mb = Math.max(limiteMb + 1, Math.round((cl - 1024) / (1024 * 1024)));   // menos o cabeçalho multipart; nunca abaixo do limite
+    return `${tipo} "${nomeCurto(nome)}" tem cerca de ${mb} MB e o limite é ${limiteMb} MB.`;
   }
-  return `${tipo} "${nomeCurto(nome)}" é maior do que o limite de ${LIMITE_MB} MB.`;
+  return `${tipo} "${nomeCurto(nome)}" é maior do que o limite de ${limiteMb} MB.`;
 }
 
 /**
@@ -389,9 +378,12 @@ const receberFicheiros: RequestHandler = (req, res, next) => {
       const u = (req as any).__upload as { excedeu?: { nome: string; mime: string; n: number } } | undefined;
       const nome = err instanceof ErroTamanhoFicheiro ? err.ficheiro : (u?.excedeu?.nome ?? "");
       const mime = err instanceof ErroTamanhoFicheiro ? err.mime : (u?.excedeu?.mime ?? "");
-      responder(413, { error: textoTamanho(req, nome, mime, u?.excedeu?.n ?? 0), codigo: "ficheiro_demasiado_grande", ficheiro: nomeCurto(nome).slice(0, 120), limiteMb: LIMITE_MB }, "Ficheiro recusado: acima do limite de tamanho");
+      const limite = err instanceof ErroTamanhoFicheiro && err.limiteMb ? err.limiteMb : limiteMbDe(mime);
+      responder(413, { error: textoTamanho(req, nome, mime, (req as any).__upload?.excedeu?.n ?? (req as any).__upload?.n ?? 0, limite), codigo: "ficheiro_demasiado_grande", ficheiro: nomeCurto(nome).slice(0, 120), limiteMb: limite }, "Ficheiro recusado: acima do limite de tamanho");
       return;
     }
+    if (err instanceof ErroInatividade) { responder(408, { error: "O envio ficou parado e foi cancelado. Tenta novamente.", codigo: err.codigo }, "Envio recusado: sem dados durante demasiado tempo"); return; }
+    if (err instanceof ErroSemEspaco || err instanceof ErroServidorOcupado) { responder(503, { error: err instanceof ErroServidorOcupado ? "O servidor está ocupado a processar vídeos. Tenta novamente daqui a alguns minutos." : "O servidor não consegue receber ficheiros neste momento. Tenta novamente daqui a pouco.", codigo: err.codigo }, "Envio recusado: servidor sem capacidade"); return; }
     if (e.code === "LIMIT_FILE_COUNT") { responder(400, { error: `Podes enviar no máximo ${MAX_FICHEIROS} ficheiros de cada vez.`, codigo: "demasiados_ficheiros" }, "Envio recusado: demasiados ficheiros"); return; }
     if (e.code === "LIMIT_UNEXPECTED_FILE" || (typeof e.code === "string" && e.code.startsWith("LIMIT_")) || /multipart|boundary|end of form|malformed/i.test(String(e.message ?? ""))) {
       responder(400, { error: "Não foi possível ler o envio. Atualiza a página e tenta novamente.", codigo: "envio_invalido" }, "Envio recusado: pedido inválido");
@@ -401,9 +393,36 @@ const receberFicheiros: RequestHandler = (req, res, next) => {
   });
 };
 
+/**
+ * Envios em curso por utilizador (3) e por IP (10): contadores em memória (processo único), SEMPRE libertados no fim do pedido (sucesso, erro ou desconexão).
+ * Acima do limite: 429 com Retry-After, antes de ler o corpo. Sem tabelas nem migração.
+ */
+const emCursoUtilizador = new Map<number, number>();
+const emCursoIp = new Map<string, number>();
+const subir = <K,>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
+const descer = <K,>(m: Map<K, number>, k: K) => { const n = (m.get(k) ?? 0) - 1; if (n > 0) m.set(k, n); else m.delete(k); };
+const limitarEnviosEmCurso: RequestHandler = (req, res, next) => {
+  const uid = (req as AuthRequest).userId!;
+  const ip = req.ip ?? "desconhecido";
+  const recusar = (texto: string) => {
+    res.set("Retry-After", "10"); res.set("Connection", "close");
+    (req as any).log?.warn({ rota: "/upload", codigo: "envios_em_curso" }, "Envio recusado: demasiados envios em curso");
+    res.status(429).json({ error: texto, codigo: "envios_em_curso" });
+  };
+  if ((emCursoUtilizador.get(uid) ?? 0) >= MAX_SIMULTANEOS_UTILIZADOR) { recusar("Tens demasiados envios em curso. Espera que terminem."); return; }
+  if ((emCursoIp.get(ip) ?? 0) >= MAX_SIMULTANEOS_IP) { recusar("Há demasiados envios em curso a partir desta ligação. Espera que terminem."); return; }
+  subir(emCursoUtilizador, uid); subir(emCursoIp, ip);
+  let libertado = false;
+  const libertar = () => { if (libertado) return; libertado = true; descer(emCursoUtilizador, uid); descer(emCursoIp, ip); };
+  res.once("close", libertar);   // `close` dispara SEMPRE (resposta enviada, erro ou cliente desligado)
+  res.once("finish", libertar);
+  next();
+};
+
 router.post(
   "/upload",
   requireAuth,
+  limitarEnviosEmCurso,
   requirePrivateUploadAccess,
   requireStorage,
   receberFicheiros,
@@ -418,64 +437,31 @@ router.post(
     // O cliente cancelou ou perdeu a ligação enquanto o servidor ainda processava (ex.: a recodificar um vídeo): ninguém vai receber os URLs,
     // por isso os ficheiros já guardados seriam órfãos. Apaga-os e termina.
     const clienteSaiu = (): boolean => !res.socket || res.socket.destroyed;
+    const chavesDe = (l: CustomMulterFile[]) => l.map((f) => f.storageKey || (f as any).path).filter((k): k is string => typeof k === "string" && k !== "");
     if (clienteSaiu()) {
-      await Promise.allSettled((files ?? []).filter((f) => f.mimetype.startsWith("video/") && (f.storageKey || (f as any).path)).map((f) => removeObject(f.storageKey || (f as any).path)));
+      await Promise.allSettled(chavesDe(files ?? []).map((k) => removeObject(k)));
       return;
     }
     if (!files || files.length === 0) {
-      res.status(400).json({ error: "Nenhum ficheiro enviado." });
+      res.status(400).json({ error: "Nenhum ficheiro enviado.", codigo: "sem_ficheiros" });
       return;
     }
 
-    const uploadedKeys: string[] = [];
-
-    try {
-      const uploaded = await Promise.all(files.map(async (file) => {
-        const isVideo = file.mimetype.startsWith("video/");
-        const extension = file.mimetype.split("/")[1] ?? "bin";
-        let key: string;
-        let size: number;
-
-        if (isVideo) {
-          key = file.storageKey || (file as any).path;
-          size = file.streamBytes ?? file.size ?? 0;
-          if (!key) {
-            throw new Error("Metadata do upload de vídeo não encontrado.");
-          }
-        } else {
-          key = createStorageKey(privado ? `paid/${req.userId}` : `users/${req.userId}/media`, extension);
-          size = file.size;
-        }
-        uploadedKeys.push(key);
-
-        if (isVideo) {
-          // The streaming storage engine already completed this upload while
-          // Multer was parsing the request.
-        } else {
-          if (privado) await uploadPrivate(file.buffer, key, file.mimetype);
-          else await uploadFile(file.buffer, key, file.mimetype);
-        }
-
-        return {
-          // Privado: pseudo-URL; a chave é validada (prefixo do autor) ao criar o post.
-          // url = valor a GUARDAR (canónico, sem token); urlVisualizacao = URL assinado para MOSTRAR já.
-          url: privado ? `private://${key}` : getPublicUrl(key),
-          urlVisualizacao: privado ? urlMedia(key) : urlMedia(getPublicUrl(key)),
-          tipo: isVideo ? "video" : "imagem",
-          size,
-        };
-      }));
-
-      if (clienteSaiu()) {
-        await Promise.allSettled(uploadedKeys.map((key) => removeObject(key)));
-        return;
-      }
-      res.status(201).json({ files: uploaded });
-    } catch (error) {
-      // Remove objects created by a partially failed multi-file upload.
-      await Promise.allSettled(uploadedKeys.map((key) => removeObject(key)));
-      throw error;
-    }
+    // Os ficheiros já foram guardados no destino pelo motor de armazenamento (em stream, a partir do disco).
+    const uploaded = files.map((file) => {
+      const key = file.storageKey || (file as any).path as string;
+      const isVideo = file.mimetype.startsWith("video/");
+      return {
+        // Privado: pseudo-URL; a chave é validada (prefixo do autor) ao criar o post.
+        // url = valor a GUARDAR (canónico, sem token); urlVisualizacao = URL assinado para MOSTRAR já.
+        url: privado ? `private://${key}` : getPublicUrl(key),
+        urlVisualizacao: privado ? urlMedia(key) : urlMedia(getPublicUrl(key)),
+        tipo: isVideo ? "video" : "imagem",
+        size: file.streamBytes ?? file.size ?? 0,
+      };
+    });
+    res.on("close", () => { if (!res.writableFinished) void Promise.allSettled(chavesDe(files).map((k) => removeObject(k))); });   // a ligação caiu antes de a resposta chegar
+    res.status(201).json({ files: uploaded });
   },
 );
 

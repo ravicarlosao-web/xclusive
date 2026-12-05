@@ -26,7 +26,7 @@ import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
 import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
 import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
 import { mensagemDeErro } from '@/lib/erroApi';
-import { avisoFicheiroGrande, LIMITE_UPLOAD_MB, MAX_FICHEIROS_UPLOAD, tamanhoEmMb } from '@/lib/limitesUpload';
+import { avisoFicheiroGrande, LIMITE_IMAGEM_MB, LIMITE_UPLOAD_MB, limiteDoFicheiroMb, MAX_FICHEIROS_UPLOAD, tamanhoEmMb } from '@/lib/limitesUpload';
 import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunhoPublicar';
 
 interface CreatePostModalProps {
@@ -314,7 +314,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       }
       const grande = avisoFicheiroGrande(f);
       if (grande) {
-        recusar(f, `tem ${tamanhoEmMb(f.size)} e o limite é ${MAX_SIZE_MB} MB.`, grande);   // recusado AQUI: o ficheiro nem chega a ser enviado
+        recusar(f, `tem ${tamanhoEmMb(f.size)} e o limite é ${limiteDoFicheiroMb(f.type)} MB.`, grande);   // recusado AQUI: o ficheiro nem chega a ser enviado
         return false;
       }
       return true;
@@ -637,7 +637,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         <p className="max-w-sm text-xs text-muted-foreground" data-testid="formatos-recomendados">
           Formatos recomendados: 1:1 e 4:5 (Instagram), 16:9 e 1:1 (X), 9:16 (TikTok). A publicação aparece no feed com a proporção original, sem cortes.
         </p>
-        <p className="text-xs text-muted-foreground">JPG · PNG · WEBP · MP4 · MOV · Máx. {MAX_SIZE_MB}MB · Até {MAX_FILES} ficheiros</p>
+        <p className="text-xs text-muted-foreground">JPG · PNG · WEBP · MP4 · MOV · Imagens até {LIMITE_IMAGEM_MB} MB · vídeos até {MAX_SIZE_MB} MB · Até {MAX_FILES} ficheiros</p>
         {isDragging && <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl bg-primary/5"><p className="text-lg font-bold text-primary">Larga aqui!</p></div>}
       </div>
       <div className="flex items-center gap-3"><div className="h-px flex-1 bg-border" /><span className="text-xs font-medium text-muted-foreground">ou</span><div className="h-px flex-1 bg-border" /></div>
