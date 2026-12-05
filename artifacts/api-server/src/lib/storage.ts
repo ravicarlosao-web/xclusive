@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import https from "node:https";
 import { Readable } from "node:stream";
 
 const REQUIRED_STORAGE_ENV = [
@@ -49,6 +50,32 @@ async function assertSuccessfulResponse(response: Response, operation: string): 
   );
 }
 
+/**
+ * PUT de um STREAM com contrapressão real (`pipe` num pedido `https` do Node): o ficheiro passa do disco para o destino aos poucos, sem se acumular na memória.
+ * (O `fetch` com corpo em stream lia o disco mais depressa do que a rede e deixava crescer a memória com o tamanho do ficheiro.)
+ * Devolve uma resposta mínima compatível com `assertSuccessfulResponse`.
+ */
+function putEmStream(url: string, headers: Record<string, string>, stream: Readable, timeoutMs: number, tamanho?: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const alvo = new URL(url);
+    const req = https.request({ method: "PUT", hostname: alvo.hostname, port: alvo.port || 443, path: `${alvo.pathname}${alvo.search}`, headers: { ...headers, ...(tamanho !== undefined ? { "Content-Length": String(tamanho) } : {}) } }, (res) => {
+      const partes: Buffer[] = []; let n = 0;
+      res.on("data", (d: Buffer) => { if (n < 4096) { partes.push(d); n += d.length; } });
+      res.on("end", () => {
+        clearTimeout(relogio);
+        const corpo = Buffer.concat(partes).toString("utf8");
+        const status = res.statusCode ?? 0;
+        resolve({ ok: status >= 200 && status < 300, status, statusText: res.statusMessage ?? "", text: async () => corpo } as unknown as Response);
+      });
+      res.on("error", (e) => { clearTimeout(relogio); reject(e); });
+    });
+    const relogio = setTimeout(() => { const e = new Error("Bunny Storage stream upload timed out"); req.destroy(e); stream.destroy(); reject(e); }, timeoutMs);
+    req.on("error", (e) => { clearTimeout(relogio); stream.destroy(); reject(e); });
+    stream.on("error", (e) => { clearTimeout(relogio); req.destroy(e); reject(e); });
+    stream.pipe(req);
+  });
+}
+
 function publicKeyPath(key: string): string {
   return key
     .split("/")
@@ -96,21 +123,10 @@ export async function uploadFileStream(
   key: string,
   contentType: string,
   timeoutMs: number = STREAM_UPLOAD_TIMEOUT_MS,
+  tamanho?: number,
 ): Promise<void> {
   const { storagePassword } = getStorageConfig();
-  const response = await fetch(storageUrl(key), {
-    method: "PUT",
-    headers: {
-      AccessKey: storagePassword,
-      "Content-Type": contentType || "application/octet-stream",
-    },
-    // Node's fetch requires duplex for a request body whose size is not
-    // known up front. Bunny accepts the resulting chunked PUT request.
-    body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
-    duplex: "half",
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-
+  const response = await putEmStream(storageUrl(key), { AccessKey: storagePassword, "Content-Type": contentType || "application/octet-stream" }, stream, timeoutMs, tamanho);
   await assertSuccessfulResponse(response, "stream upload");
 }
 
@@ -510,17 +526,9 @@ export async function uploadPrivateStream(
   key: string,
   contentType: string,
   timeoutMs: number = STREAM_UPLOAD_TIMEOUT_MS,
+  tamanho?: number,
 ): Promise<void> {
   const { accessKey } = getPrivateConfig();
-  const response = await fetch(privateStorageUrl(key), {
-    method: "PUT",
-    headers: {
-      AccessKey: accessKey,
-      "Content-Type": contentType || "application/octet-stream",
-    },
-    body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
-    duplex: "half",
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  const response = await putEmStream(privateStorageUrl(key), { AccessKey: accessKey, "Content-Type": contentType || "application/octet-stream" }, stream, timeoutMs, tamanho);
   await assertSuccessfulResponse(response, "private stream upload");
 }
