@@ -110,13 +110,13 @@ export const PERGUNTAS: Pergunta[] = [
 
   // ── Denunciar ──────────────────────────────────────────────────────────────────────────────────────────────────────
   { id: 'como-denunciar', tema: 'denunciar', pergunta: 'Como denuncio uma publicação, um comentário ou uma mensagem?', resposta: [
-    'Abre o menu (…) do conteúdo e escolhe «Denunciar». Escolhes o motivo e podes acrescentar detalhes. A denúncia é analisada pela equipa e o autor não sabe quem denunciou.',
+    'Abre o menu (…) do conteúdo e escolhe «Denunciar». Escolhes o motivo e podes acrescentar detalhes. A denúncia é analisada pela equipa e o autor não é informado de quem denunciou.',
     'Numa mensagem, a equipa pode ver a mensagem e o contexto à volta dela (até 20 mensagens antes e depois, de ambos os lados).'] },
   { id: 'motivos', tema: 'denunciar', pergunta: 'Que motivos posso escolher?', resposta: [
     'Menor de idade em conteúdo adulto; conteúdo partilhado sem consentimento; violação de direitos de autor; violência ou ameaças; assédio ou abuso; spam ou burla; conteúdo +18 que não está marcado; ou outro motivo.'] },
   { id: 'depois-de-denunciar', tema: 'denunciar', pergunta: 'O que acontece depois de denunciar?', resposta: [
     'Logo a seguir aparece a confirmação da denúncia. Em alguns casos o conteúdo é retirado temporariamente enquanto a equipa o analisa, e o ecrã diz-to.',
-    'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Analisamos todas as denúncias, mas nem sempre respondemos individualmente. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor nunca sabe quem denunciou.'] },
+    'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Analisamos todas as denúncias, mas nem sempre respondemos individualmente. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor não é informado de quem denunciou.'] },
 ];
 
 /** Normaliza para pesquisar: minúsculas e sem acentos. */
