@@ -145,7 +145,7 @@ export async function estadoKursipay(): Promise<EstadoFornecedor> {
   const producao = cfg?.ambiente === "production";
   const motivos: Motivo[] = [
     { codigo: "chave", ok: !!cfg, texto: cfg ? "Chave e segredo do webhook presentes no servidor." : "Faltam a chave (KURSIPAY_SECRET_KEY) e/ou o segredo do webhook (KURSIPAY_WEBHOOK_SECRET) no servidor." },
-    { codigo: "producao", ok: producao, texto: producao ? "Chave de produção (kp_live_…) em uso." : "A chave em uso não é de produção: hoje a kursiPay está só em sandbox (portão de produção por cumprir)." },
+    { codigo: "producao", ok: producao, texto: producao ? "Chave de produção em uso." : "A chave em uso não é de produção: hoje a kursiPay está só em sandbox (portão de produção por cumprir)." },
     { codigo: "ativa", ok: ativa && direto, texto: ativa && direto ? "Cobrança direta ligada (topup_kursipay_ativo e kursipay_direto_ativo)." : "A cobrança direta está desligada (faltam topup_kursipay_ativo e/ou kursipay_direto_ativo)." },
     { codigo: "webhook", ok: webhookOk, texto: webhookOk ? "Webhook de produção confirmado." : `Webhook de produção por confirmar: nenhum evento de produção nos últimos ${WEBHOOK_VALIDADE_DIAS} dias.` },
     { codigo: "cobranca_direta", ok: !!pago, texto: pago ? "Já houve uma cobrança direta paga em produção." : "Ainda não há nenhuma cobrança direta paga em produção (a kursiPay ativa a cobrança direta conta a conta: primeiro pagamento real de valor baixo)." },

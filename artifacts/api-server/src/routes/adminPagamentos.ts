@@ -27,12 +27,14 @@ function limite(chave: string, max: number, ms = 600_000): boolean {
   if (!j || j.fim < agora) { janelas.set(chave, { n: 1, fim: agora + ms }); return true; }
   j.n++; return j.n <= max;
 }
+/** 30 alterações por administrador e por 10 minutos (PAGAMENTOS_ADMIN_MAX_ALTERACOES só serve para os testes: 5 a 1000; fora disto ignora-se). */
+const MAX_ALTERACOES = (() => { const n = Number(process.env["PAGAMENTOS_ADMIN_MAX_ALTERACOES"]); return Number.isInteger(n) && n >= 5 && n <= 1000 ? n : 30; })();
 const idDe = (v: unknown): number | null => { const n = Number(v); return typeof v === "string" && /^\d{1,9}$/.test(v) && Number.isSafeInteger(n) && n > 0 ? n : null; };
 
 /** Alterações: superadmin, com limite de pedidos. Devolve false (e responde) se não pode seguir. */
 function exigirSuperadmin(req: AdminRequest, res: Response, tipo: "alterar" | "testar" = "alterar"): boolean {
   if (req.adminRole !== "superadmin") { res.status(403).json({ error: MSG_SO_SUPERADMIN, codigo: "so_superadmin" }); return false; }
-  if (!limite(`${tipo}:${req.adminId}`, tipo === "testar" ? 10 : 30)) { res.status(429).json({ error: "Demasiados pedidos. Tenta de novo dentro de alguns minutos.", codigo: "muitos_pedidos" }); return false; }
+  if (!limite(`${tipo}:${req.adminId}`, tipo === "testar" ? 10 : MAX_ALTERACOES)) { res.status(429).json({ error: "Demasiados pedidos. Tenta de novo dentro de alguns minutos.", codigo: "muitos_pedidos" }); return false; }
   return true;
 }
 function falhou(req: AdminRequest, res: Response, err: unknown, msg: string): void {
