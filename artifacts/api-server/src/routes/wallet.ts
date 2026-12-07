@@ -110,11 +110,11 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       tipo: "carregamento" as const,
       amount: parseFloat(t.amount as string),
       status: t.status,
-      descricao: t.paymentMethod === "kursipay" ? "Carregamento online" : "Carregamento por transferência",
+      descricao: t.paymentMethod === "kursipay" || t.paymentMethod === "sellorapay" ? "Carregamento online" : "Carregamento por transferência",
       criadoEm: t.criadoEm.toISOString(),
       credit: t.status === "aprovado",
       // Um pagamento online (kursiPay) em curso aparece como pendente (como o manual por aprovar); o resto dos métodos fica como estava.
-      pendente: t.status === "pendente" || (t.status === "processando" && t.paymentMethod === "kursipay"),
+      pendente: t.status === "pendente" || (t.status === "processando" && (t.paymentMethod === "kursipay" || t.paymentMethod === "sellorapay")),
     }));
 
     // Combinar, ordenar por data e paginar

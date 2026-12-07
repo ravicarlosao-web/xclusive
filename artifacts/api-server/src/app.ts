@@ -1,4 +1,5 @@
 import { kursipayWebhookHandler } from "./routes/kursipayWebhook";
+import { sellorapayWebhookHandler } from "./routes/sellorapayWebhook";
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -377,6 +378,8 @@ app.use(
 app.use("/api/live/admission", express.raw({ type: "application/json", limit: "1mb" }));
 // Webhook da kursiPay: corpo CRU (a assinatura é sobre os bytes exatos) e limite pequeno; registado ANTES do express.json global. Sem limitador por IP (os IPs de origem não são públicos).
 app.post("/api/webhooks/kursipay", express.raw({ type: () => true, limit: "64kb" }), kursipayWebhookHandler);
+// Webhook da Sellorapay: o mesmo padrão (corpo CRU para a assinatura, limite pequeno, antes do express.json global, sem limitador por IP).
+app.post("/api/webhooks/sellorapay", express.raw({ type: () => true, limit: "64kb" }), sellorapayWebhookHandler);
 // O pedido de carregamento manual leva um comprovativo PDF (≤ ≈5 MB): corpo de 8 MB SÓ nesta rota (o resto continua com o limite global). Tem de vir ANTES do parser global.
 app.post("/api/wallet/topup", express.json({ limit: CORPO_MAX }));
 // KYC: 3 imagens JPEG de câmara (~0,2–0,7 MB cada, em base64 ~1,3×). 10 MB dá margem de ~3× ao tamanho real (antes valia o limite global de 50 MB).

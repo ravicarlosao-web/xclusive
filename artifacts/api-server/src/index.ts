@@ -14,6 +14,8 @@ import { startBoasVindasJob } from "./lib/boasVindas";
 import { avisarConfigEmail } from "./lib/email";
 import { avisoChaveTotp } from "./lib/totpCripto";
 import { avisoConfigKursipay } from "./lib/kursipay";
+import { avisoConfigSellorapay } from "./lib/sellorapay";
+import { iniciarVarredorPagamentos } from "./lib/pagamentos/varredor";
 import { garantirAmbienteArranque } from "./lib/ambienteArranque";
 import { verificarLimitesAuthArranque } from "./lib/limitesAuth";
 
@@ -52,6 +54,9 @@ if (avisoTotp) logger.warn({ codigo: "totp_chave" }, avisoTotp);
 // kursiPay: sem as chaves (ou inválidas) o servidor arranca na mesma; só avisa (nomes das variáveis, nunca valores) e as rotas da kursiPay respondem 503.
 const avisoKursipay = avisoConfigKursipay();
 if (avisoKursipay) logger.warn({ codigo: "kursipay_config" }, avisoKursipay);
+// Sellorapay: o mesmo (só os NOMES das variáveis em falta; as rotas respondem 503).
+const avisoSellorapay = avisoConfigSellorapay();
+if (avisoSellorapay) logger.warn({ codigo: "sellorapay_config" }, avisoSellorapay);
 
 const rawPort = process.env["PORT"] || "8080";
 const port = Number(rawPort);
@@ -85,6 +90,8 @@ startSubscriptionExpiryJob();
 // Avisa os admins de denúncias urgentes por tratar (1 h e 24 h); idempotente e com lock
 startReportEscalationJob();
 startBoasVindasJob();
+// Varredor de pagamentos externos (Sellorapay): liga e confirma pagamentos «em verificação» e apanha o pagamento tardio; sem Sellorapay configurada não faz nada.
+iniciarVarredorPagamentos();
 
 // Aumentar os limites de tempo do servidor Node.js para suportar uploads de ficheiros até 500MB (40 minutos / 2400s):
 server.requestTimeout = 40 * 60 * 1000; // 2.400.000 ms (alinhado com o Nginx a 2400s)
