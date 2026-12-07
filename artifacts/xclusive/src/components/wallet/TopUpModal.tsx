@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
-import { Copy, Check, AlertCircle, CheckCircle2, ChevronRight, FileText, Upload, X, Smartphone, CreditCard, Receipt, Building2, Loader2, Clock } from 'lucide-react';
+import { Copy, Check, AlertCircle, CheckCircle2, ChevronRight, FileText, Upload, X, Smartphone, CreditCard, Receipt, Building2, Loader2, Clock, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
@@ -20,7 +20,7 @@ interface TopUpModalProps {
 
 const PRESET_AMOUNTS = [1000, 2500, 5000, 10000, 25000, 50000];
 
-type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok';
+type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok' | 'sp_cancelado';
 
 interface TopUpConfig {
   manual: { disponivel: boolean; nib?: string; nibFormatado?: string; titular?: string };
@@ -33,16 +33,17 @@ interface KursipayConfig { ativo: boolean; hospedado: boolean; direto: boolean; 
 interface KursipayReferencia { entidade: string; referencia: string; valor: number; validaAte: string | null }
 
 /** Sellorapay (segundo fornecedor): a configuração vem do servidor (fornecedor ativo + lista de teste + limites na BD). Sem `ativo`, o ecrã comporta-se exatamente como antes. */
-interface SellorapayConfig { ativo: boolean; valorMin?: number; valorMax?: number; metodos?: { express: boolean | null; referencia: boolean | null } }
+/** O pedido Sellorapay ainda pendente desta conta (o servidor devolve-o na configuração): permite «Cancelar pedido» mesmo depois de fechar o ecrã. */
+interface PedidoPendenteSp { id: number; valor: number; metodo: string | null; criadoEm: string }
+interface SellorapayConfig { ativo: boolean; valorMin?: number; valorMax?: number; metodos?: { express: boolean | null; referencia: boolean | null }; pendente?: PedidoPendenteSp | null }
 interface SpReferencia { entidade: string; referencia: string; validaAte: string | null }
 /** Resposta do GET /estado (lê só a nossa base de dados). */
-interface SpEstado { resultado?: string; pagamento?: string; emVerificacao?: boolean; aGerarReferencia?: boolean; referencia?: SpReferencia }
+interface SpEstado { resultado?: string; pagamento?: string; canceladoPeloUtilizador?: boolean; emVerificacao?: boolean; aGerarReferencia?: boolean; referencia?: SpReferencia }
 
 /** Mínimo da transferência manual (fixo): é o único sítio onde os 500 Kz continuam a valer. O mínimo dos métodos automáticos vem do servidor. */
 const MINIMO_MANUAL_KZ = 500;
 const TEMPO_PEDIDO_MS = 45_000;   // um pedido de criação que passe disto é abandonado e o ecrã passa a verificar o estado (nunca repete o pedido)
 const MSG_METODO_INDISPONIVEL = 'Este método está indisponível de momento. Tenta outro método.';
-const MSG_NAO_CONCLUIDO = 'O pagamento não foi concluído. Podes tentar de novo.';
 const MSG_REF_EXPIRADA = 'Esta referência expirou. Gera uma nova para pagar.';
 const CODIGOS_INDISPONIVEL = new Set(['metodo_indisponivel', 'pagamento_indisponivel', 'servico_indisponivel']);
 
@@ -109,6 +110,11 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [spRevisao, setSpRevisao] = useState(false);
   const [spPendente, setSpPendente] = useState(false);                // Express: passaram ~90 s sem aprovação
   const [spVerificar, setSpVerificar] = useState(0);                  // «Verificar agora»: consulta já
+  const [spPedido, setSpPedido] = useState<PedidoPendenteSp | null>(null);   // pedido pendente vindo da configuração (para «Cancelar pedido»)
+  const [spCancelado, setSpCancelado] = useState<'utilizador' | 'nao_concluido'>('nao_concluido');
+  const [spConfirmaCancelar, setSpConfirmaCancelar] = useState(false);
+  const [spACancelar, setSpACancelar] = useState(false);
+  const [spErroCancelar, setSpErroCancelar] = useState('');
   const spEmCurso = useRef(false);                                    // trava síncrona contra o duplo clique (o estado só muda no render seguinte)
   const spAbortar = useRef<AbortController | null>(null);
   const spGeracao = useRef(0);                                        // sobe ao fechar/recomeçar: respostas de pedidos antigos são ignoradas
@@ -134,8 +140,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       .catch(() => { if (vivo) setKursipay(null); });
     fetch(`${base}/api/wallet/topup/sellorapay/config`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((c: SellorapayConfig) => { if (vivo) setSp(c && c.ativo === true && typeof c.valorMin === 'number' ? c : null); })
-      .catch(() => { if (vivo) setSp(null); });
+      .then((c: SellorapayConfig) => { if (!vivo) return; setSp(c && c.ativo === true && typeof c.valorMin === 'number' ? c : null); setSpPedido(c && c.pendente && typeof c.pendente.id === 'number' ? c.pendente : null); })
+      .catch(() => { if (vivo) { setSp(null); setSpPedido(null); } });
     return () => { vivo = false; };
   }, [open]);
 
@@ -205,7 +211,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
         if (d.resultado === 'pago') { setStep('sp_ok'); return; }
         if (d.resultado === 'recusado') {
           if (spModo === 'referencia' && d.pagamento === 'expired') { setSpExpirada(true); return; }
-          setError(MSG_NAO_CONCLUIDO); setStep('method'); return;
+          setSpCancelado(d.canceladoPeloUtilizador ? 'utilizador' : 'nao_concluido'); setSpPedido(null); setStep('sp_cancelado'); return;
         }
         setSpRevisao(d.resultado === 'revisao');
         setSpVerificando(d.emVerificacao === true);
@@ -232,6 +238,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     return () => window.clearTimeout(t);
   }, [open, step, spExpirada, spRef !== null]);
 
+  useEffect(() => { setSpConfirmaCancelar(false); setSpErroCancelar(''); }, [step]);
+
   const selectedAmount = amount !== '' ? amount : (customAmount ? parseInt(customAmount.replace(/\D/g, ''), 10) : 0);
 
   function handleReset() {
@@ -253,6 +261,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     spGeracao.current++; spAbortar.current?.abort(); spAbortar.current = null; spEmCurso.current = false;
     setSpModo('express'); setSpTopupId(null); setSpValor(0); setSpEnviando(false); setSpVerificando(false); setSpPerdido(false); setSpAGerar(false);
     setSpRef(null); setSpExpirada(false); setSpRevisao(false); setSpPendente(false); setSpVerificar(0);
+    setSpPedido(null); setSpConfirmaCancelar(false); setSpACancelar(false); setSpErroCancelar(''); setSpCancelado('nao_concluido');
   }
 
   function handlePdfSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -396,8 +405,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       if (!t.ok) { setError(t.erro); return; }
       telefone = t.nove;
     }
-    if (selectedAmount < (sp.valorMin ?? 0)) { setError(`Mínimo ${formatarKz(sp.valorMin ?? 0)}`); return; }
-    if (sp.valorMax && selectedAmount > sp.valorMax) { setError(`Máximo ${formatarKz(sp.valorMax)}`); return; }
+    if (selectedAmount < (sp.valorMin ?? 0)) { setError(`O valor mínimo é ${formatarKz(sp.valorMin ?? 0)}.`); return; }
+    if (sp.valorMax && selectedAmount > sp.valorMax) { setError(`O valor máximo é ${formatarKz(sp.valorMax)}.`); return; }
     spEmCurso.current = true;
     const geracao = ++spGeracao.current;
     spInicio.current = Date.now();
@@ -438,6 +447,21 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       window.clearTimeout(limite);
       if (geracao === spGeracao.current) { spEmCurso.current = false; setSpEnviando(false); spAbortar.current = null; }
     }
+  }
+
+  /** «Cancelar pedido»: cancelamento LOCAL (a Sellorapay não é contactada). Se o pagamento for confirmado depois, o servidor credita na mesma, uma só vez. */
+  async function cancelarPedido(id: number) {
+    if (spACancelar) return;
+    setSpACancelar(true); setSpErroCancelar('');
+    try {
+      const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+      const res = await fetch(`${base}/api/wallet/topup/sellorapay/${id}/cancelar`, { method: 'POST', headers: { Authorization: `Bearer ${lerLocal('xclusive_token')}` } });
+      const d = await res.json().catch(() => ({})) as { error?: unknown; codigo?: unknown };
+      if (res.status === 409 && d.codigo === 'ja_creditado') { setSpConfirmaCancelar(false); setSpPedido(null); setStep('sp_ok'); return; }
+      if (!res.ok) { setSpErroCancelar(typeof d.error === 'string' && d.error ? d.error : 'Não foi possível cancelar o pedido. Tenta de novo.'); return; }
+      setSpConfirmaCancelar(false); setSpPedido(null); setSpCancelado('utilizador'); setStep('sp_cancelado');
+    } catch { setSpErroCancelar('Não foi possível cancelar o pedido. Verifica a ligação e tenta de novo.'); }
+    finally { setSpACancelar(false); }
   }
 
   async function copiar(texto: string, chave: string) {
@@ -481,6 +505,25 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   // Se o método escolhido deixou de estar disponível (valor mudou), volta à transferência manual.
   useEffect(() => { if (spAtivo && ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef))) setPaymentMethod('manual'); }, [spAtivo, paymentMethod, ativoGpo, ativoRef]);
 
+  const limitesSp = spAtivo ? `Mínimo ${formatarKz(spMin)}${spMax > 0 ? ` · Máximo ${formatarKz(spMax)}` : ''}` : '';
+  /** «Cancelar pedido» (com confirmação): cancelamento local; se o pagamento for confirmado depois, é creditado na mesma. */
+  const blocoCancelar = (id: number) => (
+    <div className="w-full mb-3" data-testid="sp-cancelar-bloco">
+      {!spConfirmaCancelar ? (
+        <Button type="button" variant="outline" className="w-full h-12 rounded-xl" data-testid="sp-cancelar" onClick={() => { setSpErroCancelar(''); setSpConfirmaCancelar(true); }}>Cancelar pedido</Button>
+      ) : (
+        <div role="group" aria-label="Confirmar o cancelamento" className="space-y-2 rounded-xl border border-border p-3 text-left">
+          <p className="text-sm">Cancelar este pedido? Se já aprovaste ou pagaste, o saldo é creditado automaticamente na mesma.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="h-11 flex-1 basis-[7rem] rounded-xl" disabled={spACancelar} onClick={() => setSpConfirmaCancelar(false)}>Voltar</Button>
+            <Button type="button" className="h-11 flex-1 basis-[9rem] rounded-xl font-bold" disabled={spACancelar} data-testid="sp-cancelar-confirmar" onClick={() => void cancelarPedido(id)}>{spACancelar ? 'A cancelar…' : 'Sim, cancelar pedido'}</Button>
+          </div>
+        </div>
+      )}
+      {spErroCancelar && <p role="alert" className="mt-2 text-sm text-destructive" data-testid="sp-cancelar-erro">{spErroCancelar}</p>}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
       <DialogContent ref={focoRef} className="sm:max-w-[420px] bg-card border-border rounded-2xl p-0 overflow-x-hidden overflow-y-auto max-h-[calc(100dvh-1rem)] pb-[env(safe-area-inset-bottom)]">
@@ -502,6 +545,12 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               )}
             </DialogHeader>
 
+            {spPedido && (
+              <div className="mb-4 rounded-xl border border-border bg-secondary/50 p-3 text-sm" data-testid="sp-pedido-pendente">
+                <p className="mb-3">Tens um pedido Multicaixa ({spPedido.metodo === 'reference' ? 'Referência' : 'Express'}) pendente de {formatarKz(spPedido.valor)}. Se já o cancelaste na app ou não o vais pagar, podes cancelá-lo aqui.</p>
+                {blocoCancelar(spPedido.id)}
+              </div>
+            )}
             <p className="text-sm text-muted-foreground mb-4">Escolhe o valor a carregar:</p>
 
             <div className="grid grid-cols-3 gap-2 mb-4">
@@ -536,6 +585,14 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
               </div>
+              {spAtivo && (
+                <p className="mt-1.5 text-xs text-muted-foreground" data-testid="sp-limites">Multicaixa (Express e Referência): <span className="font-medium text-foreground">{limitesSp}</span></p>
+              )}
+              {spAtivo && selectedAmount >= minimoValor && (spBaixo || spAlto) && (
+                <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="sp-valor-aviso">
+                  {spBaixo ? `O valor mínimo é ${formatarKz(spMin)}.` : `O valor máximo é ${formatarKz(spMax)}.`} Para pagar por Multicaixa escolhe um valor dentro dos limites{ativoManual ? '; a transferência manual aceita este valor' : ''}.
+                </p>
+              )}
               {selectedAmount > 0 && selectedAmount < minimoValor && (
                 <p className="text-xs text-destructive mt-1" role="alert" data-testid="valor-minimo">Valor mínimo: {formatarKz(minimoValor)}</p>
               )}
@@ -561,6 +618,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <p className="text-sm text-muted-foreground mt-1">
                 Escolhe como pretendes pagar <span className="font-bold text-foreground">{selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
               </p>
+              {spAtivo && <p className="text-xs text-muted-foreground" data-testid="sp-limites-metodo">Multicaixa Express e Referência: {limitesSp}</p>}
             </DialogHeader>
 
             <div className="space-y-3 mb-6">
@@ -741,6 +799,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <p className="text-sm text-muted-foreground mt-1">
                 Introduz o número de telemóvel associado ao teu Multicaixa Express. Vais receber um pedido para aprovar {formatarKz(selectedAmount)}. O número é usado apenas para este pagamento.
               </p>
+              <p className="text-xs text-muted-foreground" data-testid="sp-limites-telefone">{limitesSp}</p>
             </DialogHeader>
             <div className="mb-4">
               <label htmlFor="sp-telefone" className="text-xs text-muted-foreground font-medium mb-1.5 block">Número de Telemóvel</label>
@@ -818,6 +877,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             {spPendente && !spVerificando && !spPerdido && (
               <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="sp-verificar" onClick={() => setSpVerificar((n) => n + 1)}>Verificar agora</Button>
             )}
+            {spTopupId !== null && !spVerificando && !spPerdido && blocoCancelar(spTopupId)}
             <Button variant="outline" className="w-full h-12 rounded-xl" onClick={handleClose}>Fechar</Button>
           </div>
         )}
@@ -912,9 +972,24 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                     Depois de pagares, o saldo entra <span className="font-semibold text-foreground">automaticamente</span> na tua carteira assim que o pagamento for confirmado. Não precisas de enviar comprovativo.
                   </p>
                 </div>
+                {spTopupId !== null && blocoCancelar(spTopupId)}
                 <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>Entendi, já copiei os dados</Button>
               </>
             )}
+          </div>
+        )}
+
+        {step === 'sp_cancelado' && (
+          <div className="p-8 flex flex-col items-center text-center" data-testid="sp-cancelado">
+            <div className="w-20 h-20 rounded-full bg-secondary border border-border flex items-center justify-center mb-5" aria-hidden="true"><XCircle className="w-10 h-10 text-muted-foreground" /></div>
+            <div role="status" aria-live="polite" className="w-full">
+              <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none" data-testid="sp-cancelado-titulo">{spCancelado === 'utilizador' ? 'Pedido cancelado' : 'Cancelado ou não concluído'}</DialogTitle>
+              <p className="text-muted-foreground mb-6" data-testid="sp-cancelado-texto">
+                {spCancelado === 'utilizador' ? 'O pedido foi cancelado.' : 'Este pedido foi cancelado ou não chegou a ser concluído.'} Se já tiveres pago, o saldo é creditado automaticamente. Podes tentar de novo quando quiseres.
+              </p>
+            </div>
+            <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="sp-cancelado-tentar" onClick={() => { setError(''); setStep('method'); }}>Tentar de novo</Button>
+            <Button variant="outline" className="w-full h-12 rounded-xl" onClick={handleClose}>Fechar</Button>
           </div>
         )}
 
