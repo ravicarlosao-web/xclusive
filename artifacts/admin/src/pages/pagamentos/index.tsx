@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { CheckCircle2, XCircle, Plug, Landmark, ArrowRightLeft, Save, X, Plus, Eye } from 'lucide-react';
@@ -42,6 +42,7 @@ const ESTADOS: [string, string][] = [['aprovado', 'Creditados'], ['pendente', 'P
 const kz = (n: number) => `${n.toLocaleString('pt-PT')} Kz`;
 const data = (s: string | null) => (s ? format(new Date(s), 'dd/MM/yyyy HH:mm') : '—');
 const valorCelula = (v: Diferenca['nosso'] | Diferenca['fornecedor']) => (v === null || v === undefined ? '—' : typeof v === 'boolean' ? (v ? 'Sim' : 'Não') : String(v));
+const ROJO = 'bg-red-700 text-white hover:bg-red-800 border-red-700';
 const msg = (e: unknown, por: string) => (e instanceof Error && e.message ? e.message : por);
 
 function Passo({ ok, texto }: { ok: boolean; texto: string }) {
@@ -59,6 +60,8 @@ export default function Pagamentos() {
   const { data: v, isLoading, isError } = useQuery<Visao>({ queryKey: ['pagamentos'], queryFn: () => adminApi.getPagamentos() });
   const { data: aRever } = useQuery<{ data: ItemARever[]; total: number }>({ queryKey: ['pagamentos', 'a-rever'], queryFn: () => adminApi.getPagamentosARever() });
   const super_ = !!v?.souSuperadmin;
+  const gatilho = useRef<string | null>(null);   // o botão que abriu a janela: o foco volta para ele ao fechar (Esc ou Cancelar)
+  const devolverFoco = (ev: Event) => { ev.preventDefault(); const id = gatilho.current; if (id) window.setTimeout(() => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus(), 0); };
   const recarregar = () => { void qc.invalidateQueries({ queryKey: ['pagamentos'] }); };
 
   // ── Troca de fornecedor ──
@@ -162,7 +165,7 @@ export default function Pagamentos() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>{e.nome}</CardTitle>
                   <div className="flex gap-2">
-                    {ativo && <Badge data-testid={`ativo-${f}`}>Ativo</Badge>}
+                    {ativo && <Badge className="border-transparent bg-green-700 text-white hover:bg-green-700" data-testid={`ativo-${f}`}>Ativo</Badge>}
                     <Badge variant={e.pronto ? 'secondary' : 'outline'} className={e.pronto ? 'text-green-500' : 'border-amber-500 text-amber-500'} data-testid={`pronto-${f}`}>{e.pronto ? 'Pronto' : 'Não está pronto'}</Badge>
                   </div>
                 </div>
@@ -177,7 +180,7 @@ export default function Pagamentos() {
                       <Plug className="mr-2 h-4 w-4" aria-hidden="true" />{testar.isPending ? 'A testar…' : 'Testar ligação'}
                     </Button>
                   )}
-                  <Button type="button" className="min-h-10" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); setDestino(f); }} data-testid={`trocar-${f}`}>
+                  <Button type="button" className="min-h-10" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); gatilho.current = `trocar-${f}`; setDestino(f); }} data-testid={`trocar-${f}`}>
                     <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />Tornar {e.nome} o fornecedor ativo
                   </Button>
                 </div>
@@ -278,7 +281,7 @@ export default function Pagamentos() {
                     <p className="text-muted-foreground">{i.motivoTexto} · criado em {data(i.criadoEm)}</p>
                     {i.nota && <p className="text-muted-foreground" data-testid={`a-rever-nota-${i.id}`}>{i.nota}</p>}
                   </div>
-                  <Button type="button" variant="outline" className="min-h-10" onClick={() => { setErroAcao(''); setAberto(i.id); }} data-testid={`a-rever-abrir-${i.id}`}><Eye className="mr-2 h-4 w-4" aria-hidden="true" />Ver detalhe</Button>
+                  <Button type="button" variant="outline" className="min-h-10" onClick={() => { setErroAcao(''); gatilho.current = `a-rever-abrir-${i.id}`; setAberto(i.id); }} data-testid={`a-rever-abrir-${i.id}`}><Eye className="mr-2 h-4 w-4" aria-hidden="true" />Ver detalhe</Button>
                 </li>
               ))}
             </ul>
@@ -288,7 +291,7 @@ export default function Pagamentos() {
 
       {/* Confirmação da troca */}
       <Dialog open={destino !== null} onOpenChange={(o) => { if (!o) fecharTroca(); }}>
-        <DialogContent data-testid="dialogo-troca">
+        <DialogContent data-testid="dialogo-troca" onCloseAutoFocus={devolverFoco}>
           <DialogHeader>
             <DialogTitle>Trocar o fornecedor ativo para {destino ? NOME[destino] : ''}</DialogTitle>
             <DialogDescription>Confirma o que vai acontecer:</DialogDescription>
@@ -314,7 +317,7 @@ export default function Pagamentos() {
 
       {/* Detalhe do pagamento a rever */}
       <Dialog open={aberto !== null} onOpenChange={(o) => { if (!o) fecharDetalhe(); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" data-testid="dialogo-a-rever">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" data-testid="dialogo-a-rever" onCloseAutoFocus={devolverFoco}>
           <DialogHeader>
             <DialogTitle>Pagamento a rever #{aberto}</DialogTitle>
             <DialogDescription>Comparação entre o nosso registo e o pagamento no fornecedor (consulta só de leitura).</DialogDescription>
@@ -341,7 +344,7 @@ export default function Pagamentos() {
                     {detalhe.data.podeCreditar === false && detalhe.data.motivoNaoCreditar && <p className="text-sm text-muted-foreground" data-testid="detalhe-nao-creditar">Não se pode creditar: {detalhe.data.motivoNaoCreditar}</p>}
                     <div className="flex flex-wrap gap-2">
                       <Button type="button" className="min-h-10" variant={acao === 'creditar' ? 'default' : 'outline'} disabled={detalhe.data.podeCreditar === false} onClick={() => { setAcao('creditar'); setErroAcao(''); }} data-testid="acao-creditar">Creditar</Button>
-                      <Button type="button" className="min-h-10" variant={acao === 'rejeitar' ? 'destructive' : 'outline'} onClick={() => { setAcao('rejeitar'); setErroAcao(''); }} data-testid="acao-rejeitar">Rejeitar</Button>
+                      <Button type="button" variant="outline" className={`min-h-10 ${acao === 'rejeitar' ? ROJO : ''}`} onClick={() => { setAcao('rejeitar'); setErroAcao(''); }} data-testid="acao-rejeitar">Rejeitar</Button>
                     </div>
                     {acao && (
                       <div className="space-y-2">
@@ -349,7 +352,7 @@ export default function Pagamentos() {
                         <Textarea id="justificacao" data-testid="justificacao" value={justificacao} maxLength={500} onChange={(e) => { setJustificacao(e.target.value); setErroAcao(''); }} className="bg-card" />
                         <p className="text-xs text-muted-foreground">{acao === 'creditar' ? 'Antes de creditar, o servidor volta a consultar a Sellorapay: só credita se o pagamento estiver pago e coincidir. Credita uma só vez.' : 'Rejeitar não desfaz nenhum crédito já feito.'}</p>
                         {erroAcao && <p role="alert" className="text-sm text-destructive" data-testid="acao-erro">{erroAcao}</p>}
-                        <Button type="button" className="min-h-10" variant={acao === 'rejeitar' ? 'destructive' : 'default'} disabled={justificacao.trim().length < 10 || decidir.isPending} onClick={() => decidir.mutate()} data-testid="acao-confirmar">
+                        <Button type="button" className={`min-h-10 ${acao === 'rejeitar' ? ROJO : ''}`} variant={acao === 'rejeitar' ? 'outline' : 'default'} disabled={justificacao.trim().length < 10 || decidir.isPending} onClick={() => decidir.mutate()} data-testid="acao-confirmar">
                           {decidir.isPending ? 'A processar…' : acao === 'creditar' ? 'Confirmar: creditar' : 'Confirmar: rejeitar'}
                         </Button>
                       </div>
