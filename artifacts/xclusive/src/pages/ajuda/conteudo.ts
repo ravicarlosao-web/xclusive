@@ -6,9 +6,8 @@ import type { TemaAjuda } from '@/lib/ajuda';
 /**
  * Perguntas e respostas da Central de Ajuda. SÓ o que o produto faz hoje, em português simples, por «tu».
  * Ligações: `[texto](/rota)` (as páginas legais ligam-se, nunca se copiam). Os limites vêm das constantes do produto.
- * `confirmar`: nota INTERNA (nunca se mostra) a dizer o que o dono deve confirmar nesta resposta; a resposta está redigida de forma neutra.
  */
-export interface Pergunta { id: string; tema: TemaAjuda; pergunta: string; resposta: string[]; confirmar?: string }
+export interface Pergunta { id: string; tema: TemaAjuda; pergunta: string; resposta: string[] }
 
 const MB_MENSAGEM = Math.round(MAX_BYTES_IMAGEM / (1024 * 1024));
 const NEUTRA = `Escreve-nos para ${EMAIL_CONTACTO} e ajudamos-te.`;
@@ -28,10 +27,10 @@ export const PERGUNTAS: Pergunta[] = [
     'Quando mudas a palavra-passe, as sessões abertas são terminadas por segurança.'] },
   { id: 'sessao-expirada', tema: 'conta', pergunta: 'Porque me aparece «A tua sessão expirou»?', resposta: [
     'Enquanto usas a app, a tua sessão renova-se sozinha. Quando já não é possível renová-la (por exemplo, passou muito tempo sem a usares) pedimos-te que entres outra vez e mostramos «A tua sessão expirou. Entra novamente para continuares.».',
-    'As sessões também terminam quando mudas a palavra-passe. Se estavas a publicar, guardamos neste aparelho a legenda e as escolhas como rascunho: ao voltares, os ficheiros têm de ser escolhidos de novo.'] },
+    'As sessões também terminam quando mudas a palavra-passe. Se estavas a publicar, guardamos neste aparelho o texto e as escolhas da publicação (legenda, localização, audiência, +18, exclusivo e preço); ao voltares, tens de voltar a escolher as fotos e os vídeos.'] },
   { id: 'conta-suspensa', tema: 'conta', pergunta: 'A minha conta foi suspensa. O que faço?', resposta: [
-    `Se achas que é um engano, escreve-nos para ${EMAIL_CONTACTO} e ajudamos-te.`],
-    confirmar: 'Processo e prazos de revisão de uma suspensão (o login só diz «contacta o suporte»).' },
+    `Se achas que é um engano, como diz o aviso que vês ao entrar, escreve para ${EMAIL_CONTACTO} a partir do email da tua conta e explica o que aconteceu.`,
+    'Normalmente respondemos em até 1 dia útil. Não podemos garantir o resultado da revisão.'] },
   { id: 'encerrar-conta', tema: 'conta', pergunta: 'Como encerro a minha conta?', resposta: [
     'Em Definições, na «Zona de perigo», podes encerrar a conta. Encerrar torna-a inacessível e invisível, e podes pedir a reabertura nos primeiros 30 dias.', NEUTRA] },
 
@@ -42,12 +41,12 @@ export const PERGUNTAS: Pergunta[] = [
   { id: 'kyc-o-que-pedem', tema: 'kyc', pergunta: 'O que me pedem?', resposta: [
     'Um documento válido (Bilhete de Identidade, Passaporte ou Carta de Condução), ter 18 anos ou mais, o email verificado e um aparelho com câmara. Convém haver boa iluminação.',
     'O processo tem cinco passos: dados pessoais, documento, selfie, verificação de presença e revisão do que enviaste.'] },
-  { id: 'kyc-quanto-demora', tema: 'kyc', pergunta: 'Quanto tempo demora?', resposta: [
-    'Preencher o pedido leva cerca de 5 minutos. Depois a nossa equipa analisa e recebes uma notificação na app com o resultado. Não temos um prazo garantido para a análise.',
-    'Enquanto estiver «em análise» não precisas de enviar mais nada.'],
-    confirmar: 'Se existe um prazo médio de análise que se possa indicar.' },
+  { id: 'kyc-quanto-demora', tema: 'kyc', pergunta: 'Quanto tempo demora e como vejo o resultado?', resposta: [
+    'Preencher o pedido leva cerca de 5 minutos. Depois a nossa equipa analisa: normalmente analisamos cada pedido em até 1 dia útil, mas não é um prazo garantido.',
+    'Enquanto está em análise vês a faixa «Verificação em análise» no Início, no teu perfil e no Painel do Criador, e no ecrã da verificação aparece «em análise» com a data de envio. Não precisas de enviar mais nada.',
+    'Quando há decisão recebes uma notificação na app, em Notificações: se foi aprovada, já podes usar a tua conta de criadora; se não foi aprovada, a notificação diz o motivo (quando existe) e que podes submeter de novo em «Tornar-se Criador».'] },
   { id: 'kyc-recusada', tema: 'kyc', pergunta: 'A minha verificação foi recusada. E agora?', resposta: [
-    'No ecrã da verificação vês que o pedido não foi aprovado e, quando existe, o motivo. Podes submeter de novo. Se não percebeste o motivo, ' + NEUTRA.charAt(0).toLowerCase() + NEUTRA.slice(1)] },
+    'No ecrã da verificação vês que o pedido não foi aprovado e, quando existe, o motivo, e podes submeter de novo. Se não percebeste o motivo, ' + NEUTRA.charAt(0).toLowerCase() + NEUTRA.slice(1)] },
   // ENCAIXE-PR-AJUDA-KYC-PRIVACIDADE: a resposta «Como são guardados os meus documentos?» entra aqui, depois do PR de privacidade do KYC (NÃO escrever antes: não se inventa o que o produto ainda não definiu).
 
   // ── Pagamentos e carteira ──────────────────────────────────────────────────────────────────────────────────────────
@@ -58,9 +57,9 @@ export const PERGUNTAS: Pergunta[] = [
   { id: 'saldo', tema: 'pagamentos', pergunta: 'Onde vejo o meu saldo e os movimentos?', resposta: [
     'Na [Carteira](/carteira) vês o saldo e o histórico de movimentos.'] },
   { id: 'pendente', tema: 'pagamentos', pergunta: 'O meu carregamento está «pendente». O que significa?', resposta: [
-    'Num pagamento online, estamos a aguardar a confirmação: o saldo é creditado automaticamente assim que for confirmado. Numa transferência, a nossa equipa vai verificar o comprovativo e o saldo é creditado quando a transferência for confirmada.',
-    'Não garantimos um prazo. Se um carregamento ficar pendente durante muito tempo, ' + NEUTRA.charAt(0).toLowerCase() + NEUTRA.slice(1)],
-    confirmar: 'Prazo habitual de confirmação de transferências e de pagamentos online, e o que a equipa pode fazer num pendente antigo.' },
+    'Num pagamento online, estamos a aguardar a confirmação: o saldo é creditado automaticamente assim que for confirmado. Numa transferência, a nossa equipa verifica o comprovativo e o saldo é creditado quando a transferência for confirmada.',
+    `A confirmação de transferências e de pagamentos pendentes demora normalmente até 1 dia útil (não é um prazo garantido). Se passar disso, escreve para ${EMAIL_CONTACTO} com o teu nome de utilizador, o valor, a data e, se tiveres, o comprovativo.`,
+    'Os métodos de pagamento disponíveis aparecem no ecrã de carregar.'] },
   { id: 'regras-pagamentos', tema: 'pagamentos', pergunta: 'Onde leio as regras de pagamentos?', resposta: [
     'Na [Política de Reembolsos e Pagamentos](/reembolsos). Para o resto, vê os [Termos e Condições](/termos).'] },
   // ENCAIXE-PR-AJUDA-GORJETA: perguntas sobre gorjetas (enviar, valor, o que a criadora recebe) entram aqui quando o produto as definir por completo.
@@ -111,13 +110,13 @@ export const PERGUNTAS: Pergunta[] = [
 
   // ── Denunciar ──────────────────────────────────────────────────────────────────────────────────────────────────────
   { id: 'como-denunciar', tema: 'denunciar', pergunta: 'Como denuncio uma publicação, um comentário ou uma mensagem?', resposta: [
-    'Abre o menu (…) do conteúdo e escolhe «Denunciar». Escolhes o motivo e podes acrescentar detalhes. A denúncia é analisada pela equipa e o autor não sabe quem denunciou.',
+    'Abre o menu (…) do conteúdo e escolhe «Denunciar». Escolhes o motivo e podes acrescentar detalhes. A denúncia é analisada pela equipa e o autor não é informado de quem denunciou.',
     'Numa mensagem, a equipa pode ver a mensagem e o contexto à volta dela (até 20 mensagens antes e depois, de ambos os lados).'] },
   { id: 'motivos', tema: 'denunciar', pergunta: 'Que motivos posso escolher?', resposta: [
     'Menor de idade em conteúdo adulto; conteúdo partilhado sem consentimento; violação de direitos de autor; violência ou ameaças; assédio ou abuso; spam ou burla; conteúdo +18 que não está marcado; ou outro motivo.'] },
   { id: 'depois-de-denunciar', tema: 'denunciar', pergunta: 'O que acontece depois de denunciar?', resposta: [
     'Logo a seguir aparece a confirmação da denúncia. Em alguns casos o conteúdo é retirado temporariamente enquanto a equipa o analisa, e o ecrã diz-to.',
-    'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor nunca sabe quem denunciou.'] },
+    'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Analisamos todas as denúncias, mas nem sempre respondemos individualmente. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor não é informado de quem denunciou.'] },
 ];
 
 /** Normaliza para pesquisar: minúsculas e sem acentos. */
