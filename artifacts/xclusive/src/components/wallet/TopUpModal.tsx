@@ -580,6 +580,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               {(limitesCarregados ? valoresRapidos(limitesRapidos[0], limitesRapidos[1]) : []).map((v) => (
                 <button
                   key={v}
+                  data-testid="valor-rapido"
                   onClick={() => { setAmount(v); setCustomAmount(''); }}
                   className={cn(
                     "py-2.5 px-3 min-h-[44px] rounded-xl text-sm font-bold transition-all border",
