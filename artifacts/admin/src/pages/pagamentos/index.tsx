@@ -158,7 +158,8 @@ export default function Pagamentos() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {fornecedores.map((f) => {
           const e = v.fornecedores[f], ativo = v.fornecedorAtivo === f;
-          const bloqueio = ativo ? 'Já é o fornecedor ativo.' : !super_ ? 'Só o superadmin pode trocar o fornecedor.' : !e.pronto ? `Ainda não está pronta: ${e.motivos.filter((m) => !m.ok).map((m) => m.texto).join(' ')}` : '';
+          // A troca PARA a kursiPay é sempre permitida (reversão de emergência: «kursipay» é o estado por omissão); para a Sellorapay exige «pronto».
+          const bloqueio = ativo ? 'Já é o fornecedor ativo.' : !super_ ? 'Só o superadmin pode trocar o fornecedor.' : f !== 'kursipay' && !e.pronto ? `Ainda não está pronta: ${e.motivos.filter((m) => !m.ok).map((m) => m.texto).join(' ')}` : '';
           return (
             <Card key={f} className="border-border" data-testid={`cartao-${f}`}>
               <CardHeader>
@@ -180,10 +181,11 @@ export default function Pagamentos() {
                       <Plug className="mr-2 h-4 w-4" aria-hidden="true" />{testar.isPending ? 'A testar…' : 'Testar ligação'}
                     </Button>
                   )}
-                  <Button type="button" className="min-h-10" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); gatilho.current = `trocar-${f}`; setDestino(f); }} data-testid={`trocar-${f}`}>
-                    <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />Tornar {e.nome} o fornecedor ativo
+                  <Button type="button" variant="outline" className="min-h-10 border-primary" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); gatilho.current = `trocar-${f}`; setDestino(f); }} data-testid={`trocar-${f}`}>
+                    <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />{f === 'kursipay' ? 'Desligar a Sellorapay e voltar à kursiPay' : `Tornar ${e.nome} o fornecedor ativo`}
                   </Button>
                 </div>
+                {f === 'kursipay' && !ativo && <p className="text-xs text-muted-foreground" data-testid="reversao-kursipay">Voltar à kursiPay é sempre permitido (reversão de emergência), mesmo sem estar pronta.</p>}
                 {bloqueio && <p id={`bloqueio-${f}`} className="text-sm text-muted-foreground" data-testid={`bloqueio-${f}`}>{bloqueio}</p>}
                 {f === 'sellorapay' && resTeste && <p role="status" className={resTeste.ok ? 'text-sm text-green-500' : 'text-sm text-destructive'} data-testid="resultado-teste">{resTeste.mensagem}</p>}
 
@@ -296,6 +298,13 @@ export default function Pagamentos() {
             <DialogTitle>Trocar o fornecedor ativo para {destino ? NOME[destino] : ''}</DialogTitle>
             <DialogDescription>Confirma o que vai acontecer:</DialogDescription>
           </DialogHeader>
+          {destino === 'kursipay' && (
+            <p className="rounded-md border border-amber-500 p-2 text-sm" data-testid="troca-aviso-kursipay">
+              {v.fornecedores.kursipay.pronto
+                ? 'Desligar a Sellorapay: os pagamentos já iniciados continuam a ser confirmados. A transferência manual continua disponível.'
+                : 'Desligar a Sellorapay: os métodos automáticos ficam em “Brevemente” até a KursiPay estar pronta. Os pagamentos já iniciados continuam a ser confirmados. A transferência manual continua disponível.'}
+            </p>
+          )}
           <ul className="list-disc space-y-1 pl-5 text-sm">
             <li>Só os carregamentos <strong>novos</strong> passam a usar a {destino ? NOME[destino] : ''}.</li>
             <li>Os carregamentos pendentes continuam no fornecedor antigo e serão creditados por ele.</li>
