@@ -3,14 +3,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
-import { Copy, Check, AlertCircle, CheckCircle2, ChevronRight, FileText, Upload, X, Smartphone, CreditCard, Receipt, Building2 } from 'lucide-react';
+import { Copy, Check, AlertCircle, CheckCircle2, ChevronRight, FileText, Upload, X, Smartphone, CreditCard, Receipt, Building2, Loader2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { lerLocal } from '@/lib/armazenamento';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { LinkAjuda } from '@/components/shared/LinkAjuda';
-import { GRUPO_KZ } from '@/lib/formatarKz';
+import { GRUPO_KZ, formatarKz } from '@/lib/formatarKz';
 import { copiarTexto, MENSAGEM_COPIAR_FALHOU } from '@/lib/copiarTexto';
+import { usarCamadaVoltar } from '@/components/mensagens/camadasHistorico';
+import { useQueryClient } from '@tanstack/react-query';
 interface TopUpModalProps {
   open: boolean;
   onClose: () => void;
@@ -18,7 +20,7 @@ interface TopUpModalProps {
 
 const PRESET_AMOUNTS = [1000, 2500, 5000, 10000, 25000, 50000];
 
-type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado';
+type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok';
 
 interface TopUpConfig {
   manual: { disponivel: boolean; nib?: string; nibFormatado?: string; titular?: string };
@@ -30,8 +32,39 @@ interface TopUpConfig {
 interface KursipayConfig { ativo: boolean; hospedado: boolean; direto: boolean; valorMin?: number; valorMax?: number }
 interface KursipayReferencia { entidade: string; referencia: string; valor: number; validaAte: string | null }
 
+/** Sellorapay (segundo fornecedor): a configuração vem do servidor (fornecedor ativo + lista de teste + limites na BD). Sem `ativo`, o ecrã comporta-se exatamente como antes. */
+interface SellorapayConfig { ativo: boolean; valorMin?: number; valorMax?: number; metodos?: { express: boolean | null; referencia: boolean | null } }
+interface SpReferencia { entidade: string; referencia: string; validaAte: string | null }
+/** Resposta do GET /estado (lê só a nossa base de dados). */
+interface SpEstado { resultado?: string; pagamento?: string; emVerificacao?: boolean; aGerarReferencia?: boolean; referencia?: SpReferencia }
+
+/** Mínimo da transferência manual (fixo): é o único sítio onde os 500 Kz continuam a valer. O mínimo dos métodos automáticos vem do servidor. */
+const MINIMO_MANUAL_KZ = 500;
+const TEMPO_PEDIDO_MS = 45_000;   // um pedido de criação que passe disto é abandonado e o ecrã passa a verificar o estado (nunca repete o pedido)
+const MSG_METODO_INDISPONIVEL = 'Este método está indisponível de momento. Tenta outro método.';
+const MSG_NAO_CONCLUIDO = 'O pagamento não foi concluído. Podes tentar de novo.';
+const MSG_REF_EXPIRADA = 'Esta referência expirou. Gera uma nova para pagar.';
+const CODIGOS_INDISPONIVEL = new Set(['metodo_indisponivel', 'pagamento_indisponivel', 'servico_indisponivel']);
+
+/** Telemóvel angolano: 9 dígitos a começar por 9; aceita «+244», «244» e espaços. Devolve os 9 dígitos ou o motivo de recusa. */
+function lerTelemovel(bruto: string): { ok: true; nove: string } | { ok: false; erro: string } {
+  let d = bruto.replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('244')) d = d.slice(3);
+  if (d.length !== 9) return { ok: false, erro: 'O número tem de ter 9 dígitos (ex.: 923 456 789).' };
+  if (!d.startsWith('9')) return { ok: false, erro: 'O número tem de começar por 9 (ex.: 923 456 789).' };
+  return { ok: true, nove: d };
+}
+/** Mensagem a mostrar para uma resposta de erro do NOSSO servidor (nunca texto do processador). */
+function mensagemSp(status: number, data: { error?: unknown; codigo?: unknown; retryAfterS?: unknown }, retryAfter: string | null): string {
+  const n = Math.ceil(Number(retryAfter ?? data.retryAfterS));
+  if (status === 429 && Number.isFinite(n) && n > 0) return `Espera ${n} ${n === 1 ? 'segundo' : 'segundos'} e tenta de novo.`;
+  if (status === 503 || (typeof data.codigo === 'string' && CODIGOS_INDISPONIVEL.has(data.codigo))) return MSG_METODO_INDISPONIVEL;
+  return typeof data.error === 'string' && data.error ? data.error : 'Não foi possível criar o pagamento. Tenta de novo.';
+}
+
 export function TopUpModal({ open, onClose }: TopUpModalProps) {
-  const { topUp, saldo } = useAuth();
+  const { topUp, saldo, refreshSaldo } = useAuth();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>('amount');
   const [amount, setAmount] = useState<number | ''>('');
   const [customAmount, setCustomAmount] = useState('');
@@ -62,6 +95,29 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [erroCopia, setErroCopia] = useState(false);   // a cópia falhou (sem área de transferência): mostra o aviso e deixa o número selecionável
   const [kursipayTopupId, setKursipayTopupId] = useState<number | null>(null);
 
+  // Sellorapay (segundo fornecedor). Só se usa quando o servidor diz `ativo` para ESTA conta; senão tudo fica como estava (KursiPay direto, AppyPay ou «Brevemente»).
+  const [sp, setSp] = useState<SellorapayConfig | null>(null);
+  const [spModo, setSpModo] = useState<'express' | 'referencia'>('express');
+  const [spTopupId, setSpTopupId] = useState<number | null>(null);
+  const [spValor, setSpValor] = useState(0);                          // valor do pedido em curso (o que o servidor aceitou)
+  const [spEnviando, setSpEnviando] = useState(false);                // o pedido de criação está a caminho (Express: no ecrã do telemóvel; Referência: «A gerar a referência…»)
+  const [spVerificando, setSpVerificando] = useState(false);          // o servidor ainda está a confirmar a criação (ou a resposta perdeu-se): «Estamos a verificar o teu pedido…»
+  const [spPerdido, setSpPerdido] = useState(false);                  // a resposta da criação não chegou: o id do pedido recupera-se da carteira, nunca com um novo pedido
+  const [spAGerar, setSpAGerar] = useState(false);                    // Referência: o servidor ainda está à espera da entidade/referência
+  const [spRef, setSpRef] = useState<SpReferencia | null>(null);
+  const [spExpirada, setSpExpirada] = useState(false);
+  const [spRevisao, setSpRevisao] = useState(false);
+  const [spPendente, setSpPendente] = useState(false);                // Express: passaram ~90 s sem aprovação
+  const [spVerificar, setSpVerificar] = useState(0);                  // «Verificar agora»: consulta já
+  const spEmCurso = useRef(false);                                    // trava síncrona contra o duplo clique (o estado só muda no render seguinte)
+  const spAbortar = useRef<AbortController | null>(null);
+  const spGeracao = useRef(0);                                        // sobe ao fechar/recomeçar: respostas de pedidos antigos são ignoradas
+  const spInicio = useRef(0);                                         // quando o pedido de criação saiu (para reconhecer o pedido na carteira se a resposta se perder)
+  const focoRef = useRef<HTMLDivElement>(null);
+
+  // Voltar do Android/iPhone/navegador fecha o ecrã de carregar (uma camada), sem deixar entradas presas no histórico.
+  usarCamadaVoltar(open, () => handleClose());
+
   useEffect(() => {
     if (!open) return;
     let vivo = true;
@@ -76,6 +132,10 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((c: KursipayConfig) => { if (vivo) setKursipay(c); })
       .catch(() => { if (vivo) setKursipay(null); });
+    fetch(`${base}/api/wallet/topup/sellorapay/config`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((c: SellorapayConfig) => { if (vivo) setSp(c && c.ativo === true && typeof c.valorMin === 'number' ? c : null); })
+      .catch(() => { if (vivo) setSp(null); });
     return () => { vivo = false; };
   }, [open]);
 
@@ -109,6 +169,69 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     return () => { vivo = false; if (timer !== undefined) window.clearTimeout(timer); };
   }, [open, step, kursipayTopupId, kursipayVerificar]);
 
+  // Sellorapay: consulta o estado do pedido (GET /estado, que lê só a nossa base de dados, nunca o fornecedor) de 3 em 3 s durante ~90 s e depois de 15 em 15 s.
+  // Se a resposta da criação se perdeu (sem id), recupera o id do pedido pela carteira em vez de fazer um pedido novo.
+  useEffect(() => {
+    if (!open || (step !== 'sp_espera' && step !== 'sp_ref') || spExpirada) return;
+    if (spTopupId === null && !spPerdido) return;
+    let vivo = true;
+    let timer: number | undefined;
+    const inicio = Date.now();
+    const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+    const cab = { Authorization: `Bearer ${lerLocal('xclusive_token')}` };
+    setSpPendente(false);
+    const agendar = () => {
+      if (!vivo) return;
+      const passou = Date.now() - inicio;
+      if (step === 'sp_espera' && passou >= 90_000) setSpPendente(true);
+      timer = window.setTimeout(() => { void consultar(); }, passou < 90_000 ? 3000 : 15000);
+    };
+    const consultar = async () => {
+      try {
+        if (spTopupId === null) {
+          const r = await fetch(`${base}/api/wallet/transactions?limit=10`, { headers: cab });
+          const d = r.ok ? await r.json() as { transactions?: Array<{ id?: unknown; amount?: unknown; descricao?: unknown; pendente?: unknown; status?: unknown; criadoEm?: unknown }> } : null;
+          if (!vivo) return;
+          const meu = (d?.transactions ?? []).filter((x) => typeof x.id === 'string' && x.id.startsWith('t-') && x.descricao === 'Carregamento online' && Number(x.amount) === spValor
+            && (x.pendente === true || (x.status === 'aprovado' && Date.parse(String(x.criadoEm)) >= spInicio.current - 120_000)))
+            .map((x) => Number(String(x.id).slice(2))).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => b - a)[0];
+          if (meu !== undefined) { setSpTopupId(meu); return; }   // o efeito recomeça com o id
+          agendar(); return;
+        }
+        const r = await fetch(`${base}/api/wallet/topup/sellorapay/${spTopupId}/estado`, { headers: cab });
+        const d: SpEstado | null = r.ok ? await r.json() : null;
+        if (!vivo) return;
+        if (!d) { agendar(); return; }
+        if (d.resultado === 'pago') { setStep('sp_ok'); return; }
+        if (d.resultado === 'recusado') {
+          if (spModo === 'referencia' && d.pagamento === 'expired') { setSpExpirada(true); return; }
+          setError(MSG_NAO_CONCLUIDO); setStep('method'); return;
+        }
+        setSpRevisao(d.resultado === 'revisao');
+        setSpVerificando(d.emVerificacao === true);
+        setSpAGerar(d.aGerarReferencia === true);
+        if (d.referencia && typeof d.referencia.entidade === 'string' && typeof d.referencia.referencia === 'string') setSpRef({ entidade: d.referencia.entidade, referencia: d.referencia.referencia, validaAte: typeof d.referencia.validaAte === 'string' ? d.referencia.validaAte : null });
+        agendar();
+      } catch { if (vivo) agendar(); /* sem rede: tenta na próxima */ }
+    };
+    timer = window.setTimeout(() => { void consultar(); }, spVerificar > 0 ? 0 : 3000);
+    return () => { vivo = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [open, step, spTopupId, spPerdido, spVerificar, spExpirada, spModo, spValor]);
+
+  // Pago: atualiza o saldo e a lista da carteira.
+  useEffect(() => {
+    if (step !== 'sp_ok') return;
+    refreshSaldo();
+    void queryClient.invalidateQueries({ queryKey: ['/api/wallet/transactions'] });
+  }, [step, refreshSaldo, queryClient]);
+
+  // Foco: ao mudar de passo nos ecrãs da Sellorapay o foco vai para o título (ou o campo do telemóvel), para o leitor de ecrã anunciar o passo.
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => { focoRef.current?.querySelector<HTMLElement>('[data-foco]')?.focus({ preventScroll: false }); }, 60);
+    return () => window.clearTimeout(t);
+  }, [open, step, spExpirada, spRef !== null]);
+
   const selectedAmount = amount !== '' ? amount : (customAmount ? parseInt(customAmount.replace(/\D/g, ''), 10) : 0);
 
   function handleReset() {
@@ -127,6 +250,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     setKursipayPendente(false);
     setCopiado(''); setErroCopia(false);
     setKursipayTopupId(null);
+    spGeracao.current++; spAbortar.current?.abort(); spAbortar.current = null; spEmCurso.current = false;
+    setSpModo('express'); setSpTopupId(null); setSpValor(0); setSpEnviando(false); setSpVerificando(false); setSpPerdido(false); setSpAGerar(false);
+    setSpRef(null); setSpExpirada(false); setSpRevisao(false); setSpPendente(false); setSpVerificar(0);
   }
 
   function handlePdfSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -257,6 +383,63 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     }
   }
 
+  /**
+   * Sellorapay: cria o pedido (Express ou Referência). Nunca repete o pedido: se a resposta não chegar (rede ou 45 s), o ecrã passa a verificar o estado.
+   * ENCAIXE-PR-ADMIN-TOGGLE: o interruptor e a lista de teste da Sellorapay no painel de administração são do PR 4; o ecrã só lê a configuração do servidor.
+   * ENCAIXE-PR-RELATORIO: o relatório de carregamentos por fornecedor é do PR 5; este ecrã não mostra nada sobre o fornecedor nem sobre custos.
+   */
+  async function handleSpSubmit(modo: 'express' | 'referencia') {
+    if (spEmCurso.current || !sp) return;
+    let telefone = '';
+    if (modo === 'express') {
+      const t = lerTelemovel(phoneNumber);
+      if (!t.ok) { setError(t.erro); return; }
+      telefone = t.nove;
+    }
+    if (selectedAmount < (sp.valorMin ?? 0)) { setError(`Mínimo ${formatarKz(sp.valorMin ?? 0)}`); return; }
+    if (sp.valorMax && selectedAmount > sp.valorMax) { setError(`Máximo ${formatarKz(sp.valorMax)}`); return; }
+    spEmCurso.current = true;
+    const geracao = ++spGeracao.current;
+    spInicio.current = Date.now();
+    setError(''); setSpEnviando(true); setSpModo(modo); setSpValor(selectedAmount); setSpTopupId(null); setSpPerdido(false);
+    setSpVerificando(false); setSpAGerar(false); setSpRef(null); setSpExpirada(false); setSpRevisao(false); setSpVerificar(0);
+    if (modo === 'referencia') setStep('sp_ref');
+    const ctrl = new AbortController();
+    spAbortar.current = ctrl;
+    const limite = window.setTimeout(() => ctrl.abort(), TEMPO_PEDIDO_MS);
+    const voltar = () => setStep(modo === 'referencia' ? 'method' : 'sp_phone');
+    try {
+      const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+      const res = await fetch(`${base}/api/wallet/topup/sellorapay/${modo}`, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${lerLocal('xclusive_token')}` },
+        body: JSON.stringify(modo === 'express' ? { valor: selectedAmount, telefone } : { valor: selectedAmount }),
+      });
+      const data = await res.json().catch(() => null) as { topupId?: unknown; valor?: unknown; emVerificacao?: unknown; aGerarReferencia?: unknown; referencia?: Partial<SpReferencia>; error?: unknown; codigo?: unknown; retryAfterS?: unknown } | null;
+      if (geracao !== spGeracao.current) return;
+      if (!res.ok) {
+        if (data === null && (res.status === 502 || res.status === 504)) throw new TypeError('sem resposta');   // o pedido pode ter chegado ao servidor: verifica em vez de repetir
+        setError(mensagemSp(res.status, data ?? {}, res.headers.get('Retry-After'))); voltar(); return;
+      }
+      if (!data || typeof data.topupId !== 'number') { setError('Não foi possível criar o pagamento. Tenta de novo.'); voltar(); return; }
+      setPhoneNumber('');   // o número não fica no ecrã nem na memória depois de enviado
+      setSpTopupId(data.topupId);
+      setSpValor(Number(data.valor) || selectedAmount);
+      setSpVerificando(data.emVerificacao === true);
+      setSpAGerar(data.aGerarReferencia === true);
+      if (data.referencia && typeof data.referencia.entidade === 'string' && typeof data.referencia.referencia === 'string') setSpRef({ entidade: data.referencia.entidade, referencia: data.referencia.referencia, validaAte: typeof data.referencia.validaAte === 'string' ? data.referencia.validaAte : null });
+      setStep(modo === 'express' ? 'sp_espera' : 'sp_ref');
+    } catch {
+      if (geracao !== spGeracao.current) return;
+      // Sem resposta (rede ou 45 s): o pedido pode ter sido criado. Nunca se repete: o ecrã verifica o estado.
+      setPhoneNumber(''); setSpPerdido(true); setSpVerificando(true);
+      setStep(modo === 'express' ? 'sp_espera' : 'sp_ref');
+    } finally {
+      window.clearTimeout(limite);
+      if (geracao === spGeracao.current) { spEmCurso.current = false; setSpEnviando(false); spAbortar.current = null; }
+    }
+  }
+
   async function copiar(texto: string, chave: string) {
     const ok = await copiarTexto(texto);
     setErroCopia(!ok);
@@ -266,6 +449,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   function handleMethodContinue() {
     if (paymentMethod === 'kursipay') { if (!kursipay?.hospedado) { setError('Este método não está disponível de momento.'); return; } void handleKursipaySubmit('hospedado'); return; }
     // Cobrança direta kursiPay (chave kursipay_direto_ativo ligada): os cartões «Multicaixa Express» e «Pagamento por Referência» passam a funcionar, sem sair do site.
+    // Sellorapay ativa para esta conta: «Multicaixa Express» e «Pagamento por Referência» usam as rotas da Sellorapay.
+    if (spAtivo && paymentMethod === 'gpo') { if (!ativoGpo) { setError(MSG_METODO_INDISPONIVEL); return; } setError(''); setStep('sp_phone'); return; }
+    if (spAtivo && paymentMethod === 'ref') { if (!ativoRef) { setError(MSG_METODO_INDISPONIVEL); return; } void handleSpSubmit('referencia'); return; }
     if (kursipay?.direto && paymentMethod === 'gpo') { setError(''); setStep('kursipay_phone'); return; }
     if (kursipay?.direto && paymentMethod === 'ref') { void handleKursipaySubmit('referencia'); return; }
     if ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef) || (paymentMethod === 'manual' && !ativoManual)) { setError('Este método não está disponível de momento.'); return; }
@@ -281,12 +467,23 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   }
 
   const diretoKursipay = !!kursipay?.direto;
-  const ativoGpo = !!config?.gpo.ativo || diretoKursipay, ativoRef = !!config?.ref.ativo || diretoKursipay, ativoManual = !!config?.manual.disponivel;
-  const isAmountValid = selectedAmount >= 500;
+  const ativoManual = !!config?.manual.disponivel;
+  // Sellorapay: os limites dos métodos automáticos vêm do servidor (mínimo 2 000 Kz configurável, nunca abaixo); a transferência manual mantém os seus 500 Kz.
+  const spAtivo = !!sp;
+  const spMin = sp?.valorMin ?? 0, spMax = sp?.valorMax ?? 0;
+  const spBaixo = spAtivo && selectedAmount < spMin, spAlto = spAtivo && spMax > 0 && selectedAmount > spMax;
+  const razaoSp = (m: 'express' | 'referencia'): string => spBaixo ? `Mínimo ${formatarKz(spMin)}` : spAlto ? `Máximo ${formatarKz(spMax)}` : sp?.metodos?.[m] === false ? 'Indisponível de momento' : '';
+  const ativoGpo = spAtivo ? razaoSp('express') === '' : (!!config?.gpo.ativo || diretoKursipay);
+  const ativoRef = spAtivo ? razaoSp('referencia') === '' : (!!config?.ref.ativo || diretoKursipay);
+  // Passo do valor: o mais baixo dos mínimos disponíveis (a transferência manual, 500 Kz). Sem manual disponível e com a Sellorapay ativa, vale o mínimo do servidor.
+  const minimoValor = spAtivo && config !== null && !ativoManual ? spMin : MINIMO_MANUAL_KZ;
+  const isAmountValid = selectedAmount >= minimoValor;
+  // Se o método escolhido deixou de estar disponível (valor mudou), volta à transferência manual.
+  useEffect(() => { if (spAtivo && ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef))) setPaymentMethod('manual'); }, [spAtivo, paymentMethod, ativoGpo, ativoRef]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
-      <DialogContent className="sm:max-w-[420px] bg-card border-border rounded-2xl p-0 overflow-hidden">
+      <DialogContent ref={focoRef} className="sm:max-w-[420px] bg-card border-border rounded-2xl p-0 overflow-x-hidden overflow-y-auto max-h-[calc(100dvh-1rem)] pb-[env(safe-area-inset-bottom)]">
 
         {/* ── Step 1: Amount ── */}
         {step === 'amount' && (
@@ -313,7 +510,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                   key={v}
                   onClick={() => { setAmount(v); setCustomAmount(''); }}
                   className={cn(
-                    "py-2.5 px-3 rounded-xl text-sm font-bold transition-all border",
+                    "py-2.5 px-3 min-h-[44px] rounded-xl text-sm font-bold transition-all border",
                     amount === v
                       ? "bg-primary text-primary-foreground border-primary shadow-none"
                       : "bg-secondary border-border text-foreground hover:border-primary/50"
@@ -339,13 +536,13 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
               </div>
-              {selectedAmount > 0 && selectedAmount < 500 && (
-                <p className="text-xs text-destructive mt-1">Valor mínimo: 500 Kz</p>
+              {selectedAmount > 0 && selectedAmount < minimoValor && (
+                <p className="text-xs text-destructive mt-1" role="alert" data-testid="valor-minimo">Valor mínimo: {formatarKz(minimoValor)}</p>
               )}
             </div>
 
             <Button
-              className="w-full h-12 font-bold text-base bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl"
+              className="w-full h-auto min-h-12 py-2 font-bold text-base bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl whitespace-normal"
               disabled={!isAmountValid}
               onClick={() => setStep('method')}
             >
@@ -408,7 +605,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 </div>
                 <div className="flex-1">
                   <h3 className="font-bold text-sm">Multicaixa Express</h3>
-                  {ativoGpo ? <p className="text-xs text-muted-foreground">{diretoKursipay ? 'Aprova no telemóvel, sem sair daqui' : 'Aprovação imediata no telemóvel'}</p> : <p className="text-xs font-semibold text-muted-foreground" data-testid="brevemente-gpo">{config?.gpo.rotulo ?? 'Brevemente'}</p>}
+                  {ativoGpo ? <p className="text-xs text-muted-foreground">{diretoKursipay || spAtivo ? 'Aprova no telemóvel, sem sair daqui' : 'Aprovação imediata no telemóvel'}</p>
+                    : spAtivo ? <p className="text-xs font-semibold text-muted-foreground" data-testid="razao-gpo">{razaoSp('express')}</p>
+                    : <p className="text-xs font-semibold text-muted-foreground" data-testid="brevemente-gpo">{config?.gpo.rotulo ?? 'Brevemente'}</p>}
                 </div>
                 <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center", paymentMethod === 'gpo' ? "border-primary bg-primary" : "border-muted")}>
                   {paymentMethod === 'gpo' && <Check className="w-3 h-3 text-primary-foreground" />}
@@ -433,7 +632,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 </div>
                 <div className="flex-1">
                   <h3 className="font-bold text-sm">Pagamento por Referência</h3>
-                  {ativoRef ? <p className="text-xs text-muted-foreground">{diretoKursipay ? 'Paga no ATM, Multicaixa Express ou banco' : 'Paga no ATM ou Homebanking'}</p> : <p className="text-xs font-semibold text-muted-foreground" data-testid="brevemente-ref">{config?.ref.rotulo ?? 'Brevemente'}</p>}
+                  {ativoRef ? <p className="text-xs text-muted-foreground">{spAtivo ? 'Paga num ATM ou no Multicaixa Express' : diretoKursipay ? 'Paga no ATM, Multicaixa Express ou banco' : 'Paga no ATM ou Homebanking'}</p>
+                    : spAtivo ? <p className="text-xs font-semibold text-muted-foreground" data-testid="razao-ref">{razaoSp('referencia')}</p>
+                    : <p className="text-xs font-semibold text-muted-foreground" data-testid="brevemente-ref">{config?.ref.rotulo ?? 'Brevemente'}</p>}
                 </div>
                 <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center", paymentMethod === 'ref' ? "border-primary bg-primary" : "border-muted")}>
                   {paymentMethod === 'ref' && <Check className="w-3 h-3 text-primary-foreground" />}
@@ -467,18 +668,18 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 text-destructive text-xs mb-4 bg-destructive/10 p-2.5 rounded-lg">
+              <div role="alert" data-testid="metodo-erro" className="flex items-center gap-2 text-destructive text-xs mb-4 bg-destructive/10 p-2.5 rounded-lg">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 {error}
               </div>
             )}
 
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1 rounded-xl" onClick={() => setStep('amount')} disabled={loading}>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="flex-1 basis-[7rem] min-h-[44px] h-auto rounded-xl whitespace-normal" onClick={() => setStep('amount')} disabled={loading}>
                 Voltar
               </Button>
               <Button
-                className="flex-1 h-12 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl"
+                className="flex-1 basis-[7rem] h-auto min-h-12 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl whitespace-normal"
                 onClick={handleMethodContinue}
                 disabled={loading}
               >
@@ -529,6 +730,204 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 {loading ? 'A enviar pedido...' : `Pagar ${selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz`}
               </Button>
             </div>
+          </div>
+        )}
+
+        {/* ── Sellorapay: telemóvel (Express), à espera da aprovação, referência e concluído ── */}
+        {step === 'sp_phone' && (
+          <div className="p-6" data-testid="sp-phone">
+            <DialogHeader className="mb-5">
+              <DialogTitle className="text-xl font-bold">Multicaixa Express</DialogTitle>
+              <p className="text-sm text-muted-foreground mt-1">
+                Introduz o número de telemóvel associado ao teu Multicaixa Express. Vais receber um pedido para aprovar {formatarKz(selectedAmount)}. O número é usado apenas para este pagamento.
+              </p>
+            </DialogHeader>
+            <div className="mb-4">
+              <label htmlFor="sp-telefone" className="text-xs text-muted-foreground font-medium mb-1.5 block">Número de Telemóvel</label>
+              <Input
+                id="sp-telefone" data-foco data-testid="sp-telefone"
+                placeholder="Ex: 923 456 789" inputMode="tel" autoComplete="tel" enterKeyHint="done"
+                aria-invalid={error ? true : undefined} aria-describedby={error ? 'sp-erro' : undefined}
+                value={phoneNumber} disabled={spEnviando}
+                onChange={(e) => { setPhoneNumber(e.target.value.replace(/[^\d+ ]/g, '')); if (error) setError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && phoneNumber.replace(/\D/g, '').length >= 9 && !spEnviando) void handleSpSubmit('express'); }}
+                className="h-11 bg-secondary border-border"
+                maxLength={17}
+              />
+            </div>
+            <div role="status" aria-live="polite" className="min-h-0">
+              {spEnviando && (
+                <p className="flex items-start gap-2 text-sm text-muted-foreground mb-4" data-testid="sp-enviando">
+                  <Loader2 className="w-4 h-4 mt-0.5 shrink-0 animate-spin" aria-hidden="true" />
+                  A enviar o pedido para o teu telemóvel… pode demorar até 30 segundos
+                </p>
+              )}
+            </div>
+            {error && (
+              <div id="sp-erro" role="alert" className="flex items-center gap-2 text-destructive text-sm mb-4 bg-destructive/10 p-2.5 rounded-lg" data-testid="sp-erro">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {error}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="flex-1 basis-[7rem] h-auto min-h-12 rounded-xl whitespace-normal" onClick={() => { setError(''); setStep('method'); }} disabled={spEnviando}>Voltar</Button>
+              <Button
+                className="flex-[2] basis-[11rem] h-auto min-h-12 py-2 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl whitespace-normal"
+                data-testid="sp-pagar"
+                onClick={() => void handleSpSubmit('express')}
+                disabled={spEnviando || phoneNumber.replace(/\D/g, '').length < 9}
+              >
+                {spEnviando ? 'A enviar…' : `Pagar ${formatarKz(selectedAmount)}`}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 'sp_espera' && (
+          <div className="p-8 flex flex-col items-center text-center" data-testid="sp-espera">
+            <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-5" aria-hidden="true">
+              <Smartphone className={cn("w-10 h-10 text-primary", !spPendente && "animate-pulse")} />
+            </div>
+            <div role="status" aria-live="polite" className="w-full">
+              {(spVerificando || spPerdido) ? (
+                <>
+                  <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none" data-testid="sp-verificando">Estamos a verificar o teu pedido…</DialogTitle>
+                  <p className="text-muted-foreground mb-6">Isto pode demorar alguns segundos. Não precisas de fazer outro pedido: se o pagamento for criado, o saldo é creditado automaticamente.</p>
+                </>
+              ) : spRevisao ? (
+                <>
+                  <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none" data-testid="sp-revisao">Pagamento em análise</DialogTitle>
+                  <p className="text-muted-foreground mb-6">Estamos a confirmar o pagamento. O saldo é creditado assim que estiver confirmado.</p>
+                </>
+              ) : !spPendente ? (
+                <>
+                  <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none" data-testid="sp-aprova">Aprova o pedido na app Multicaixa Express</DialogTitle>
+                  <p className="text-muted-foreground mb-6">
+                    Enviámos um pedido de {formatarKz(spValor)} para o teu telemóvel. Abre a app e aprova o pagamento. O saldo é creditado automaticamente e este ecrã atualiza-se sozinho.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none" data-testid="sp-ainda-pendente">Ainda pendente</DialogTitle>
+                  <p className="text-muted-foreground mb-6">
+                    Ainda não recebemos a tua aprovação. Se já aprovaste, o saldo é creditado automaticamente assim que o pagamento for confirmado. Se não recebeste o pedido, fecha e tenta de novo.
+                  </p>
+                </>
+              )}
+            </div>
+            {spPendente && !spVerificando && !spPerdido && (
+              <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="sp-verificar" onClick={() => setSpVerificar((n) => n + 1)}>Verificar agora</Button>
+            )}
+            <Button variant="outline" className="w-full h-12 rounded-xl" onClick={handleClose}>Fechar</Button>
+          </div>
+        )}
+
+        {step === 'sp_ref' && (
+          <div className="p-6" data-testid="sp-ref">
+            {spExpirada ? (
+              <div className="flex flex-col items-center text-center py-2">
+                <div className="w-20 h-20 rounded-full bg-secondary border border-border flex items-center justify-center mb-5" aria-hidden="true"><Clock className="w-10 h-10 text-muted-foreground" /></div>
+                <div role="status" aria-live="polite" className="w-full">
+                  <DialogTitle tabIndex={-1} data-foco className="text-xl font-bold mb-2 outline-none" data-testid="sp-expirada">{MSG_REF_EXPIRADA}</DialogTitle>
+                </div>
+                <Button className="w-full h-12 mt-4 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="sp-nova-ref" onClick={() => { setSpExpirada(false); setStep('method'); }}>Gerar nova referência</Button>
+                <Button variant="outline" className="w-full h-12 rounded-xl" onClick={handleClose}>Fechar</Button>
+              </div>
+            ) : !spRef ? (
+              <div className="flex flex-col items-center text-center py-4">
+                <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-5" aria-hidden="true"><Receipt className="w-10 h-10 text-primary animate-pulse" /></div>
+                <div role="status" aria-live="polite" className="w-full">
+                  {(spVerificando || spPerdido) && !spEnviando ? (
+                    <>
+                      <DialogTitle tabIndex={-1} data-foco className="text-xl font-bold mb-2 outline-none" data-testid="sp-verificando">Estamos a verificar o teu pedido…</DialogTitle>
+                      <p className="text-muted-foreground mb-6">Isto pode demorar alguns segundos. Não precisas de fazer outro pedido.</p>
+                    </>
+                  ) : (
+                    <>
+                      <DialogTitle tabIndex={-1} data-foco className="text-xl font-bold mb-2 outline-none" data-testid="sp-a-gerar">A gerar a referência…</DialogTitle>
+                      <p className="text-muted-foreground mb-6">Pode demorar até 20 segundos.</p>
+                    </>
+                  )}
+                </div>
+                <Button variant="outline" className="w-full h-12 rounded-xl" onClick={handleClose}>Fechar</Button>
+              </div>
+            ) : (
+              <>
+                <DialogHeader className="mb-5">
+                  <div className="flex items-center gap-3 mb-1">
+                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center"><Receipt className="w-5 h-5 text-primary" /></div>
+                    <DialogTitle tabIndex={-1} data-foco className="text-xl font-bold outline-none">Referência Gerada</DialogTitle>
+                  </div>
+                  <p className="text-sm text-muted-foreground mt-1" data-testid="sp-instrucao">Paga num ATM ou no Multicaixa Express (Pagamentos › Por referência)</p>
+                </DialogHeader>
+                <div role="status" aria-live="polite" className="sr-only">Referência gerada. Entidade {spRef.entidade}, referência {spRef.referencia}.</div>
+                <div className="bg-secondary/60 border border-border rounded-xl p-5 space-y-4 mb-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Entidade</p>
+                      <p className="text-lg font-bold font-mono tracking-widest select-all" data-testid="sp-entidade">{spRef.entidade}</p>
+                    </div>
+                    <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar entidade" data-testid="sp-copiar-entidade" onClick={() => copiar(spRef.entidade, 'entidade')}>
+                      {copiado === 'entidade' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+                    </Button>
+                  </div>
+                  <div className="h-px bg-border" />
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Referência</p>
+                      <p className="text-xl font-bold font-mono tracking-widest text-primary select-all" data-testid="sp-referencia">{spRef.referencia.replace(/(.{3})/g, '$1 ').trim()}</p>
+                    </div>
+                    <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar referência" data-testid="sp-copiar-referencia" onClick={() => copiar(spRef.referencia, 'referencia')}>
+                      {copiado === 'referencia' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+                    </Button>
+                  </div>
+                  <div className="h-px bg-border" />
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Valor a Pagar</p>
+                      <p className="text-lg font-bold select-all" data-testid="sp-valor">{formatarKz(spValor)}</p>
+                    </div>
+                    <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar valor" data-testid="sp-copiar-valor" onClick={() => copiar(String(spValor), 'valor')}>
+                      {copiado === 'valor' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+                    </Button>
+                  </div>
+                  {spRef.validaAte && (
+                    <>
+                      <div className="h-px bg-border" />
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-semibold mb-1">Válida até</p>
+                          <p className="text-sm font-semibold select-all" data-testid="sp-prazo">{new Date(spRef.validaAte).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}</p>
+                        </div>
+                        <Button variant="outline" size="icon" className="h-11 w-11 rounded-lg shrink-0" aria-label="Copiar validade" data-testid="sp-copiar-validade" onClick={() => copiar(new Date(spRef.validaAte as string).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }), 'validade')}>
+                          {copiado === 'validade' ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                  {erroCopia && <p role="alert" className="text-sm text-destructive" data-testid="sp-copiar-erro">{MENSAGEM_COPIAR_FALHOU}</p>}
+                </div>
+                <div className="w-full bg-secondary/60 border border-border rounded-xl p-4 mb-6">
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Depois de pagares, o saldo entra <span className="font-semibold text-foreground">automaticamente</span> na tua carteira assim que o pagamento for confirmado. Não precisas de enviar comprovativo.
+                  </p>
+                </div>
+                <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>Entendi, já copiei os dados</Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {step === 'sp_ok' && (
+          <div className="p-8 flex flex-col items-center text-center" data-testid="sp-ok">
+            <div className="w-20 h-20 rounded-full bg-green-500/15 border border-green-500/30 flex items-center justify-center mb-5" aria-hidden="true">
+              <CheckCircle2 className="w-10 h-10 text-green-700 dark:text-green-500" />
+            </div>
+            <div role="status" aria-live="polite" className="w-full">
+              <DialogTitle tabIndex={-1} data-foco className="text-2xl font-bold mb-2 outline-none">Pagamento confirmado</DialogTitle>
+              <p className="text-muted-foreground mb-6">O saldo já está na tua carteira.{saldo !== null && <> Saldo atual: <span className="font-semibold text-foreground" data-testid="sp-saldo">{formatarKz(saldo)}</span></>}</p>
+            </div>
+            <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>Concluir</Button>
           </div>
         )}
 
