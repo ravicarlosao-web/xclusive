@@ -2,7 +2,7 @@
 // Converte os .docx do advogado (docs/legal/<pasta>/originais) em JSON fiel à estrutura do documento
 // (título, subtítulo, linha de versão, artigos, parágrafos, listas, tabelas, negrito/itálico) e aplica SÓ as
 // alterações decididas pelo dono, listadas em docs/legal/<pasta>/alteracoes.json. Sem dependências externas.
-// Cada documento tem a sua `pasta` (a versão em vigor): v2.2.1 para termos, privacidade e cookies (a v2.2 fica só como histórico); v2.3 para conteúdo, reembolsos, direitos de autor e criadoras; v1.1 só para o Modelo de Consentimento de Terceiros.
+// Cada documento tem a sua `pasta` (a versão em vigor): v2.2.2 para termos e privacidade, v2.2.1 para cookies (a v2.2 e os termos e a privacidade da v2.2.1 ficam só como histórico); v2.3 para conteúdo, reembolsos, direitos de autor e criadoras; v1.1 só para o Modelo de Consentimento de Terceiros.
 //
 //   node scripts/legal/docx-para-json.mjs            -> escreve docs/legal/<pasta>/*.json
 //   node scripts/legal/docx-para-json.mjs --raiz D   -> usa D como raiz do repositório
@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
  * Os documentos internos (08, 09 e 10 da v1.1) NÃO estão aqui nem no repositório: ver docs/legal/v1.1/LEIA-ME.md.
  */
 export const DOCUMENTOS = [
-  { chave: "termos", pasta: "v2.2.1", docx: "01-termos.docx", json: "01-termos.json" },
-  { chave: "privacidade", pasta: "v2.2.1", docx: "02-privacidade.docx", json: "02-privacidade.json" },
+  { chave: "termos", pasta: "v2.2.2", docx: "01-termos.docx", json: "01-termos.json" },
+  { chave: "privacidade", pasta: "v2.2.2", docx: "02-privacidade.docx", json: "02-privacidade.json" },
   { chave: "cookies", pasta: "v2.2.1", docx: "03-politica-de-cookies.docx", json: "03-politica-de-cookies.json" },
   { chave: "conteudo", pasta: "v2.3", docx: "04-politica-de-conteudo.docx", json: "04-politica-de-conteudo.json" },
   { chave: "reembolsos", pasta: "v2.3", docx: "05-reembolsos.docx", json: "05-reembolsos.json" },

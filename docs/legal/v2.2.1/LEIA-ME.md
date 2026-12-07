@@ -1,5 +1,7 @@
 # Textos legais v2.2.1
 
+> **Termos e Condições e Política de Privacidade:** substituídos pela v2.2.2 (`../v2.2.2`); nesta pasta ficam só como histórico (já não são gerados nem importados). Continua em vigor aqui a **Política de Cookies** (`LEGAL_DOCS.cookies` = `2.2.1`).
+
 Em vigor para **Termos e Condições de Utilização**, **Política de Privacidade** e **Política de Cookies** (`LEGAL_DOCS` com a versão `2.2.1`). Versão de **correção**, sem alteração substantiva: identificação da operadora (ORIGEM — COMÉRCIO E PRESTAÇÃO DE SERVIÇOS, contacto legal@xclusive.ao) nos três e, nos Cookies, retirada da referência à confirmação de maioridade guardada no navegador. A v2.2 fica na pasta `../v2.2` só como histórico (já não é gerada nem importada).
 Os outros documentos públicos estão na v2.3 (`../v2.3`: Conteúdo, Reembolsos e Pagamentos, Direitos de Autor e Criadoras) e, o Modelo de Consentimento de Terceiros, na v1.1 (`../v1.1`).
 A v1.1 de Termos e Privacidade fica na pasta só como histórico (já não é gerada nem importada).
