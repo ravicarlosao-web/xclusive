@@ -193,7 +193,10 @@ const auditar = (tx: Tx, adminId: number, ip: string | null, action: string, tar
 
 export async function trocarFornecedor(adminId: number, ip: string | null, destino: FornecedorId, opc: { abrirATodos: boolean }): Promise<{ antes: FornecedorId; depois: FornecedorId; abertoATodos: boolean }> {
   const estado = await estadoDe(destino);
-  if (!estado.pronto) throw new ErroPagamentos(409, "destino_nao_pronto", `A ${estado.nome} ainda não está pronta: ${estado.motivos.filter((m) => !m.ok).map((m) => m.texto).join(" ")}`, { motivos: estado.motivos.filter((m) => !m.ok) });
+  // REVERSÃO DE EMERGÊNCIA (decisão do dono): a troca PARA a kursiPay é sempre permitida, mesmo sem estar «pronta»: «kursipay» é o estado por omissão (os métodos automáticos ficam em «Brevemente»
+  // enquanto não estiver ligada; a transferência manual está sempre disponível). A troca PARA a Sellorapay continua a exigir que esteja «pronta». O resto das regras (superadmin, confirmação,
+  // auditoria na mesma transação, efeito imediato, só carregamentos novos) é igual; os webhooks e o varredor dos dois fornecedores não são tocados.
+  if (destino !== "kursipay" && !estado.pronto) throw new ErroPagamentos(409, "destino_nao_pronto", `A ${estado.nome} ainda não está pronta: ${estado.motivos.filter((m) => !m.ok).map((m) => m.texto).join(" ")}`, { motivos: estado.motivos.filter((m) => !m.ok) });
   const r = await db.transaction(async (tx) => {
     await bloquearAlteracoes(tx);
     const antes = await lerFornecedorAtivo(tx);
@@ -202,7 +205,7 @@ export async function trocarFornecedor(adminId: number, ip: string | null, desti
     const abertoATodos = destino === "sellorapay" && ids.length === 0;
     if (abertoATodos && !opc.abrirATodos) throw new ErroPagamentos(409, "confirmar_abrir_a_todos", "A lista de teste da Sellorapay está vazia: ativá-la abre-a a TODOS os utilizadores. Confirma de forma explícita que queres abrir a todos.");
     await gravarValor(tx, FORNECEDOR_ATIVO_KEY, destino, adminId);
-    await auditar(tx, adminId, ip, ACAO_TROCA, "platform", 0, { antes, depois: destino, abertoATodos, listaTeste: ids.length, nota: "Só afeta carregamentos novos; os pendentes continuam no fornecedor em que foram criados." });
+    await auditar(tx, adminId, ip, ACAO_TROCA, "platform", 0, { antes, depois: destino, abertoATodos, listaTeste: ids.length, reversaoEmergencia: destino === "kursipay" && !estado.pronto, nota: "Só afeta carregamentos novos; os pendentes continuam no fornecedor em que foram criados." });
     return { antes, depois: destino, abertoATodos };
   });
   repoCacheSellorapay();   // efeito imediato: a definição em cache deixa de valer
