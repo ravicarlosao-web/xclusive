@@ -196,7 +196,21 @@ export const topupRequestsTable = pgTable("topup_requests", {
   processadoEm: timestamp("processado_em"),
   notas: text("notas"),
   criadoEm: timestamp("criado_em").notNull().defaultNow(),
-});
+  // Fornecedores de pagamento externos novos (migração add_pagamentos_externos.sql): TODAS nulas (nada de DEFAULT: não reescrevem a tabela). NULL = carregamento antigo (manual, AppyPay, kursiPay).
+  /** Fornecedor do pagamento externo ('kursipay' | 'sellorapay'). */
+  fornecedor: varchar("fornecedor", { length: 20 }),
+  /** Taxa cobrada pelo fornecedor (Kz): custo da xclusive, que absorve a taxa (o utilizador recebe o valor bruto). */
+  taxaFee: numeric("taxa_fee", { precision: 12, scale: 2 }),
+  /** Líquido recebido depois da taxa (Kz). */
+  valorNet: numeric("valor_net", { precision: 12, scale: 2 }),
+  /** Percentagem da taxa (ex. 10.00). */
+  taxaPercent: numeric("taxa_percent", { precision: 5, scale: 2 }),
+}, (t) => [
+  check("topup_requests_fornecedor_chk", sql`${t.fornecedor} IS NULL OR ${t.fornecedor} IN ('kursipay', 'sellorapay')`),
+  check("topup_requests_taxa_fee_chk", sql`${t.taxaFee} IS NULL OR ${t.taxaFee} >= 0`),
+  check("topup_requests_valor_net_chk", sql`${t.valorNet} IS NULL OR ${t.valorNet} >= 0`),
+  check("topup_requests_taxa_percent_chk", sql`${t.taxaPercent} IS NULL OR (${t.taxaPercent} >= 0 AND ${t.taxaPercent} <= 100)`),
+]);
 
 export type TopupRequest = typeof topupRequestsTable.$inferSelect;
 
