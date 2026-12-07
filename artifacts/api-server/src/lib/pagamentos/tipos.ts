@@ -32,6 +32,12 @@ export interface PagamentoNormalizado {
   net?: number;
   /** Percentagem da taxa (ex. 10), se o fornecedor a reportar. */
   feePercent?: number;
+  /** O fornecedor diz que é um pagamento REAL (não de teste). `false` nunca credita (vai para revisão); ausente = o fornecedor não tem esta noção (kursiPay). */
+  livemode?: boolean;
+  /** Só para mostrar ao utilizador (Referência Multicaixa): nunca decidem um crédito. */
+  entidade?: string;
+  referenciaMulticaixa?: string;
+  validaAte?: Date;
 }
 
 export interface PedidoCriar {
@@ -83,4 +89,6 @@ export interface ProvedorPagamento {
   verificarWebhook(corpoCru: Buffer, cabecalhos: CabecalhosHttp): boolean;
   /** Interpreta o corpo JÁ verificado. null = formato irreconhecível (recusar). */
   interpretarEvento(corpo: unknown): EventoNormalizado | null;
+  /** (Opcional) pagamentos que o fornecedor criou com a NOSSA referência (XCL-…): liga o id quando a resposta à criação se perdeu. Lista vazia = não criou nada. */
+  listarPorReferencia?(referencia: string): Promise<PagamentoNormalizado[]>;
 }
