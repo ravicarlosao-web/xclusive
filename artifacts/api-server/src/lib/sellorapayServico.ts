@@ -158,7 +158,7 @@ export async function criarCarregamentoSellorapay(cfg: ConfigSellorapay, userId:
   }
 
   // 3. A resposta tem de coincidir com o que pedimos; senão o pagamento pode existir mas não se manda o utilizador pagar: vai para revisão.
-  const divergencias = [resposta.amount !== valor && "valor", resposta.reference !== reference && "referencia", resposta.livemode === false && "livemode", resposta.method !== null && resposta.method !== metodo && "metodo"].filter((x): x is string => typeof x === "string");
+  const divergencias = [resposta.amount !== valor && "valor", resposta.currency !== "AOA" && "moeda", resposta.reference !== reference && "referencia", resposta.livemode === false && "livemode", resposta.method !== null && resposta.method !== metodo && "metodo"].filter((x): x is string => typeof x === "string");
   if (divergencias.length) {
     logger.error({ codigo: "sellorapay_criacao_incoerente", topupId, campos: divergencias }, "Sellorapay: a resposta à criação não coincide com o pedido");
     await marcarRevisao(topupId, resposta.id, "resposta_incoerente");
@@ -178,6 +178,8 @@ export async function criarCarregamentoSellorapay(cfg: ConfigSellorapay, userId:
     if (estado === "completed") await confirmarEAplicar(provedorSellorapay, resposta.id);
     else if (estado !== "pending") await aplicarConfirmado(provedorSellorapay, normalizarSellorapay(resposta));
   } catch (err) { logger.warn({ codigo: "sellorapay_estado_final_adiado", topupId, erro: erroSeguro(err) }, "Sellorapay: o estado final fica para o varredor"); }
+  // O processador recusou logo (status «failed» na resposta, com failure_message): o utilizador é avisado já.
+  if (estado === "failed" || estado === "expired") return erro(422, "pagamento_recusado", "O pagamento foi recusado. Confirma o número e a tua conta Multicaixa Express e tenta outra vez, ou usa a transferência bancária.");
   return { ok: true, topupId, metodo, valor, emVerificacao: false, ...(resposta.entidade ? { entidade: resposta.entidade } : {}), ...(resposta.referenciaMulticaixa ? { referencia: resposta.referenciaMulticaixa } : {}),
     ...(resposta.validaAte ? { validaAte: resposta.validaAte.toISOString() } : {}), aGerarReferencia: metodo === "reference" && !resposta.entidade };
 }
@@ -197,10 +199,12 @@ async function tratarErroCriacao(e: unknown, c: { topupId: number; valor: number
       await tx.update(topupRequestsTable).set({ status: "rejeitado", processadoEm: new Date(), notas: `Sellorapay: pedido recusado (${k.codigo}).` }).where(and(eq(topupRequestsTable.id, c.topupId), eq(topupRequestsTable.status, "processando")));
       await tx.update(pagamentosExternosTable).set({ estado: "failed", atualizadoEm: new Date() }).where(and(eq(pagamentosExternosTable.topupRequestId, c.topupId), eq(pagamentosExternosTable.estado, "a_criar")));
     });
-    if (k.http === 401 || k.http === 403) { await alertar(`Sellorapay: o pedido #${c.topupId} foi recusado com ${k.http}: confirma a chave SELLORAPAY_SECRET_KEY e a conta na Sellorapay.`, c.topupId); return erro(503, "pagamento_indisponivel", MSG_INDISPONIVEL); }
+    // 401/403 (gateway_disabled, account_not_authorized, integration_suspended) e 400 invalid_request (a nossa Idempotency-Key): problema NOSSO ou da conta: mensagem neutra ao utilizador e alerta aos administradores.
+    if (k.contaIndisponivel || k.http === 400) { await alertar(`Sellorapay: o pedido #${c.topupId} foi recusado com ${k.http} (${k.codigo}): confirma a chave SELLORAPAY_SECRET_KEY, a conta e a integração na Sellorapay.`, c.topupId); return erro(503, "pagamento_indisponivel", MSG_INDISPONIVEL); }
+    if (k.http === 422 && k.codigo === "invalid_request") return erro(422, "metodo_indisponivel", "Este método de pagamento não está disponível de momento. Tenta o outro método ou usa a transferência bancária.");
     return erro(422, "dados_invalidos", "Não foi possível criar o pagamento com estes dados. Confirma o valor e o número e tenta outra vez, ou usa a transferência bancária.");
   }
-  if (k?.http === 409) await alertar(`Sellorapay: conflito de idempotência no pedido #${c.topupId}. O pedido fica em verificação; confirma no painel da Sellorapay.`, c.topupId);
+  // 409 idempotency_conflict também significa «pedido igual ainda em processamento»: nunca é uma falha; fica «em verificação» e o varredor consulta.
   // Em dúvida (rede, timeout, 5xx, resposta ilegível, 409): o pagamento pode existir. Fica «em verificação»; o varredor liga-o pela referência.
   return { ok: true, topupId: c.topupId, metodo: c.metodo, valor: c.valor, emVerificacao: true, aGerarReferencia: c.metodo === "reference" };
 }

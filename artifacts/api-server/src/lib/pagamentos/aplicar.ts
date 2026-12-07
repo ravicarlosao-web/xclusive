@@ -31,7 +31,7 @@ export const ESTADOS_CREDITAVEIS = ["processando", "rejeitado", "a_criar"] as co
 /** Estados do carregamento em que uma falha/expiração do fornecedor ainda o pode fechar (nunca se desfaz um crédito nem uma revisão). */
 const ESTADOS_FECHAVEIS = ["processando", "a_criar"];
 
-export type MotivoRevisao = "valor_diferente" | "referencia_diferente" | "id_externo_diferente" | "conta_inativa" | "livemode_falso";
+export type MotivoRevisao = "valor_diferente" | "referencia_diferente" | "id_externo_diferente" | "conta_inativa" | "livemode_falso" | "moeda_diferente";
 
 export interface EntradaAplicar {
   fornecedor: FornecedorId;
@@ -120,6 +120,7 @@ export async function aplicarPagamento(tx: Tx, e: EntradaAplicar): Promise<Resul
   // 4. Conferência contra o NOSSO registo: o valor (a linha do pagamento E a do carregamento) e a referência.
   // Um pagamento que o fornecedor NÃO diz ser real (livemode ≠ true) nunca credita sozinho.
   if (c.livemode === false) return revisao("livemode_falso", creditavel);
+  if (c.moeda !== undefined && c.moeda !== "AOA") return revisao("moeda_diferente", creditavel);
   const confirmadoC = kzParaCentimos(c.valor), pedidoC = kzParaCentimos(Number(pedido.amount));
   if (confirmadoC === null || confirmadoC !== reg.valorCentimos || pedidoC === null || pedidoC !== reg.valorCentimos) return revisao("valor_diferente", creditavel);
   if (c.referencia !== pedido.reference) return revisao("referencia_diferente", creditavel);

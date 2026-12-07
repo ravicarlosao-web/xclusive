@@ -7,12 +7,13 @@
  *     com alerta aos administradores). Se o GET falhar, 5xx SEM registar o evento: a Sellorapay repete;
  *  d) payment.pending guarda entidade, referência e validade só para mostrar; payment.failed e payment.expired atualizam o estado local (nunca desfazem um crédito já feito);
  *  e) webhook.test: 200, regista, não credita; qualquer outro tipo: regista e ignora.
+ * Formato (contrato): corpo { id: "evt_…", type, created_at, livemode, data: {payment} } e cabeçalhos X-Sellorapay-Event, X-Sellorapay-Event-Id (igual ao id do corpo), X-Sellorapay-Signature. Cada pagamento gera no máximo um evento de cada tipo.
  * Responde 2xx em menos de 8 s (o GET de confirmação tem 6 s). Nunca se regista o corpo, os cabeçalhos nem segredos: só ids, o tipo e o resultado.
  */
 import type { Request, Response } from "express";
 import { and, eq } from "drizzle-orm";
 import { db, pagamentosExternosTable, pagamentoEventosTable } from "@workspace/db";
-import { SellorapayErro, lerConfigSellorapay, lerPagamento, obterPagamentoSellorapay, verificarAssinaturaSellorapay } from "../lib/sellorapay";
+import { SellorapayErro, lerConfigSellorapay, lerEnvelope, obterPagamentoSellorapay, verificarAssinaturaSellorapay } from "../lib/sellorapay";
 import { aplicarPagamento, registarEventoPagamento, fecharEventoPagamento } from "../lib/pagamentos";
 import { normalizarSellorapay, provedorSellorapay } from "../lib/pagamentos/sellorapayAdaptador";
 import { notificarAdmins } from "../lib/takedown";
@@ -36,9 +37,12 @@ export async function sellorapayWebhookHandler(req: Request, res: Response): Pro
   const eventoId = req.headers["x-sellorapay-event-id"];
   if (typeof eventoId !== "string" || !RE_EVENTO.test(eventoId)) return rejeitar("evento_id");
   let json: unknown; try { json = JSON.parse(raw.toString("utf8")); } catch { return rejeitar("json"); }
+  // Envelope do contrato: { id: "evt_…", type, created_at, livemode, data: payment }; o id do corpo TEM de ser o do cabeçalho X-Sellorapay-Event-Id.
+  const env = lerEnvelope(json);
   const ev = provedorSellorapay.interpretarEvento(json);
-  if (!ev) return rejeitar("envelope");
-  const pagamento = ev.tipo.startsWith("payment.") ? lerPagamento(json) : null;
+  if (!env || !ev) return rejeitar("envelope");
+  if (env.id !== eventoId) return rejeitar("evento_id_diferente");
+  const pagamento = env.pagamento;
   if (ev.tipo.startsWith("payment.") && !ev.ignorar && !pagamento) return rejeitar("pagamento_ilegivel");   // evento de pagamento sem id legível: recusa-se (sem registar) para a Sellorapay repetir/avisar
   const ctx = { fornecedor: FORNECEDOR, eventoId, tipo: ev.tipo, idExterno: pagamento?.id ?? null };
 

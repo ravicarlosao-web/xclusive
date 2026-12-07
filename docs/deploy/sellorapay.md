@@ -16,7 +16,13 @@ Este documento **não contém chaves nem segredos** (nunca os escrever aqui, em 
 Sem as duas primeiras (ou inválidas) a API arranca na mesma, regista um aviso só com os **nomes** em falta e as rotas da Sellorapay respondem 503. (Variáveis `PAGAMENTOS_*` e `SELLORAPAY_TEMPO_CRIAR_MS` existem só para os testes automáticos: não definir em produção.)
 
 ## Webhook
-URL a registar no painel da Sellorapay: `https://xclusive.ao/api/webhooks/sellorapay` (eventos `payment.pending`, `payment.completed`, `payment.failed`, `payment.expired`; o `webhook.test` do painel responde 200 sem creditar). Assinatura `X-Sellorapay-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 de `<t>.<corpo exato>`), carimbo até 300 s; `X-Sellorapay-Event-Id` deduplica. O Nginx não precisa de nada de especial (a rota passa pelo `location /api/`; corpo ≤ 64 kB; não há limitador por IP). Alterações ao Nginx são do dono.
+**Configurar no painel da Sellorapay (passo a passo):**
+1. Criar um endpoint de webhook com a URL **`https://xclusive.ao/api/webhooks/sellorapay`** (HTTPS, exatamente este endereço: a Sellorapay **não segue redireccionamentos**, por isso a URL não pode redirecionar, por exemplo de `www` para o domínio sem `www`).
+2. Selecionar os **QUATRO eventos**: `payment.pending`, `payment.completed`, `payment.failed` e `payment.expired`. (O `webhook.test` é enviado pelo painel e não se seleciona.)
+3. Guardar o segredo `whsec_…` mostrado na criação em `SELLORAPAY_WEBHOOK_SECRET` (só no `.env` da API) e reiniciar a API.
+4. Enviar um **`webhook.test`** a partir do painel: tem de dar 200 (nos logs da API aparece `Sellorapay webhook` com `resultado: "teste"`; nada é creditado).
+
+Formato (contrato): corpo `{ "id": "evt_…", "type", "created_at", "livemode", "data": { …objeto payment… } }`; cabeçalhos `X-Sellorapay-Event`, `X-Sellorapay-Event-Id` (igual ao `id` do corpo e estável entre tentativas), `X-Sellorapay-Signature: t=<unix>,v1=<hex de 64>` e `User-Agent: Sellorapay-Gateway-Webhooks/1.0`. Assinatura = HMAC-SHA256 de `<t>.<corpo exato>` com o segredo `whsec_…`, comparada em tempo constante, carimbo até 300 s (5 min) e nunca no futuro. Tipos: `payment.pending`, `payment.completed`, `payment.failed`, `payment.expired` e `webhook.test`; cada pagamento gera no máximo um evento de cada tipo. A API responde 2xx em menos de 8 s; qualquer outra resposta (ou nenhuma) conta como falha e a Sellorapay repete a 1, 5, 30, 120 e 360 min (até 6 tentativas). O Nginx não precisa de nada de especial (a rota passa pelo `location /api/`; corpo ≤ 64 kB; não há limitador por IP). Alterações ao Nginx são do dono.
 
 ## Definições (tabela `platform_settings`, `value = {"value": …}`; a omissão preserva o comportamento atual)
 | Chave | Significado |
@@ -42,7 +48,10 @@ URL a registar no painel da Sellorapay: `https://xclusive.ao/api/webhooks/sellor
 | Utilizador com um pedido «em verificação» | não pode fazer outro (409) até resolver ou passarem 10 min |
 | 429 ao criar | resposta 429 com `Retry-After`; **nunca** marca o carregamento falhado (fica `a_criar` fora da contagem «em verificação» e o varredor fecha-o se nada aparecer) |
 | 429 num GET (webhook ou varredor) | webhook: 502 sem registar o evento (o fornecedor repete); varredor: pára o ciclo e espera o `Retry-After` |
-| 4xx/422 ao criar (recusa clara) | carregamento `rejeitado`, mensagem em português; 401/403 também avisa os administradores |
+| 422 `validation_error` ao criar (campos em `error.fields`) | carregamento `rejeitado`, «dados inválidos» (os campos não vão para o utilizador); 422 `invalid_request` (método indisponível): mensagem própria |
+| 403 `gateway_disabled` / `account_not_authorized` / `integration_suspended` (e 401, 400 `invalid_request`) | carregamento `rejeitado`, **mensagem neutra** de indisponibilidade ao utilizador e **alerta aos administradores** |
+| 409 `idempotency_conflict` ao criar (também significa «pedido igual ainda em processamento») | **nunca é falha**: fica «em verificação» e o varredor consulta; sem segundo pedido |
+| Express recusado logo pelo processador (resposta com `status: "failed"` e `failure_message`) | carregamento `rejeitado`; o utilizador vê «pagamento recusado» (a mensagem do processador não é mostrada nem guardada) |
 | Resposta à criação incoerente (valor/referência/livemode) | `revisao_manual`, administradores avisados, nunca se manda pagar |
 | `payment.completed` mas o GET diz outra coisa / falha | 409 / 502 **sem registar o evento**: o fornecedor repete |
 | Pagamento pago depois de `failed`/`expired`/fechado localmente | credita **uma vez** se valor e referência coincidirem |
@@ -62,12 +71,17 @@ Por utilizador: no máximo **5 carregamentos Sellorapay por hora**, **60 s** ent
 3. Variáveis `SELLORAPAY_SECRET_KEY` e `SELLORAPAY_WEBHOOK_SECRET` no `.env` da API; reiniciar a API (o aviso de arranque desaparece).
 4. No painel da Sellorapay: endpoint `https://xclusive.ao/api/webhooks/sellorapay`; **«Enviar teste»** (`webhook.test`) → tem de dar 200 (confirmar nos logs: `Sellorapay webhook` com `resultado: "teste"`).
 5. `sellorapay_utilizadores_teste` = `[id da conta do dono]` e só depois `pagamentos_fornecedor_ativo` = `"sellorapay"`.
-6. **Pagamento real de teste de 2000 Kz** (conta do dono, Multicaixa Express): confirmar **uma só** subida de saldo de 2000 Kz; `pagamentos_externos`: `estado='completed'`, `fee_centimos=20000`, `net_centimos=180000`, `fee_percent=10.00`, `id_externo` preenchido; `topup_requests`: `taxa_fee=200.00`, `valor_net=1800.00`, `taxa_percent=10.00`; uma auditoria `pagamento_creditado`; e que o `GET /payments/{id}` devolve `livemode: true` (se não devolver, o pagamento fica em revisão `livemode_falso`: ver abaixo). Repetir com a Referência.
+6. **Pagamento real de teste de 2000 Kz** (conta do dono, Multicaixa Express): confirmar **uma só** subida de saldo de 2000 Kz; `pagamentos_externos`: `estado='completed'`, `fee_centimos=20000`, `net_centimos=180000`, `fee_percent=10.00`, `id_externo` preenchido; `topup_requests`: `taxa_fee=200.00`, `valor_net=1800.00`, `taxa_percent=10.00`; uma auditoria `pagamento_creditado`; e que o `GET /payments/{id}` devolve `livemode: true` (se não devolver, o pagamento fica em revisão `livemode_falso`). Repetir com a Referência.
 7. Só depois alargar (esvaziar a lista de teste = todos).
 
 ## O que só um pagamento real confirma
-O formato exato das respostas da Sellorapay foi assumido a partir de um resumo da documentação (campos `id`, `status`, `amount` inteiro em Kz, `reference`, `livemode`, `fee`, `net`, `fee_percent`, `expires_at`, entidade e referência Multicaixa em `reference_details`/campos equivalentes, lista em `data`, tipo do evento em `type`). O dinheiro nunca depende de campos assumidos: sem `livemode: true`, sem id, sem `amount` inteiro igual ou sem a nossa `reference`, o pagamento **não credita** e vai para revisão manual. Se o pagamento de teste de 2000 Kz for para revisão, ver `motivo_revisao` em `pagamentos_externos` e ajustar o leitor (`lib/sellorapay.ts`).
-Também por confirmar: se a criação exige o campo `customer`; o nome dos campos da entidade/referência; o nome do evento `payment.pending`; e se o `GET /methods` usa `available`.
+O **contrato** (campos, `next_action`, envelope do webhook, erros, `/methods`, listagem) está na documentação da Sellorapay e coberto pela suite de contrato; já não é suposição. Continua por confirmar, só com o pagamento real de teste de 2000 Kz:
+- que a conta de produção tem o **Multicaixa Express** (e a Referência) **disponíveis** (`GET /methods` com `available: true`) e que o mínimo devolvido é 2000;
+- que o **webhook chega** com a assinatura certa para `https://xclusive.ao/api/webhooks/sellorapay` (o `webhook.test` do painel prova a ligação e a assinatura; o `payment.completed` real prova o resto);
+- os **tempos reais**: quanto demora o Express a responder (até ~25 s) e quanto tempo a entidade e a referência da Referência demoram a aparecer (12 a 20 s);
+- que o `fee` real é 10% (200 Kz em 2000 Kz) e que o `GET /payments/{id}` devolve `livemode: true` num pagamento real;
+- que o filtro `GET /payments?reference=` devolve o pagamento pela nossa referência (o código confere a referência de cada item da lista, mas só o uso real mostra o comportamento do filtro).
+Se alguma coisa não bater, o pagamento **não credita** (vai para revisão manual) em vez de creditar mal.
 
 ## Reverter / desligar
 `pagamentos_fornecedor_ativo` → `"kursipay"` (ou apagar a linha): só bloqueia a **criação**; o webhook e o varredor continuam a processar o que já existe.

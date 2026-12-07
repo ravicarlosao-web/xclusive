@@ -2,7 +2,7 @@
  * Adaptador da Sellorapay ao contrato ProvedorPagamento (ENCAIXE-PR-SELLORAPAY-CLIENTE do PR 1). Traduz o formato da Sellorapay (lib/sellorapay.ts) para os estados e valores normalizados.
  * Só `consultar` (GET autoritativo) e `listarPorReferencia` alimentam `aplicarPagamento`; o corpo de um webhook nunca decide um crédito.
  */
-import { SellorapayErro, criarPagamentoSellorapay, lerConfigSellorapay, listarPagamentosPorReferencia, lerPagamento, obterPagamentoSellorapay, verificarAssinaturaSellorapay, type PagamentoSellorapay } from "../sellorapay";
+import { SellorapayErro, criarPagamentoSellorapay, lerConfigSellorapay, lerEnvelope, listarPagamentosPorReferencia, obterPagamentoSellorapay, verificarAssinaturaSellorapay, type PagamentoSellorapay } from "../sellorapay";
 import type { EstadoPagamento, EventoNormalizado, PagamentoNormalizado, ProvedorPagamento, ResultadoCriarPagamento } from "./tipos";
 
 export const MINIMO_SELLORAPAY_KZ = 2000;
@@ -20,7 +20,8 @@ const ESTADO_POR_EVENTO: Record<string, EstadoPagamento> = { "payment.pending": 
 
 function config() { const cfg = lerConfigSellorapay(); if (!cfg) throw new SellorapayErro("http", 0, "config"); return cfg; }
 export const normalizarSellorapay = (p: PagamentoSellorapay): PagamentoNormalizado => ({
-  idExterno: p.id, estado: estadoSellorapay(p.status), valor: p.amount ?? 0, referencia: p.reference, livemode: p.livemode === true,   // só credita com livemode TRUE (ausente conta como falso)
+  // Valores em Kz INTEIROS (contrato); a conversão para cêntimos faz-se em valores.ts (kzParaCentimos), em aplicarPagamento.
+  idExterno: p.id, estado: estadoSellorapay(p.status), valor: p.amount ?? 0, referencia: p.reference, livemode: p.livemode === true, moeda: p.currency ?? "",   // só credita com livemode TRUE (ausente conta como falso)
   
   ...(p.fee !== undefined ? { fee: p.fee } : {}), ...(p.net !== undefined ? { net: p.net } : {}), ...(p.feePercent !== undefined ? { feePercent: p.feePercent } : {}),
   ...(p.entidade ? { entidade: p.entidade } : {}), ...(p.referenciaMulticaixa ? { referenciaMulticaixa: p.referenciaMulticaixa } : {}), ...(p.validaAte ? { validaAte: p.validaAte } : {}),
@@ -42,11 +43,8 @@ export const provedorSellorapay: ProvedorPagamento = {
     return !!cfg && verificarAssinaturaSellorapay(corpoCru, cabecalhos["x-sellorapay-signature"], cfg.segredoWebhook);
   },
   interpretarEvento(corpo): EventoNormalizado | null {
-    // O id do evento vem no cabeçalho X-Sellorapay-Event-Id (lido pelo webhook); aqui só o tipo e o pagamento. Sem tipo reconhecível → null.
-    const raiz = corpo !== null && typeof corpo === "object" && !Array.isArray(corpo) ? (corpo as Record<string, unknown>) : null;
-    const tipo = typeof raiz?.type === "string" ? raiz.type : typeof raiz?.event === "string" ? raiz.event : "";
-    if (!/^[a-z_]+(\.[a-z_]+)?$/.test(tipo)) return null;
-    const p = tipo.startsWith("payment.") ? lerPagamento(corpo) : null;
-    return { eventoId: "", tipo, idExterno: p?.id ?? null, estadoSugerido: ESTADO_POR_EVENTO[tipo], ignorar: !ESTADO_POR_EVENTO[tipo] };
+    // Envelope { id: "evt_…", type, created_at, livemode, data: payment }. O id do evento é o do corpo (igual ao cabeçalho X-Sellorapay-Event-Id). Sem envelope legível → null.
+    const e = lerEnvelope(corpo); if (!e) return null;
+    return { eventoId: e.id, tipo: e.tipo, idExterno: e.pagamento?.id ?? null, estadoSugerido: ESTADO_POR_EVENTO[e.tipo], ignorar: !ESTADO_POR_EVENTO[e.tipo] };
   },
 };

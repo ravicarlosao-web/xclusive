@@ -6,9 +6,8 @@
  *  • com NODE_ENV=test o host oficial é RECUSADO (a configuração fica inválida): nenhum teste pode falar com a Sellorapay real.
  * Nada aqui regista chaves, telefones, corpos de pedido ou de resposta nem cabeçalhos de autorização: os erros só levam códigos e estados HTTP.
  *
- * ASSUNÇÕES sobre o formato das respostas (a documentação foi dada em resumo; só um pagamento real de 2000 Kz as confirma): o pagamento vem no corpo, ou em `data`, com id, status, amount (inteiro em Kz),
- * reference (a NOSSA), livemode, fee, net, fee_percent e, na Referência, a entidade, a referência e a validade (expires_at). O dinheiro NUNCA depende de campos assumidos: sem livemode true, sem id, sem
- * amount inteiro ou sem a nossa reference, nada é creditado (vai para revisão).
+ * CONTRATO (documentação da Sellorapay): valores em Kwanzas INTEIROS (amount, fee, net; 15000 = 15.000 Kz) e moeda «AOA»; o nosso modelo usa cêntimos, por isso a conversão (×100) faz-se UMA vez, em lib/pagamentos/valores.ts,
+ * a partir dos valores normalizados em Kz. payment.reference é a NOSSA referência (XCL-…); a referência para pagar no ATM é next_action.reference (outra coisa, só para mostrar). Erros: { error: { code, message, fields? } }.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -84,6 +83,10 @@ export class SellorapayErro extends Error {
   constructor(public readonly tipo: TipoErroSellorapay, public readonly http: number, public readonly codigo: string, public readonly retryAfterS?: number) { super(`Sellorapay: ${tipo}/${http}/${codigo}`); this.name = "SellorapayErro"; }
   /** Nada indica que o fornecedor tenha criado alguma coisa (recusa clara do pedido): 400, 401, 403, 404, 422 e semelhantes (não 409, não 429, não 5xx). */
   get recusaDefinitiva(): boolean { return this.tipo === "http" && this.http >= 400 && this.http < 500 && this.http !== 409 && this.http !== 429; }
+  /** 403 gateway_disabled | account_not_authorized | integration_suspended (e 401): a conta/integração não pode criar pagamentos: mensagem neutra ao utilizador e alerta aos administradores. */
+  get contaIndisponivel(): boolean { return this.tipo === "http" && (this.http === 401 || this.http === 403); }
+  /** 409 idempotency_conflict: também significa «pedido igual ainda em processamento»: NUNCA é uma falha; fica «em verificação». */
+  get conflito(): boolean { return this.tipo === "http" && this.http === 409; }
   get limite(): boolean { return this.tipo === "http" && this.http === 429; }
   /** O resultado é desconhecido: o fornecedor pode ter criado o pagamento (rede, timeout, 5xx, 2xx ilegível, conflito de idempotência). */
   get emDuvida(): boolean { return !this.recusaDefinitiva && !this.limite; }
@@ -112,9 +115,7 @@ async function pedir(cfg: ConfigSellorapay, metodo: "GET" | "POST", caminho: str
       let json: unknown = null; try { json = JSON.parse(texto); } catch { /* corpo não-JSON */ }
       const repetido = (res.headers.get("idempotent-replayed") ?? "").toLowerCase() === "true";
       if (res.ok) { if (json === null) throw new SellorapayErro("resposta_invalida", res.status, "corpo_nao_json"); return { json, http: res.status, repetido }; }
-      const bruto = (json as { error?: { code?: unknown } | string; code?: unknown } | null);
-      const cod = typeof bruto?.error === "object" ? bruto?.error?.code : typeof bruto?.error === "string" ? bruto.error : bruto?.code;
-      const codigo = (typeof cod === "string" && /^[A-Za-z0-9_.-]{1,40}$/.test(cod) ? cod : `http_${res.status}`);
+      const codigo = lerCodigoErro(json, res.status);
       const ra = Number(res.headers.get("retry-after"));
       const e = new SellorapayErro("http", res.status, codigo, Number.isFinite(ra) && ra > 0 ? Math.ceil(ra) : undefined);
       if (res.status >= 500 && tentativa === 0 && podeRepetir) { ultimo = e; await dorme(300); continue; }
@@ -130,33 +131,78 @@ async function pedir(cfg: ConfigSellorapay, metodo: "GET" | "POST", caminho: str
   throw ultimo ?? new SellorapayErro("rede", 0, "falha_de_rede");
 }
 
-// ── Leitura tolerante dos pagamentos ────────────────────────────────────────────────────────────────
+// ── Leitura dos pagamentos (contrato da documentação; sem suposições) ───────────────────────────────────
+/**
+ * O objeto `payment` do contrato: { id (UUID), object: "payment", status, amount, currency: "AOA", fee, net, fee_percent, method, reference (A NOSSA), description, customer, metadata, next_action, livemode, created_at, paid_at,
+ * updated_at, failure_message }. Valores em Kz INTEIROS. `next_action` só existe em pending: Express { type: "approve_in_app", phone }, Referência { type: "reference_processing" } e, 12 a 20 s depois,
+ * { type: "pay_reference", entity, reference, expires_at } (a `reference` AQUI é a do ATM, diferente de `payment.reference`).
+ */
 export interface PagamentoSellorapay {
-  id: string; status: string; amount: number | null; reference: string | null; /** true | false só se o fornecedor o disser; undefined = não veio. */ livemode: boolean | undefined; method: string | null;
-  fee?: number; net?: number; feePercent?: number;
-  entidade?: string; referenciaMulticaixa?: string; validaAte?: Date; referenciaEmProcessamento: boolean;
+  id: string; status: string; amount: number | null; currency: string | null;
+  /** payment.reference: a NOSSA referência interna (XCL-…). */
+  reference: string | null;
+  /** true | false só se o fornecedor o disser; undefined = não veio. */ livemode: boolean | undefined; method: string | null;
+  /** Kz inteiros (ou ausentes: null no contrato antes de pago). */ fee?: number; net?: number; feePercent?: number;
+  /** next_action.type, se houver. */ acao?: string;
+  /** Só com next_action.type = pay_reference: dados para mostrar ao utilizador (nunca decidem um crédito). */ entidade?: string; referenciaMulticaixa?: string; validaAte?: Date;
+  referenciaEmProcessamento: boolean;
 }
-const RE_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const RE_ID_PAGAMENTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const obj = (x: unknown): Record<string, unknown> | null => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
-const num = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : undefined);
+const kzInteiro = (x: unknown): number | undefined => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : undefined);
+const STATUS = ["pending", "completed", "failed", "expired"];
 
-/** O pagamento a partir de uma resposta ou do objeto de um evento (corpo direto, `data`, `data.object` ou `payment`). null = ilegível (sem id). */
+/** O objeto `payment` (resposta do POST e do GET, item da lista, ou o `data` de um evento). null = ilegível (sem id UUID). */
 export function lerPagamento(bruto: unknown): PagamentoSellorapay | null {
-  const raiz = obj(bruto); if (!raiz) return null;
-  const o = obj(obj(raiz.data)?.object) ?? obj(raiz.data) ?? obj(raiz.payment) ?? raiz;
-  const id = typeof o.id === "string" ? o.id : typeof o.id === "number" ? String(o.id) : "";
-  if (!RE_ID.test(id)) return null;
-  const det = obj(o.reference_details) ?? obj(o.reference_data) ?? obj(o.multicaixa) ?? obj(o.payment_reference) ?? o;
-  const entidade = String(det.entity ?? det.entidade ?? o.entity ?? "").replace(/\s/g, ""), refMc = String(det.reference_number || det.referenceNumber || (det !== o ? det.reference : "") || o.reference_number || "").replace(/\s/g, "");
-  const validade = typeof (o.expires_at ?? det.expires_at) === "string" ? Date.parse(String(o.expires_at ?? det.expires_at)) : NaN;
-  const amount = typeof o.amount === "number" && Number.isSafeInteger(o.amount) && o.amount > 0 ? o.amount : null;
-  const status = typeof o.status === "string" ? o.status.slice(0, 30) : "";
+  const o = obj(bruto); if (!o) return null;
+  const id = typeof o.id === "string" ? o.id : "";
+  if (!RE_ID_PAGAMENTO.test(id)) return null;
+  const acao = obj(o.next_action), tipoAcao = typeof acao?.type === "string" ? acao.type : undefined;
+  const entidade = tipoAcao === "pay_reference" && typeof acao?.entity === "string" ? acao.entity.replace(/\s/g, "") : "", refAtm = tipoAcao === "pay_reference" && typeof acao?.reference === "string" ? acao.reference.replace(/\s/g, "") : "";
+  const validade = tipoAcao === "pay_reference" && typeof acao?.expires_at === "string" ? Date.parse(acao.expires_at) : NaN;
+  const status = typeof o.status === "string" && STATUS.includes(o.status) ? o.status : "";
   return {
-    id, status, amount, reference: typeof o.reference === "string" ? o.reference.slice(0, 100) : null, livemode: typeof o.livemode === "boolean" ? o.livemode : undefined, method: typeof o.method === "string" ? o.method.slice(0, 40) : null,
-    fee: num(o.fee), net: num(o.net), feePercent: num(o.fee_percent ?? o.feePercent),
-    ...(/^\d{3,10}$/.test(entidade) ? { entidade } : {}), ...(/^\d{6,20}$/.test(refMc) ? { referenciaMulticaixa: refMc } : {}), ...(Number.isFinite(validade) ? { validaAte: new Date(validade) } : {}),
-    referenciaEmProcessamento: o.reference_processing === true || status === "reference_processing",
+    id, status, amount: typeof o.amount === "number" && Number.isSafeInteger(o.amount) && o.amount > 0 ? o.amount : null, currency: typeof o.currency === "string" ? o.currency : null,
+    reference: typeof o.reference === "string" ? o.reference.slice(0, 100) : null, livemode: typeof o.livemode === "boolean" ? o.livemode : undefined, method: typeof o.method === "string" ? o.method.slice(0, 40) : null,
+    fee: kzInteiro(o.fee), net: kzInteiro(o.net), feePercent: typeof o.fee_percent === "number" && Number.isFinite(o.fee_percent) && o.fee_percent >= 0 ? o.fee_percent : undefined,
+    ...(tipoAcao ? { acao: tipoAcao } : {}),
+    ...(/^\d{3,10}$/.test(entidade) ? { entidade } : {}), ...(/^\d{6,20}$/.test(refAtm) ? { referenciaMulticaixa: refAtm } : {}), ...(Number.isFinite(validade) ? { validaAte: new Date(validade) } : {}),
+    referenciaEmProcessamento: tipoAcao === "reference_processing",
   };
+}
+
+/** Envelope do webhook: { id: "evt_…", type, created_at, livemode, data: { …payment… } }. null = não é um envelope legível (sem id evt_ ou sem tipo). */
+export interface EnvelopeSellorapay { id: string; tipo: string; livemode: boolean | undefined; pagamento: PagamentoSellorapay | null }
+export function lerEnvelope(bruto: unknown): EnvelopeSellorapay | null {
+  const o = obj(bruto); if (!o) return null;
+  const id = typeof o.id === "string" ? o.id : "", tipo = typeof o.type === "string" ? o.type : "";
+  if (!/^evt_[A-Za-z0-9_-]{1,90}$/.test(id) || !/^[a-z_]+(\.[a-z_]+)?$/.test(tipo)) return null;
+  return { id, tipo, livemode: typeof o.livemode === "boolean" ? o.livemode : undefined, pagamento: tipo.startsWith("payment.") ? lerPagamento(o.data) : null };
+}
+
+/** Código do erro: { error: { code, message, fields? } } → só o `code` (curto, sem texto livre); senão http_<estado>. */
+export function lerCodigoErro(json: unknown, http: number): string {
+  const c = obj(obj(json)?.error)?.code;
+  return typeof c === "string" && /^[a-z_]{1,40}$/.test(c) ? c : `http_${http}`;
+}
+
+/** Lista de GET /payments: { data: [payment…], pagination: { page, per_page, total, has_more } }. null = ilegível. */
+export function lerLista(json: unknown): { pagamentos: PagamentoSellorapay[]; temMais: boolean } | null {
+  const o = obj(json); if (!o || !Array.isArray(o.data)) return null;
+  return { pagamentos: o.data.map(lerPagamento).filter((x): x is PagamentoSellorapay => x !== null), temMais: obj(o.pagination)?.has_more === true };
+}
+
+export interface MetodosSellorapay { express: boolean | null; referencia: boolean | null; minimoKz: number | null }
+/** GET /methods: { data: [ { id: "multicaixa_express"|"reference", name, available, requires_phone, min_amount, currency } ] } (null = não se sabe). */
+export function lerMetodos(json: unknown): MetodosSellorapay {
+  const r: MetodosSellorapay = { express: null, referencia: null, minimoKz: null };
+  const lista = obj(json)?.data; if (!Array.isArray(lista)) return r;
+  for (const x of lista) {
+    const m = obj(x); if (!m || typeof m.available !== "boolean") continue;
+    if (m.id === "multicaixa_express") r.express = m.available; else if (m.id === "reference") r.referencia = m.available;
+    const min = kzInteiro(m.min_amount); if (min !== undefined) r.minimoKz = r.minimoKz === null ? min : Math.max(r.minimoKz, min);
+  }
+  return r;
 }
 
 export type MetodoSellorapay = "multicaixa_express" | "reference";
@@ -179,35 +225,28 @@ export async function criarPagamentoSellorapay(cfg: ConfigSellorapay, p: PedidoC
 
 /** GET /payments/{id}: a confirmação autoritativa (o corpo de um webhook nunca decide um crédito). */
 export async function obterPagamentoSellorapay(cfg: ConfigSellorapay, id: string, opc: { timeoutMs?: number; repetir?: boolean } = {}): Promise<PagamentoSellorapay> {
-  if (!RE_ID.test(id)) throw new SellorapayErro("http", 0, "id_invalido");
+  if (!RE_ID_PAGAMENTO.test(id)) throw new SellorapayErro("http", 0, "id_invalido");
   const { json, http } = await pedir(cfg, "GET", `/payments/${encodeURIComponent(id)}`, opc);
   const p = lerPagamento(json); if (!p) throw new SellorapayErro("resposta_invalida", http, "pagamento_ilegivel");
   if (p.id !== id) throw new SellorapayErro("resposta_invalida", http, "id_diferente");
   return p;
 }
 
-/** GET /payments?reference=…: encontra o pagamento criado com a NOSSA referência (quando a resposta à criação se perdeu). Lista vazia = o fornecedor não criou nada. */
+/** GET /payments?reference=…: encontra o pagamento criado com a NOSSA referência (quando a resposta à criação se perdeu). Lista vazia = o fornecedor não criou nada. Percorre as páginas (has_more). */
 export async function listarPagamentosPorReferencia(cfg: ConfigSellorapay, referencia: string): Promise<PagamentoSellorapay[]> {
   if (!/^XCL-[A-Z0-9]{8}$/.test(referencia)) throw new SellorapayErro("http", 0, "referencia_invalida");
-  const { json, http } = await pedir(cfg, "GET", `/payments?reference=${encodeURIComponent(referencia)}`);
-  const raiz = obj(json);
-  const lista = Array.isArray(json) ? json : Array.isArray(raiz?.data) ? raiz!.data : Array.isArray(raiz?.payments) ? raiz!.payments : Array.isArray(raiz?.items) ? raiz!.items : null;
-  if (!lista) throw new SellorapayErro("resposta_invalida", http, "lista_ilegivel");
-  return (lista as unknown[]).map((x) => lerPagamento(x)).filter((x): x is PagamentoSellorapay => x !== null && x.reference === referencia);
+  const todos: PagamentoSellorapay[] = [];
+  for (let pagina = 1; pagina <= 5; pagina++) {
+    const { json, http } = await pedir(cfg, "GET", `/payments?reference=${encodeURIComponent(referencia)}&per_page=100&page=${pagina}`);
+    const l = lerLista(json); if (!l) throw new SellorapayErro("resposta_invalida", http, "lista_ilegivel");
+    todos.push(...l.pagamentos);
+    if (!l.temMais) break;
+  }
+  return todos.filter((x) => x.reference === referencia);
 }
 
-export interface MetodosSellorapay { express: boolean | null; referencia: boolean | null }
-/** GET /methods → que métodos estão disponíveis (null = não se sabe). Formato tolerante: lista de {method|id|name, available|enabled|active}. */
+/** GET /methods → métodos disponíveis e o mínimo (null = não se sabe). */
 export async function obterMetodosSellorapay(cfg: ConfigSellorapay): Promise<MetodosSellorapay> {
   const { json } = await pedir(cfg, "GET", "/methods");
-  const raiz = obj(json);
-  const lista = Array.isArray(json) ? json : Array.isArray(raiz?.data) ? raiz!.data : Array.isArray(raiz?.methods) ? raiz!.methods : [];
-  const r: MetodosSellorapay = { express: null, referencia: null };
-  for (const x of lista as unknown[]) {
-    const m = obj(x); if (!m) continue;
-    const nome = String(m.method ?? m.id ?? m.name ?? ""), disp = m.available ?? m.enabled ?? m.active;
-    if (typeof disp !== "boolean") continue;
-    if (nome === "multicaixa_express") r.express = disp; else if (nome === "reference") r.referencia = disp;
-  }
-  return r;
+  return lerMetodos(json);
 }

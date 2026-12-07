@@ -34,6 +34,8 @@ export interface PagamentoNormalizado {
   feePercent?: number;
   /** O fornecedor diz que é um pagamento REAL (não de teste). `false` nunca credita (vai para revisão); ausente = o fornecedor não tem esta noção (kursiPay). */
   livemode?: boolean;
+  /** Moeda do pagamento (a Sellorapay devolve «AOA»): se vier e não for AOA, nunca credita (vai para revisão). */
+  moeda?: string;
   /** Só para mostrar ao utilizador (Referência Multicaixa): nunca decidem um crédito. */
   entidade?: string;
   referenciaMulticaixa?: string;
