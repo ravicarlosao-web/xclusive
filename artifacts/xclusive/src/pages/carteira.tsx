@@ -33,6 +33,7 @@ type DisplayTx = {
   criadoEm: string;
   credit: boolean;
   pendente?: boolean;
+  status?: string;
 };
 
 /**
@@ -76,9 +77,23 @@ function useWalletTransactions(enabled: boolean) {
 
 // ─── Componente de linha de transação ─────────────────────────────────────────
 
+/**
+ * Um carregamento NUNCA é um débito: concluído = «+ valor» a verde; pendente, cancelado ou rejeitado = valor SEM sinal e com o estado à vista («Pendente», «Não concluído», «Em revisão»).
+ * O estado vem do servidor (`status` do pedido); só os outros tipos (gorjeta, desbloqueio, levantamento, ajuste negativo…) usam o «-» dos débitos.
+ */
+function estadoCarregamento(tx: { tipo: string; credit: boolean; pendente?: boolean; status?: string }): 'concluido' | 'pendente' | 'revisao' | 'nao_concluido' | null {
+  if (tx.tipo !== 'carregamento') return null;
+  if (tx.credit) return 'concluido';
+  if (tx.pendente) return 'pendente';
+  return tx.status === 'revisao_manual' ? 'revisao' : 'nao_concluido';
+}
+const ROTULO_ESTADO = { pendente: 'PENDENTE', revisao: 'EM REVISÃO', nao_concluido: 'NÃO CONCLUÍDO' } as const;
+
 function TxRow({ tx }: { tx: DisplayTx }) {
   const meta = TX_META[tx.tipo] ?? { icon: MoneyIcon, color: 'text-foreground', label: tx.tipo };
   const Icon = meta.icon;
+  const estado = estadoCarregamento(tx);
+  const semSinal = estado === 'pendente' || estado === 'revisao' || estado === 'nao_concluido';
 
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
@@ -100,6 +115,11 @@ function TxRow({ tx }: { tx: DisplayTx }) {
                 PENDENTE
               </span>
             )}
+            {(estado === 'nao_concluido' || estado === 'revisao') && (
+              <span data-testid="tx-estado" className="text-[10px] font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-full shrink-0">
+                {ROTULO_ESTADO[estado]}
+              </span>
+            )}
           </div>
           {tx.descricao && (
             <p className="text-xs text-muted-foreground truncate">{tx.descricao}</p>
@@ -112,15 +132,15 @@ function TxRow({ tx }: { tx: DisplayTx }) {
           </p>
         </div>
       </div>
-      <div className={cn(
+      <div data-testid="tx-valor" className={cn(
         'text-sm font-bold shrink-0 ml-2',
-        tx.pendente
+        semSinal
           ? 'text-muted-foreground'
           : tx.credit
           ? 'text-green-700 dark:text-green-400'
           : 'text-foreground',
       )}>
-        {tx.credit || tx.pendente ? '+' : '-'}{tx.amount.toLocaleString('pt-PT', GRUPO_KZ)} Kz
+        {semSinal ? '' : tx.credit ? '+' : '-'}{tx.amount.toLocaleString('pt-PT', GRUPO_KZ)} Kz
       </div>
     </div>
   );
@@ -157,6 +177,7 @@ export default function Carteira() {
         criadoEm: t.criadoEm,
         credit: t.credit,
         pendente: t.pendente,
+        status: t.status,
       }))
     : mockTxs;
 

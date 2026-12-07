@@ -26,6 +26,7 @@ import { ExclusivoCard } from '@/components/subscricoes/ExclusivoCard';
 import { PostDetailModal } from '@/components/shared/PostDetailModal';
 import { FollowListModal } from '@/components/shared/FollowListModal';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
+import { CartaoCarteiraMovel, TerminarSessaoMovel } from '@/components/perfil/AcessosMoveis';
 import { BloqueioDialog, textoErroServidor } from '@/components/mensagens/bloqueio';
 import { MensagemRestritaDialog } from '@/components/mensagens/MensagemRestritaDialog';
 import { useDesktop } from '@/hooks/useDesktop';
@@ -335,6 +336,7 @@ export default function Profile() {
             </>
           )}
         />
+        {isMe && <CartaoCarteiraMovel />}
         {!isMe && <ReportDialog open={reportOpen} onClose={() => setReportOpen(false)} targetType="user" targetId={profile.id} />}
         {!isMe && dialogoBloqueio && <BloqueioDialog aberto modo={dialogoBloqueio} username={profile.username} onFechar={() => setDialogoBloqueio(null)} />}
         {!isMe && (
@@ -419,6 +421,7 @@ export default function Profile() {
             )}
           </TabsContent>
         </Tabs>
+        {isMe && <TerminarSessaoMovel />}
         {desktop && <RodapeLegal className="max-w-screen-xl mx-auto px-4 mt-8 pb-4" />}
       </div>
 

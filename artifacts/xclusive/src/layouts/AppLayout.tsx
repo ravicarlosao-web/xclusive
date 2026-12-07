@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { ReactNode, useState } from 'react';
 import { CreatePostModal } from '@/components/shared/CreatePostModal';
 import { TopUpModal } from '@/components/wallet/TopUpModal';
+import { MenuMaisMovel } from '@/components/layout/MenuMaisMovel';
 import { Mais18Card } from '@/components/shared/Mais18';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
 import { InstalarAppItem } from '@/components/shared/PwaAvisos';
@@ -308,6 +309,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
               )} />
             </Link>
           )}
+          {/* «Mais» no telemóvel: Carteira, «Carregar Carteira», Definições e «Terminar sessão» (o «Mais» do computador está na barra lateral, que aqui não existe) */}
+          <MenuMaisMovel aoCarregar={() => setTopUpOpen(true)} />
         </nav>
       )}
     </div>
