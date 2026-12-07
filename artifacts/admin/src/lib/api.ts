@@ -174,6 +174,20 @@ export const adminApi = {
   updateContaOficial: (data: { ativo?: boolean; username?: string }) =>
     adminFetch('/admin/conta-oficial', { method: 'PUT', body: JSON.stringify(data) }),
 
+  /** Ala «Pagamentos» (PR 4 de 5). Alterações só do superadmin (o servidor recusa os outros com 403); nunca devolve chaves nem segredos. */
+  getPagamentos: () => adminFetchMsg('/admin/pagamentos'),
+  testarLigacaoPagamentos: (fornecedor: string) => adminFetchMsg('/admin/pagamentos/' + fornecedor + '/testar', { method: 'POST', body: '{}' }),
+  trocarFornecedorAtivo: (data: { fornecedor: string; confirmo: boolean; confirmoAbrirATodos?: boolean }) =>
+    adminFetchMsg('/admin/pagamentos/fornecedor-ativo', { method: 'PATCH', body: JSON.stringify(data) }),
+  alterarMinimoPagamentos: (fornecedor: string, valor: number) =>
+    adminFetchMsg('/admin/pagamentos/' + fornecedor + '/minimo', { method: 'PATCH', body: JSON.stringify({ valor }) }),
+  alterarListaTestePagamentos: (data: { ids?: number[]; usernames?: string[]; confirmoAbrirATodos?: boolean }) =>
+    adminFetchMsg('/admin/pagamentos/sellorapay/lista-teste', { method: 'PATCH', body: JSON.stringify(data) }),
+  getPagamentosARever: () => adminFetchMsg('/admin/pagamentos/a-rever?limit=50'),
+  getPagamentoARever: (id: number) => adminFetchMsg('/admin/pagamentos/a-rever/' + id),
+  decidirPagamentoARever: (id: number, acao: 'creditar' | 'rejeitar', justificacao: string) =>
+    adminFetchMsg('/admin/pagamentos/a-rever/' + id + '/' + acao, { method: 'POST', body: JSON.stringify({ justificacao }) }),
+
   getCommissionOverview: () => adminFetch('/admin/users/commission-overview'),
   setCreatorCommission: (id: number, comissaoPersonalizada: number | null) =>
     adminFetch('/admin/users/' + id + '/commission', {
