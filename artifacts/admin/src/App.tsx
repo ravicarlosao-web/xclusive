@@ -27,6 +27,7 @@ import TrocarPassword from '@/pages/conta/trocar-password';
 import Seguranca from '@/pages/conta/seguranca';
 import Administradores from '@/pages/administradores/index';
 import TopUps from '@/pages/topups/index';
+import Pagamentos from '@/pages/pagamentos/index';
 
 const queryClient = new QueryClient();
 
@@ -77,6 +78,7 @@ function Router() {
             <Route path="/finance"><ProtectedRoute component={Finance} /></Route>
             <Route path="/commissions"><ProtectedRoute component={Commissions} /></Route>
             <Route path="/topups"><ProtectedRoute component={TopUps} /></Route>
+            <Route path="/pagamentos"><ProtectedRoute component={Pagamentos} /></Route>
             <Route path="/withdrawals"><ProtectedRoute component={Withdrawals} /></Route>
             <Route path="/menores"><ProtectedRoute component={Menores} /></Route>
             <Route path="/menores/:id"><ProtectedRoute component={MenorDetail} /></Route>
