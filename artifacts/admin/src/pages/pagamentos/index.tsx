@@ -181,7 +181,7 @@ export default function Pagamentos() {
                       <Plug className="mr-2 h-4 w-4" aria-hidden="true" />{testar.isPending ? 'A testar…' : 'Testar ligação'}
                     </Button>
                   )}
-                  <Button type="button" className="min-h-10" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); gatilho.current = `trocar-${f}`; setDestino(f); }} data-testid={`trocar-${f}`}>
+                  <Button type="button" variant="outline" className="min-h-10 border-primary" disabled={!!bloqueio} aria-describedby={bloqueio ? `bloqueio-${f}` : undefined} onClick={() => { setErroTroca(''); gatilho.current = `trocar-${f}`; setDestino(f); }} data-testid={`trocar-${f}`}>
                     <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />{f === 'kursipay' ? 'Desligar a Sellorapay e voltar à kursiPay' : `Tornar ${e.nome} o fornecedor ativo`}
                   </Button>
                 </div>
