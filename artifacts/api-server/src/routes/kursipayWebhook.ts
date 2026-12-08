@@ -114,6 +114,20 @@ export async function kursipayWebhookHandler(req: Request, res: Response): Promi
   }
 }
 
+/**
+ * Comissão do pagamento, SÓ se a confirmação (GET) a devolver: `fee` e `net` como { amount (centavos inteiros), currency } e, opcionalmente, a percentagem. Nunca se estima nem se calcula.
+ * Guarda-se em Kz com 2 casas (a mesma unidade que a Sellorapay usa em topup_requests.taxa_fee/valor_net).
+ */
+const centavosKz = (v: unknown): string | null => {
+  const o = v !== null && typeof v === "object" ? (v as { amount?: unknown; currency?: unknown }) : null;
+  return o && typeof o.amount === "number" && Number.isSafeInteger(o.amount) && o.amount >= 0 && (o.currency === undefined || o.currency === "AOA") ? (o.amount / 100).toFixed(2) : null;
+};
+export function lerComissaoKursipay(conf: object): { taxaFee: string | null; valorNet: string | null; taxaPercent: string | null } {
+  const c = conf as Record<string, unknown>;
+  const p = c["feePercent"] ?? c["fee_percent"];
+  return { taxaFee: centavosKz(c["fee"]), valorNet: centavosKz(c["net"]), taxaPercent: typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 100 ? p.toFixed(2) : null };
+}
+
 async function processarPago(req: Request, res: Response, cfg: ConfigKursipay, ev: { id: string; type: string }, payId: string): Promise<void> {
   // e) confirmação autoritativa. Falha (rede, 5xx, id inexistente…) → 5xx e o evento NÃO fica registado: a kursiPay reenvia.
   let conf: PagamentoKursipay;
@@ -159,9 +173,15 @@ async function processarPago(req: Request, res: Response, cfg: ConfigKursipay, e
       await notificarAdmins(tx, `kursiPay: pagamento ${payId} confirmado mas a conta do carregamento #${topupId} está inativa: NÃO creditado. Precisa de revisão manual.`, topupId);
       await fechar("revisao_conta_inativa"); return { r: "revisao" as const };
     }
-    // f) auditoria (antes/depois; o crédito de sandbox fica marcado como tal) e notificação, na MESMA transação
+    // Origem e comissão no pedido (só agora, depois de creditado; só o que a kursiPay devolveu): o admin vê o fornecedor e a comissão sem tocar no crédito.
+    const taxa = lerComissaoKursipay(conf);
+    await tx.update(topupRequestsTable).set({ fornecedor: "kursipay", ...(taxa.taxaFee !== null ? { taxaFee: taxa.taxaFee } : {}), ...(taxa.valorNet !== null ? { valorNet: taxa.valorNet } : {}), ...(taxa.taxaPercent !== null ? { taxaPercent: taxa.taxaPercent } : {}) })
+      .where(eq(topupRequestsTable.id, topupId));
+    // f) auditoria (antes/depois; o crédito de sandbox fica marcado como tal) e notificação, na MESMA transação.
+    // admin_id guarda o utilizador creditado (coluna obrigatória): o painel mostra estas entradas como «sistema (webhook)».
     await tx.insert(auditLogTable).values({ adminId: credito.userId, action: "kursipay_creditado", targetType: "topup", targetId: topupId,
-      details: { before: { saldo: credito.saldoAntes }, after: { saldo: credito.saldoDepois }, valor: credito.valor, ambiente: cfg.ambiente, sandbox: cfg.ambiente === "sandbox", kursipayId: payId, evento: ev.id } });
+      details: { before: { saldo: credito.saldoAntes }, after: { saldo: credito.saldoDepois }, valor: credito.valor, ambiente: cfg.ambiente, sandbox: cfg.ambiente === "sandbox", kursipayId: payId, evento: ev.id, fornecedor: "kursipay",
+        ...(taxa.taxaFee !== null ? { fee: Number(taxa.taxaFee) } : {}), ...(taxa.valorNet !== null ? { net: Number(taxa.valorNet) } : {}) } });
     await notificarSistema(tx, credito.userId, `O teu carregamento de ${kz(credito.valor)} foi creditado. O saldo já está na tua carteira.`);
     await fechar("creditado");
     return { r: "creditado" as const };

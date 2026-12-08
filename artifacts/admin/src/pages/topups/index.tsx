@@ -19,7 +19,15 @@ interface TopUpRequest {
   amount: number;
   reference: string;
   criadoEm: string;
-  status: 'pendente' | 'aprovado' | 'rejeitado';
+  status: 'pendente' | 'aprovado' | 'rejeitado' | 'processando' | 'revisao_manual';
+  // Origem (carregamentos automáticos: kursiPay e Sellorapay): fornecedor, método/modo, data do pagamento e comissão (só se o fornecedor a devolveu)
+  fornecedor?: 'kursipay' | 'sellorapay' | null;
+  metodo?: string;
+  automatico?: boolean;
+  pagoEm?: string | null;
+  motivoRevisao?: string | null;
+  taxaFee?: number | null;
+  valorNet?: number | null;
   processadoEm?: string;
   adminNota?: string;
   temComprovativo?: boolean;
@@ -141,12 +149,14 @@ function PdfViewerDialog({ request, onClose }: { request: TopUpRequest | null; o
 
 export default function TopUps() {
   const [requests, setRequests] = useState<TopUpRequest[]>([]);
-  const [statusFilter, setStatusFilter] = useState('pendente');
+  // «Todos» por defeito: os carregamentos automáticos (já creditados) têm de estar à vista; os pendentes continuam a destacar-se e têm os botões Aprovar/Rejeitar.
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [origemFilter, setOrigemFilter] = useState('all');
   const [pdfPreview, setPdfPreview] = useState<TopUpRequest | null>(null);
   const { toast } = useToast();
 
   const refresh = useCallback(() => {
-    adminApi.getTopups({ status: statusFilter, page: '1', limit: '100' })
+    adminApi.getTopups({ status: statusFilter, ...(origemFilter !== 'all' ? { origem: origemFilter } : {}), page: '1', limit: '100' })
       .then((result) => {
         const rows = Array.isArray(result) ? result : (result.data ?? []);
         setRequests(rows);
@@ -154,7 +164,7 @@ export default function TopUps() {
       .catch(() => {
         toast({ title: 'Não foi possível carregar os pedidos', description: 'Tenta novamente dentro de instantes.', variant: 'destructive' });
       });
-  }, [statusFilter, toast]);
+  }, [statusFilter, origemFilter, toast]);
 
   useEffect(() => {
     refresh();
@@ -241,12 +251,31 @@ export default function TopUps() {
       ),
     },
     {
+      header: 'Origem',
+      cell: (item) => (
+        <div data-testid={`origem-${item.id}`}>
+          <p className="text-sm font-medium">{item.fornecedor === 'kursipay' ? 'kursiPay' : item.fornecedor === 'sellorapay' ? 'Sellorapay' : item.automatico ? 'AppyPay' : 'Manual'}</p>
+          <p className="text-xs text-muted-foreground">{item.metodo ?? 'Transferência manual'}</p>
+          {item.taxaFee != null && <p className="text-xs text-muted-foreground" data-testid={`comissao-${item.id}`}>Comissão: {item.taxaFee.toLocaleString('pt-PT')} Kz{item.valorNet != null ? ` · Líquido: ${item.valorNet.toLocaleString('pt-PT')} Kz` : ''}</p>}
+        </div>
+      ),
+    },
+    {
       header: 'Estado',
-      cell: (item) => <StatusBadge status={item.status} />,
+      cell: (item) => (
+        <div>
+          {item.status === 'processando' || item.status === 'revisao_manual'
+            ? <span className="inline-flex items-center rounded-full border border-yellow-500/30 bg-yellow-500/10 px-2.5 py-0.5 text-xs font-semibold text-yellow-300" data-testid={`estado-${item.id}`}>{item.status === 'processando' ? 'Em curso' : 'Em revisão'}</span>
+            : <StatusBadge status={item.status} />}
+          {item.pagoEm && <p className="mt-1 text-xs text-muted-foreground" data-testid={`pago-em-${item.id}`}>Pago em {format(new Date(item.pagoEm), 'dd MMM yyyy, HH:mm')}</p>}
+        </div>
+      ),
     },
     {
       header: 'Comprovativo',
-      cell: (item) => item.temComprovativo ? (
+      cell: (item) => item.automatico ? (
+        <span className="text-muted-foreground/60 text-xs">Automático</span>
+      ) : item.temComprovativo ? (
         <Button
           size="sm"
           variant="outline"
@@ -269,7 +298,7 @@ export default function TopUps() {
     {
       header: 'Ações',
       className: 'text-right',
-      cell: (item) => item.status === 'pendente' ? (
+      cell: (item) => item.status === 'pendente' && !item.automatico ? (
         <div className="flex justify-end gap-2">
           <Button
             size="sm"
@@ -302,20 +331,36 @@ export default function TopUps() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Carregamentos</h1>
           <p className="text-muted-foreground">
-            Verificação manual de transferências bancárias e crédito de saldo.
+            Transferências bancárias (verificação manual) e pagamentos automáticos (kursiPay, Sellorapay), com a origem e a data do pagamento.
           </p>
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[180px] bg-card">
-            <SelectValue placeholder="Filtrar por estado" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos</SelectItem>
-            <SelectItem value="pendente">Pendentes</SelectItem>
-            <SelectItem value="aprovado">Aprovados</SelectItem>
-            <SelectItem value="rejeitado">Rejeitados</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap gap-2">
+          <Select value={origemFilter} onValueChange={setOrigemFilter}>
+            <SelectTrigger className="w-[180px] bg-card" aria-label="Filtrar por origem" data-testid="filtro-origem">
+              <SelectValue placeholder="Filtrar por origem" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as origens</SelectItem>
+              <SelectItem value="manual">Transferência manual</SelectItem>
+              <SelectItem value="automatico">Automáticos</SelectItem>
+              <SelectItem value="kursipay">kursiPay</SelectItem>
+              <SelectItem value="sellorapay">Sellorapay</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[180px] bg-card" aria-label="Filtrar por estado" data-testid="filtro-estado">
+              <SelectValue placeholder="Filtrar por estado" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="pendente">Pendentes</SelectItem>
+              <SelectItem value="aprovado">Aprovados</SelectItem>
+              <SelectItem value="rejeitado">Rejeitados</SelectItem>
+              <SelectItem value="processando">Em curso (automáticos)</SelectItem>
+              <SelectItem value="revisao_manual">Em revisão (automáticos)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* KPI cards */}

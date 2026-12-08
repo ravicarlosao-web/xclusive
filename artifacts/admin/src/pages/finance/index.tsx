@@ -130,6 +130,21 @@ export default function Finance() {
         </Card>
       </div>
 
+      {/* Carregamentos creditados (todos os canais, contados uma só vez): o dinheiro que entrou nas carteiras */}
+      <section aria-labelledby="carregamentos-titulo" data-testid="finance-carregamentos">
+        <h2 id="carregamentos-titulo" className="text-xl font-bold mb-4">Carregamentos creditados</h2>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+          {([['Total', kpis?.carregamentos?.totalCreditado, 'total'], ['Transferência manual', kpis?.carregamentos?.porCanal?.manual, 'manual'], ['AppyPay', kpis?.carregamentos?.porCanal?.appypay, 'appypay'],
+            ['kursiPay', kpis?.carregamentos?.porCanal?.kursipay, 'kursipay'], ['Sellorapay', kpis?.carregamentos?.porCanal?.sellorapay, 'sellorapay']] as [string, number | undefined, string][]).map(([nome, v, id]) => (
+            <Card key={id} className="border-border">
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{nome}</CardTitle></CardHeader>
+              <CardContent><div className="text-xl font-bold font-mono" data-testid={`carreg-${id}`}>{isLoadingKpis ? '...' : `${(v ?? 0).toLocaleString('pt-PT')} Kz`}</div></CardContent>
+            </Card>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">Só carregamentos já creditados; este mês: <span data-testid="carreg-mes">{(kpis?.carregamentos?.creditadoMes ?? 0).toLocaleString('pt-PT')} Kz</span>.</p>
+      </section>
+
       <div className="pt-4">
         <h2 className="text-xl font-bold mb-4">Registo de Transações</h2>
         <DataTable 

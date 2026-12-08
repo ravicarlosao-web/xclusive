@@ -9,7 +9,7 @@ export default function AuditLog() {
 
   const { data: logs, isLoading } = useQuery({
     queryKey: ['audit-log'],
-    queryFn: () => adminApi.getAuditLog()
+    queryFn: () => adminApi.getAuditLog({ limit: '100' })
   });
 
   const logList: any[] = logs?.data ?? logs ?? [];
@@ -24,7 +24,7 @@ export default function AuditLog() {
       header: 'Data/Hora', 
       cell: (item) => <span className="text-muted-foreground text-sm whitespace-nowrap">{format(new Date(item.criadoEm), 'dd MMM yyyy, HH:mm:ss')}</span>
     },
-    { header: 'Administrador', accessorKey: 'adminUsername', className: 'font-mono text-sm' },
+    { header: 'Administrador', cell: (item) => (<span className="font-mono text-sm">{item.adminUsername}{item.utilizador ? <span className="block text-xs text-muted-foreground" data-testid={`audit-utilizador-${item.id}`}>utilizador @{item.utilizador}</span> : null}</span>) },
     { 
       header: 'Ação', 
       cell: (item) => <span className="uppercase text-xs tracking-wider bg-muted px-2 py-1 rounded text-primary">{item.action}</span>

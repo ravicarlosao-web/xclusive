@@ -44,6 +44,8 @@ import {
   ajustesSaldoTable,
   boasVindasConfigTable,
   boasVindasEnviosTable,
+  kursipayPagamentosTable,
+  pagamentosExternosTable,
 } from "@workspace/db";
 import {
   eq,
@@ -2226,12 +2228,21 @@ router.get("/admin/finance/kpis", async (req, res) => {
     const mes = Number(receitaMes ?? 0);
     const txCount = Number(totalTransacoes);
 
+    // Carregamentos CREDITADOS (todos os canais, numa só tabela: topup_requests com status «aprovado»; um carregamento conta uma só vez): manual, AppyPay, kursiPay e Sellorapay.
+    // ENCAIXE-PR-RELATORIO: o indicador «taxas pagas ao fornecedor» e o relatório de reconciliação são do PR 5; aqui só o dinheiro creditado.
+    const carregs = await db.select({ canal: topupRequestsTable.paymentMethod, total: sum(topupRequestsTable.amount), mes: sql<string>`coalesce(sum(${topupRequestsTable.amount}) filter (where ${topupRequestsTable.processadoEm} >= ${inicioMes}), 0)`, n: count() })
+      .from(topupRequestsTable).where(eq(topupRequestsTable.status, "aprovado")).groupBy(topupRequestsTable.paymentMethod);
+    const porCanal = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 }, porCanalMes = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 };
+    for (const c of carregs) { const k = c.canal === "gpo" || c.canal === "ref" ? "appypay" : (c.canal as keyof typeof porCanal); if (k in porCanal) { porCanal[k] += Number(c.total ?? 0); porCanalMes[k] += Number(c.mes ?? 0); } }
+    const carregamentos = { totalCreditado: Object.values(porCanal).reduce((a, b) => a + b, 0), creditadoMes: Object.values(porCanalMes).reduce((a, b) => a + b, 0), porCanal, porCanalMes };
+
     res.json({
       receitaTotal: total,
       comissaoRetida: comissao,
       pagoCriadores: total - comissao,
       ticketMedio: txCount > 0 ? Math.round(total / txCount) : 0,
       receitaMes: mes,
+      carregamentos,
       crescimentoMes: 0, // requereria dados do mês anterior
     });
   } catch (err) {
@@ -2536,11 +2547,16 @@ router.get("/admin/topups", async (req, res) => {
     const pageNum = pg.page, limitNum = pg.limit;
     const offset = (pageNum - 1) * limitNum;
 
-    const estadosValidos = ["pendente", "aprovado", "rejeitado"];
+    // «processando» (pagamento automático em curso) e «revisao_manual» (automático por rever) também se podem filtrar; «origem» filtra pelo canal (manual, appypay, kursipay, sellorapay ou «automatico»).
+    const estadosValidos = ["pendente", "aprovado", "rejeitado", "processando", "revisao_manual"];
     const conditions: any[] = [];
     if (status && estadosValidos.includes(status)) {
       conditions.push(eq(topupRequestsTable.status, status));
     }
+    const origem = typeof (req.query as Record<string, string>)["origem"] === "string" ? (req.query as Record<string, string>)["origem"] : "";
+    if (origem === "automatico") conditions.push(inArray(topupRequestsTable.paymentMethod, ["kursipay", "sellorapay", "gpo", "ref"]));
+    else if (["manual", "kursipay", "sellorapay"].includes(origem)) conditions.push(eq(topupRequestsTable.paymentMethod, origem));
+    else if (origem === "appypay") conditions.push(inArray(topupRequestsTable.paymentMethod, ["gpo", "ref"]));
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
     const [rows, [{ total }]] = await Promise.all([
@@ -2562,9 +2578,22 @@ router.get("/admin/topups", async (req, res) => {
         processadoEm: topupRequestsTable.processadoEm,
         notas: topupRequestsTable.notas,
         criadoEm: topupRequestsTable.criadoEm,
+        // Origem do carregamento (automáticos: kursiPay hospedado/direto e Sellorapay): canal, método/modo e data do pagamento; a comissão só existe se o fornecedor a devolveu.
+        canal: topupRequestsTable.paymentMethod,
+        taxaFee: topupRequestsTable.taxaFee,
+        valorNet: topupRequestsTable.valorNet,
+        taxaPercent: topupRequestsTable.taxaPercent,
+        kpModo: kursipayPagamentosTable.modo,
+        kpMetodo: kursipayPagamentosTable.metodo,
+        kpPagoEm: kursipayPagamentosTable.pagoEm,
+        spMetodo: pagamentosExternosTable.metodo,
+        spPagoEm: pagamentosExternosTable.pagoEm,
+        spMotivo: pagamentosExternosTable.motivoRevisao,
       })
         .from(topupRequestsTable)
         .innerJoin(usersTable, eq(topupRequestsTable.userId, usersTable.id))
+        .leftJoin(kursipayPagamentosTable, eq(kursipayPagamentosTable.topupRequestId, topupRequestsTable.id))
+        .leftJoin(pagamentosExternosTable, eq(pagamentosExternosTable.topupRequestId, topupRequestsTable.id))
         .where(where)
         .orderBy(desc(topupRequestsTable.criadoEm))
         .limit(limitNum)
@@ -2573,13 +2602,24 @@ router.get("/admin/topups", async (req, res) => {
     ]);
 
     res.json(paginate(
-      rows.map((row) => ({
-        ...row,
-        amount: Number(row.amount),
-        processadoEm: row.processadoEm?.toISOString() ?? null,
-        criadoEm: row.criadoEm.toISOString(),
-        adminNota: row.notas,
-      })),
+      rows.map(({ canal, kpModo, kpMetodo, kpPagoEm, spMetodo, spPagoEm, spMotivo, taxaFee, valorNet, taxaPercent, ...row }) => {
+        const metodoMulticaixa = (m: string | null) => (m === "multicaixa_express" ? "Multicaixa Express" : m === "reference" ? "Referência" : null);
+        const fornecedor = canal === "kursipay" || canal === "sellorapay" ? canal : null;
+        const metodo = canal === "kursipay" ? (kpModo === "direto" ? `Direto${metodoMulticaixa(kpMetodo) ? ` · ${metodoMulticaixa(kpMetodo)}` : ""}` : "Hospedado (página de pagamento)")
+          : canal === "sellorapay" ? (metodoMulticaixa(spMetodo) ?? "Multicaixa") : canal === "gpo" ? "AppyPay · Multicaixa Express" : canal === "ref" ? "AppyPay · Referência" : "Transferência manual";
+        const pagoEm = kpPagoEm ?? spPagoEm ?? null;
+        return {
+          ...row,
+          amount: Number(row.amount),
+          processadoEm: row.processadoEm?.toISOString() ?? null,
+          criadoEm: row.criadoEm.toISOString(),
+          adminNota: row.notas,
+          fornecedor, metodo, automatico: canal !== "manual", pagoEm: pagoEm ? pagoEm.toISOString() : null,
+          motivoRevisao: row.status === "revisao_manual" ? spMotivo ?? null : null,
+          // Comissão do fornecedor (Kz): só quando o fornecedor a devolveu na confirmação; nunca estimada.
+          taxaFee: taxaFee === null ? null : Number(taxaFee), valorNet: valorNet === null ? null : Number(valorNet), taxaPercent: taxaPercent === null ? null : Number(taxaPercent),
+        };
+      }),
       Number(total),
       pageNum,
       limitNum,
@@ -3074,6 +3114,7 @@ router.get("/admin/audit-log", async (req, res) => {
         ipAddress: auditLogTable.ipAddress,
         criadoEm: auditLogTable.criadoEm,
         adminUsername: usersTable.username,
+        adminId: auditLogTable.adminId,
       })
         .from(auditLogTable)
         .leftJoin(usersTable, eq(auditLogTable.adminId, usersTable.id))
@@ -3084,8 +3125,11 @@ router.get("/admin/audit-log", async (req, res) => {
       db.select({ total: count() }).from(auditLogTable).where(where),
     ]);
 
+    // Os créditos automáticos (webhook) gravam o id do UTILIZADOR creditado em admin_id (a coluna é obrigatória): mostram-se como «sistema (webhook)» e o utilizador vai à parte.
+    const AUTOMATICAS = new Set(["kursipay_creditado", "pagamento_creditado"]);
+    const data = rows.map(({ adminId: _a, ...r }) => (AUTOMATICAS.has(r.action) ? { ...r, adminUsername: "sistema (webhook)", utilizador: r.adminUsername } : r));
     res.json({
-      data: rows,
+      data,
       total: Number(total),
       page: pageNum,
       limit: limitNum,
