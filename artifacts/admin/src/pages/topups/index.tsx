@@ -274,7 +274,7 @@ export default function TopUps() {
     {
       header: 'Comprovativo',
       cell: (item) => item.automatico ? (
-        <span className="text-muted-foreground/60 text-xs">Automático</span>
+        <span className="text-muted-foreground text-xs">Automático</span>
       ) : item.temComprovativo ? (
         <Button
           size="sm"
