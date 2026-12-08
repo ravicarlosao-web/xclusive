@@ -555,9 +555,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
           <div className="p-6">
             <DialogHeader className="mb-6">
               <div className="flex items-center gap-3 mb-1">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                  <MoneyIcon className="w-5 h-5 text-primary" />
-                </div>
+                <MoneyIcon className="w-10 h-10 shrink-0 text-primary" />
                 <DialogTitle className="text-xl font-bold">Carregar Carteira</DialogTitle>
               </div>
               {saldo !== null && (

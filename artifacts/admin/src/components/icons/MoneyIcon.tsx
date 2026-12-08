@@ -1,14 +1,15 @@
 import type { SVGProps } from 'react';
 
 /**
- * Ícone oficial de moeda/dinheiro (SVG 215×215). Herda a cor do contexto (currentColor) e aceita className, como os ícones lucide que substitui.
- * Decorativo por omissão (aria-hidden); passa aria-label/role para o tornar a única indicação.
+ * Ícone de dinheiro: cifrão dentro de um círculo (SVG 200×200, o círculo já faz parte do desenho: não o ponhas dentro de outro círculo).
+ * Herda a cor do contexto (currentColor, funciona no modo claro e escuro) e aceita className / width / height. O tamanho vem de quem o usa.
+ * Decorativo por omissão (aria-hidden): o nome acessível fica no texto ou botão que o rodeia; passa aria-label/role para o tornar a única indicação.
  */
 export function MoneyIcon(props: SVGProps<SVGSVGElement>) {
   const decorativo = props['aria-label'] === undefined && props.role === undefined;
   return (
-    <svg viewBox="0 0 215 215" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden={decorativo ? true : undefined} focusable="false" {...props}>
-      <path fill="currentColor" d="M0 107.143C0 47.9688 47.9688 0 107.143 0C166.317 0 214.286 47.9688 214.286 107.143C214.286 166.317 166.317 214.286 107.143 214.286C47.9688 214.286 0 166.317 0 107.143ZM109.701 114.929C122.978 118.196 126.955 122.527 126.955 129.839C126.955 137.438 121.844 143.188 109.701 144.112V114.929ZM101.679 98.5312C90.3214 95.6875 86.058 90.933 86.058 84.4688C86.058 78.0045 91.4554 72.1161 101.683 70.8393L101.679 98.5312ZM109.701 100.446V70.8393C118.79 71.9732 125.179 77.1562 126.103 86.1071H140.871C140.304 69.9911 127.451 59.3393 109.701 57.9152V45.9196H101.679V57.9152C83.7857 59.2679 71.0089 69.7723 71.0089 85.6786C71.0089 100.089 80.7366 108.188 98.7679 112.375L101.679 113.085V144.04C90.25 142.835 84.8527 136.728 83.5759 128.42H68.8795C69.3705 145.46 83.6473 155.612 101.679 156.964V168.888H109.701V156.964C127.808 155.683 142.009 145.817 142.009 128.42C142.009 113.299 131.786 105.629 113.112 101.299L109.701 100.446Z" />
+    <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden={decorativo ? true : undefined} focusable="false" {...props}>
+      <path fill="currentColor" d="M107.5 87.5C102.5 86.25 97.5 83.75 93.75 80C90 78.75 88.75 75 88.75 72.5C88.75 70 90 66.25 92.5 65C96.25 62.5 100 60 103.75 61.25C111.25 61.25 117.5 65 121.25 70L132.5 55C128.75 51.25 125 48.75 121.25 46.25C117.5 43.75 112.5 42.5 107.5 42.5V25H92.5V42.5C86.25 43.75 80 47.5 75 52.5C70 58.75 66.25 66.25 67.5 73.75C67.5 81.25 70 88.75 75 93.75C81.25 100 90 103.75 97.5 107.5C101.25 108.75 106.25 111.25 110 113.75C112.5 116.25 113.75 120 113.75 123.75C113.75 127.5 112.5 131.25 110 135C106.25 138.75 101.25 140 97.5 140C92.5 140 86.25 138.75 82.5 135C78.75 132.5 75 128.75 72.5 125L60 138.75C63.75 143.75 67.5 147.5 72.5 151.25C78.75 155 86.25 158.75 93.75 158.75V175H107.5V156.25C115 155 121.25 151.25 126.25 146.25C132.5 140 136.25 130 136.25 121.25C136.25 113.75 133.75 105 127.5 100C121.25 93.75 115 90 107.5 87.5ZM100 0C45 0 0 45 0 100C0 155 45 200 100 200C155 200 200 155 200 100C200 45 155 0 100 0ZM100 186.25C52.5 186.25 13.75 147.5 13.75 100C13.75 52.5 52.5 13.75 100 13.75C147.5 13.75 186.25 52.5 186.25 100C186.25 147.5 147.5 186.25 100 186.25Z" />
     </svg>
   );
 }

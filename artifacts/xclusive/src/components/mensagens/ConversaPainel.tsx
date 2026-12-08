@@ -702,8 +702,8 @@ export function ConversaPainel({ convId }: { convId: number }) {
           <input ref={imageInputRef} type="file" accept={ACCEPT_IMAGEM} onChange={escolherImagem} data-testid="conversa-ficheiro" className="hidden" tabIndex={-1} aria-hidden="true" />
           {mostraGorjeta && (
             <button type="button" aria-label="Enviar gorjeta" data-testid="conversa-gorjeta" onClick={() => setGorjetaAberta(true)} disabled={isSending}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-colors hover:bg-primary/20 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <MoneyIcon className="h-5 w-5" aria-hidden="true" />
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:text-primary/80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <MoneyIcon className="h-11 w-11" aria-hidden="true" />
             </button>
           )}
           <button

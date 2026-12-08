@@ -23,6 +23,9 @@ type FilterType = 'tudo' | 'mencoes';
 const MENCAO_TYPES: NotifTipo[] = ['mencao', 'comentario'];
 const FILTROS: { id: FilterType; rotulo: string }[] = [{ id: 'tudo', rotulo: 'Tudo' }, { id: 'mencoes', rotulo: 'Menções' }];
 
+// Notificações de dinheiro: o ícone já traz o círculo, por isso não vai dentro de outro círculo (mantém o tamanho exterior e a cor de antes).
+const COR_DINHEIRO: Record<string, string> = { pagamento_recebido: 'text-emerald-600 dark:text-emerald-500', gorjeta_recebida: 'text-yellow-600 dark:text-yellow-500' };
+
 function renderIcon(tipo: NotifTipo) {
   switch (tipo) {
     case 'novo_seguidor':      return <UserPlus className="w-4 h-4 text-blue-500" />;
@@ -157,10 +160,18 @@ export default function Notifications() {
                           <AvatarImage src={avatarUrl} />
                           <AvatarFallback>{username[0]?.toUpperCase()}</AvatarFallback>
                         </Avatar>
+                        {COR_DINHEIRO[tipo] ? (
+                          <div className="absolute -bottom-1 -right-1 bg-background rounded-full shadow-sm">
+                            <MoneyIcon className={`w-[22px] h-[22px] ${COR_DINHEIRO[tipo]}`} />
+                          </div>
+                        ) : (
                         <div className="absolute -bottom-1 -right-1 bg-background rounded-full p-0.5 border border-border shadow-sm">
                           {renderIcon(tipo)}
                         </div>
+                        )}
                       </Link>
+                    ) : COR_DINHEIRO[tipo] ? (
+                      <MoneyIcon className={`shrink-0 w-12 h-12 ${COR_DINHEIRO[tipo]}`} />
                     ) : (
                       <div className="relative shrink-0 w-12 h-12 rounded-full bg-secondary border border-border flex items-center justify-center">
                         {renderIcon(tipo) ?? <Bell className="w-4 h-4" />}
