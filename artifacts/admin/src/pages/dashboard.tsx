@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { adminApi } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Star, Activity, AlertCircle, ShieldAlert, CreditCard, Percent } from 'lucide-react';
+import { Users, Star, Activity, AlertCircle, ShieldAlert, CreditCard, Percent, Wallet } from 'lucide-react';
 import { LineChart } from '@/components/charts/LineChart';
 import { BarChart } from '@/components/charts/BarChart';
 import { cn } from '@/lib/utils';
@@ -41,7 +41,12 @@ export default function Dashboard() {
   const kpiCards = [
     { title: 'Total Utilizadores', value: kpis?.totalUtilizadores, icon: Users, color: 'text-blue-500', bg: 'bg-blue-500/10' },
     { title: 'Criadores Ativos', value: kpis?.totalCriadores, icon: Star, color: 'text-yellow-500', bg: 'bg-yellow-500/10' },
-    { title: 'Receita Total', value: `${kpis?.receitaTotal?.toLocaleString()} Kz`, icon: MoneyIcon, color: 'text-green-500', bg: 'bg-green-500/10' },
+    { id: 'receita', title: 'Receita das compras (assinaturas e desbloqueios)', value: `${(kpis?.receitaTotal ?? 0).toLocaleString('pt-PT')} Kz`, icon: MoneyIcon, color: 'text-green-500', bg: 'bg-green-500/10', nota: 'Os carregamentos não são receita: ver «Carregamentos creditados».' },
+    { id: 'comissao-mes', title: 'Comissão da plataforma este mês', value: `${(kpis?.comissaoMes ?? 0).toLocaleString('pt-PT')} Kz`, icon: Percent, color: 'text-violet-500', bg: 'bg-violet-500/10', nota: 'Retida nas compras deste mês.' },
+    { id: 'carregado-mes', title: 'Carregado este mês (produção)', value: `${(kpis?.carregadoMes ?? 0).toLocaleString('pt-PT')} Kz`, icon: Wallet, color: 'text-emerald-500', bg: 'bg-emerald-500/10', nota: 'Carregamentos creditados, sem testes (sandbox).' },
+    { id: 'carregado-total', title: 'Carregado no total (produção)', value: `${(kpis?.carregadoTotal ?? 0).toLocaleString('pt-PT')} Kz`, icon: Wallet, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+    { id: 'saldo-carteiras', title: 'Saldo total nas carteiras dos utilizadores', value: `${(kpis?.saldoTotalCarteiras ?? 0).toLocaleString('pt-PT')} Kz`, icon: Wallet, color: 'text-sky-500', bg: 'bg-sky-500/10', nota: `Ganhos das criadoras por levantar: ${(kpis?.ganhosPorLevantar ?? 0).toLocaleString('pt-PT')} Kz.` },
+    ...(kpis?.taxasFornecedores != null ? [{ id: 'taxas-fornecedores', title: 'Taxas pagas aos fornecedores', value: `${kpis.taxasFornecedores.toLocaleString('pt-PT')} Kz`, icon: CreditCard, color: 'text-amber-500', bg: 'bg-amber-500/10', nota: 'Só as comissões que o fornecedor devolveu.' }] : []),
     { title: 'Posts Hoje', value: kpis?.postsHoje, icon: Activity, color: 'text-purple-500', bg: 'bg-purple-500/10' },
     { title: 'Novos Hoje', value: kpis?.novosHoje, icon: ShieldAlert, color: 'text-orange-500', bg: 'bg-orange-500/10' },
     { title: 'Denúncias', value: kpis?.denunciasPendentes, icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-500/10', alert: (kpis?.denunciasPendentes || 0) > 5 },
@@ -52,7 +57,7 @@ export default function Dashboard() {
         ? `Mais antiga há ${kpis.urgenteMaisAntigaMin < 60 ? `${kpis.urgenteMaisAntigaMin} min` : `${Math.floor(kpis.urgenteMaisAntigaMin / 60)} h`}`
         : undefined,
     },
-    { title: 'Levantamentos', value: kpis?.levantamentosPendentes, icon: CreditCard, color: 'text-cyan-500', bg: 'bg-cyan-500/10' },
+    { id: 'levantamentos', title: 'Levantamentos', value: kpis?.levantamentosPendentes, icon: CreditCard, color: 'text-cyan-500', bg: 'bg-cyan-500/10', nota: 'Pedidos pendentes por tratar.' },
   ];
 
   return (
@@ -64,7 +69,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {kpiCards.map((kpi, i) => (
-          <Card key={i} className={cn("border-border", kpi.alert && "border-destructive/50")}>
+          <Card key={i} className={cn("border-border", kpi.alert && "border-destructive/50")} data-testid={'id' in kpi && kpi.id ? `dash-${kpi.id}` : undefined}>
             <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
               <CardTitle className="text-sm font-medium text-muted-foreground">{kpi.title}</CardTitle>
               <div className={cn("p-2 rounded-md", kpi.bg)}>
@@ -76,6 +81,7 @@ export default function Dashboard() {
                 {isLoadingKpis ? <div className="h-8 w-24 bg-muted animate-pulse rounded" /> : kpi.value}
               </div>
               {'sub' in kpi && kpi.sub ? <p className="mt-1 text-xs font-medium text-destructive">{kpi.sub}</p> : null}
+              {'nota' in kpi && kpi.nota ? <p className="mt-1 text-xs text-muted-foreground">{kpi.nota}</p> : null}
             </CardContent>
           </Card>
         ))}
@@ -139,6 +145,7 @@ export default function Dashboard() {
         <Card className="col-span-3 border-border">
           <CardHeader>
             <CardTitle>Receita Mensal (Kz)</CardTitle>
+            <p className="text-xs text-muted-foreground">Compras dos últimos 30 dias, por dia e por tipo.</p>
           </CardHeader>
           <CardContent className="pl-0">
             {isLoadingCharts ? (
@@ -148,7 +155,10 @@ export default function Dashboard() {
                 data={charts?.dias30 || []}
                 xAxisKey="data"
                 lines={[
-                  { dataKey: 'gorjetas', color: 'hsl(var(--chart-4))', name: 'Gorjetas' }
+                  { dataKey: 'subscricoes', color: 'hsl(var(--chart-1))', name: 'Subscrições' },
+                  { dataKey: 'ppv', color: 'hsl(var(--chart-2))', name: 'Desbloqueios' },
+                  { dataKey: 'gorjetas', color: 'hsl(var(--chart-4))', name: 'Gorjetas' },
+                  { dataKey: 'bilhetes', color: 'hsl(var(--chart-5))', name: 'Bilhetes de live' }
                 ]}
               />
             )}

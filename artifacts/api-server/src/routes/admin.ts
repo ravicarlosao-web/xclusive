@@ -539,6 +539,46 @@ router.post("/admin/auth/password", async (req: AdminRequest, res): Promise<void
   }
 });
 
+/**
+ * Carregamentos CREDITADOS (topup_requests com status «aprovado»; cada pedido conta uma só vez) para o Financeiro e o Dashboard: UMA só leitura, para os dois ecrãs nunca divergirem.
+ * PRODUÇÃO vs TESTE: a única marca de sandbox na base é kursipay_pagamentos.ambiente (UNIQUE por pedido, por isso o LEFT JOIN não duplica linhas); um carregamento cujo
+ * pagamento kursiPay não é de produção conta em `sandbox`, FORA dos totais. Os outros canais (manual, AppyPay, Sellorapay) não têm ambiente de testes na base e contam como produção.
+ * Só lê: não altera nem apaga nada. «Taxas pagas aos fornecedores» = soma dos taxa_fee JÁ GUARDADOS (só produção); sem nenhuma guardada devolve null (nunca se estima).
+ */
+async function lerCarregamentos(inicioMes: Date) {
+  const r = await db.execute(sql`
+    select t.payment_method as canal,
+           (kp.ambiente is not null and kp.ambiente <> 'production') as sandbox,
+           coalesce(sum(t.amount), 0)::text as total,
+           coalesce(sum(t.amount) filter (where coalesce(t.processado_em, t.criado_em) >= ${inicioMes.toISOString()}::timestamp), 0)::text as mes,
+           count(*)::int as n,
+           coalesce(sum(t.taxa_fee), 0)::text as fee,
+           count(t.taxa_fee)::int as n_fee
+      from topup_requests t
+      left join kursipay_pagamentos kp on kp.topup_request_id = t.id
+     where t.status = 'aprovado'
+     group by 1, 2`);
+  const linhas = ((r as any).rows ?? []) as { canal: string; sandbox: boolean; total: string; mes: string; n: number; fee: string; n_fee: number }[];
+  const porCanal = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 }, porCanalMes = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 };
+  const sandbox = { total: 0, mes: 0, n: 0 };
+  let taxas = 0, nTaxas = 0;
+  for (const l of linhas) {
+    if (l.sandbox) { sandbox.total += Number(l.total); sandbox.mes += Number(l.mes); sandbox.n += Number(l.n); continue; }
+    const k = l.canal === "gpo" || l.canal === "ref" ? "appypay" : (l.canal as keyof typeof porCanal);
+    if (!(k in porCanal)) continue;
+    porCanal[k] += Number(l.total); porCanalMes[k] += Number(l.mes);
+    taxas += Number(l.fee); nTaxas += Number(l.n_fee);
+  }
+  const arred = (x: number) => Math.round(x * 100) / 100;
+  return {
+    totalCreditado: Object.values(porCanal).reduce((a, b) => a + b, 0),
+    creditadoMes: Object.values(porCanalMes).reduce((a, b) => a + b, 0),
+    porCanal, porCanalMes,
+    sandbox,
+    taxasFornecedores: nTaxas > 0 ? { total: arred(taxas), n: nTaxas } : null,
+  };
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // DASHBOARD
 // ────────────────────────────────────────────────────────────────────────────
@@ -581,12 +621,22 @@ router.get("/admin/dashboard/kpis", async (req, res) => {
     const receitaTotalNum = Number(receitaTotal ?? 0);
     const comissaoMesNum = Number(comissaoMes ?? 0);
 
+    // Dinheiro das carteiras e dos carregamentos (só leitura): produção, sem o sandbox; o saldo é a soma de users.saldo dos utilizadores (sem contas de administração; sem juntar tabelas, logo sem duplicação).
+    const car = await lerCarregamentos(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
+    const [{ saldoTotal, ganhosTotal }] = await db.select({ saldoTotal: sum(usersTable.saldo), ganhosTotal: sum(usersTable.ganhos) }).from(usersTable)
+      .where(notInArray(usersTable.role, ['admin', 'superadmin']));
+
     res.json({
       totalUtilizadores: Number(totalUtilizadores),
       totalCriadores: Number(totalCriadores),
       novosHoje: Number(novosHoje),
       receitaTotal: receitaTotalNum,
       comissaoMes: comissaoMesNum,
+      carregadoMes: car.creditadoMes,
+      carregadoTotal: car.totalCreditado,
+      saldoTotalCarteiras: Number(saldoTotal ?? 0),
+      ganhosPorLevantar: Number(ganhosTotal ?? 0),
+      taxasFornecedores: car.taxasFornecedores?.total ?? null,
       postsHoje: Number(postsHoje),
       denunciasPendentes: Number(denunciasPendentes),
       denunciasUrgentes: Number(denunciasUrgentes),
@@ -604,44 +654,36 @@ router.get("/admin/dashboard/kpis", async (req, res) => {
 
 router.get("/admin/dashboard/charts", async (req, res) => {
   try {
-    // Últimos 30 dias — novos utilizadores por dia
-    const dias30 = await db.execute(sql`
-      SELECT
-        DATE(criado_em)::text AS data,
-        COUNT(*)::int AS "novosUtilizadores"
-      FROM users
-      WHERE criado_em >= NOW() - INTERVAL '30 days'
-      GROUP BY DATE(criado_em)
-      ORDER BY data ASC
+    // Últimos 30 dias, um ponto POR DIA (mesmo sem registos nesse dia): novos utilizadores e receita das compras por tipo.
+    const dias = await db.execute(sql`
+      WITH novos AS (
+        SELECT DATE(criado_em) AS d, COUNT(*)::int AS n FROM users WHERE criado_em >= (NOW() - INTERVAL '30 days')::date GROUP BY 1
+      ), compras AS (
+        SELECT DATE(criado_em) AS d,
+          SUM(valor) FILTER (WHERE tipo = 'gorjeta') AS gorjetas,
+          SUM(valor) FILTER (WHERE tipo = 'subscricao') AS subscricoes,
+          SUM(valor) FILTER (WHERE tipo = 'ppv') AS ppv,
+          SUM(valor) FILTER (WHERE tipo = 'bilhete_live') AS bilhetes
+        FROM purchases WHERE criado_em >= (NOW() - INTERVAL '30 days')::date GROUP BY 1
+      )
+      SELECT g::date::text AS data,
+        COALESCE(novos.n, 0)::int AS "novosUtilizadores",
+        COALESCE(compras.gorjetas, 0)::numeric AS gorjetas,
+        COALESCE(compras.subscricoes, 0)::numeric AS subscricoes,
+        COALESCE(compras.ppv, 0)::numeric AS ppv,
+        COALESCE(compras.bilhetes, 0)::numeric AS bilhetes
+      FROM generate_series((NOW() - INTERVAL '30 days')::date, NOW()::date, INTERVAL '1 day') AS g
+      LEFT JOIN novos ON novos.d = g::date
+      LEFT JOIN compras ON compras.d = g::date
+      ORDER BY g ASC
     `);
-
-    // Receita por dia (purchases)
-    const receitaDias = await db.execute(sql`
-      SELECT
-        DATE(criado_em)::text AS data,
-        COALESCE(SUM(CASE WHEN tipo = 'gorjeta' THEN valor ELSE 0 END), 0)::numeric AS gorjetas,
-        COALESCE(SUM(CASE WHEN tipo = 'subscricao' THEN valor ELSE 0 END), 0)::numeric AS subscricoes,
-        COALESCE(SUM(CASE WHEN tipo = 'ppv' THEN valor ELSE 0 END), 0)::numeric AS ppv
-      FROM purchases
-      WHERE criado_em >= NOW() - INTERVAL '30 days'
-      GROUP BY DATE(criado_em)
-      ORDER BY data ASC
-    `);
-
-    // Mapa de receita por data
-    const receitaMap = new Map<string, any>();
-    for (const r of (receitaDias as any).rows ?? []) {
-      receitaMap.set(r.data, r);
-    }
-
-    // Juntar os dois arrays por data, preenchendo zeros onde não há dados
-    const dias30Rows = (dias30 as any).rows ?? [];
-    const chartDias = dias30Rows.map((d: any) => ({
+    const chartDias = ((dias as any).rows ?? []).map((d: any) => ({
       data: d.data,
       novosUtilizadores: d.novosUtilizadores,
-      gorjetas: Number(receitaMap.get(d.data)?.gorjetas ?? 0),
-      subscricoes: Number(receitaMap.get(d.data)?.subscricoes ?? 0),
-      ppv: Number(receitaMap.get(d.data)?.ppv ?? 0),
+      gorjetas: Number(d.gorjetas),
+      subscricoes: Number(d.subscricoes),
+      ppv: Number(d.ppv),
+      bilhetes: Number(d.bilhetes),
     }));
 
     // Top 10 criadores por ganhos
@@ -2228,13 +2270,13 @@ router.get("/admin/finance/kpis", async (req, res) => {
     const mes = Number(receitaMes ?? 0);
     const txCount = Number(totalTransacoes);
 
-    // Carregamentos CREDITADOS (todos os canais, numa só tabela: topup_requests com status «aprovado»; um carregamento conta uma só vez): manual, AppyPay, kursiPay e Sellorapay.
-    // ENCAIXE-PR-RELATORIO: o indicador «taxas pagas ao fornecedor» e o relatório de reconciliação são do PR 5; aqui só o dinheiro creditado.
-    const carregs = await db.select({ canal: topupRequestsTable.paymentMethod, total: sum(topupRequestsTable.amount), mes: sql<string>`coalesce(sum(${topupRequestsTable.amount}) filter (where ${topupRequestsTable.processadoEm} >= ${inicioMes}), 0)`, n: count() })
-      .from(topupRequestsTable).where(eq(topupRequestsTable.status, "aprovado")).groupBy(topupRequestsTable.paymentMethod);
-    const porCanal = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 }, porCanalMes = { manual: 0, appypay: 0, kursipay: 0, sellorapay: 0 };
-    for (const c of carregs) { const k = c.canal === "gpo" || c.canal === "ref" ? "appypay" : (c.canal as keyof typeof porCanal); if (k in porCanal) { porCanal[k] += Number(c.total ?? 0); porCanalMes[k] += Number(c.mes ?? 0); } }
-    const carregamentos = { totalCreditado: Object.values(porCanal).reduce((a, b) => a + b, 0), creditadoMes: Object.values(porCanalMes).reduce((a, b) => a + b, 0), porCanal, porCanalMes };
+    // Carregamentos creditados em PRODUÇÃO (o sandbox vai à parte, fora do total): ver lerCarregamentos.
+    const carregamentos = await lerCarregamentos(inicioMes);
+
+    // Levantamentos das criadoras: «concluídos» = pagos; «pendentes» = ainda por pagar (pedido, aprovado ou retido: os ganhos já estão reservados).
+    const lev = await db.select({ status: withdrawalRequestsTable.status, total: sum(withdrawalRequestsTable.amount), n: count() }).from(withdrawalRequestsTable).groupBy(withdrawalRequestsTable.status);
+    const somaLev = (...estados: string[]) => lev.filter((l) => estados.includes(l.status)).reduce((a, l) => a + Number(l.total ?? 0), 0);
+    const payouts = { concluidos: somaLev("pago"), pendentes: somaLev("pendente", "aprovado", "retido") };
 
     res.json({
       receitaTotal: total,
@@ -2243,6 +2285,7 @@ router.get("/admin/finance/kpis", async (req, res) => {
       ticketMedio: txCount > 0 ? Math.round(total / txCount) : 0,
       receitaMes: mes,
       carregamentos,
+      payouts,
       crescimentoMes: 0, // requereria dados do mês anterior
     });
   } catch (err) {
@@ -2278,6 +2321,9 @@ router.get("/admin/finance/transactions", async (req, res) => {
         vendedorId: purchasesTable.vendedorId,
         descricao: purchasesTable.descricao,
         criadoEm: purchasesTable.criadoEm,
+        // Nomes de utilizador (nunca emails) para o ecrã mostrar quem pagou e quem recebeu; só leitura.
+        pagadorUsername: sql<string | null>`(select u.username from users u where u.id = ${purchasesTable.compradorId})`,
+        recetorUsername: sql<string | null>`(select u.username from users u where u.id = ${purchasesTable.vendedorId})`,
       })
         .from(purchasesTable)
         .where(where)
