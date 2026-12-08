@@ -125,7 +125,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                     <AvatarFallback className="text-xl font-bold">{(creator.nomeExibicao || creator.username)[0].toUpperCase()}</AvatarFallback>
                   </Avatar>
                   <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-background rounded-full shadow-md">
-                    <MoneyIcon className="w-7 h-7 text-yellow-500 dark:text-yellow-400" />
+                    <MoneyIcon className="block w-7 h-7 text-yellow-500 dark:text-yellow-400" />
                   </div>
                 </div>
                 <div className="text-center">
