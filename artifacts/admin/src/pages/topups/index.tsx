@@ -286,14 +286,14 @@ export default function TopUps() {
           {item.comprovantivoNome ?? 'comprovativo.pdf'}
         </Button>
       ) : (
-        <span className="text-muted-foreground/40 text-xs">Sem anexo</span>
+        <span className="text-muted-foreground text-xs">Sem anexo</span>
       ),
     },
     {
       header: 'Nota Admin',
       cell: (item) => item.adminNota
         ? <span className="text-xs text-muted-foreground italic">{item.adminNota}</span>
-        : <span className="text-muted-foreground/40 text-xs">—</span>,
+        : <span className="text-muted-foreground text-xs">—</span>,
     },
     {
       header: 'Ações',
