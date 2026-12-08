@@ -99,10 +99,12 @@ function TxRow({ tx }: { tx: DisplayTx }) {
     <div className="flex items-center justify-between px-4 py-3.5">
       <div className="flex items-center gap-3 min-w-0">
         <div className={cn(
-          'w-9 h-9 rounded-full flex items-center justify-center bg-secondary shrink-0 relative',
+          // O ícone de dinheiro já traz o círculo: sem o círculo de fundo (mantém os 36 px exteriores)
+          'w-9 h-9 flex items-center justify-center shrink-0 relative',
+          Icon !== MoneyIcon && 'rounded-full bg-secondary',
           meta.color,
         )}>
-          <Icon className="w-4 h-4" />
+          <Icon className={Icon === MoneyIcon ? 'w-9 h-9' : 'w-4 h-4'} />
           {tx.pendente && (
             <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-primary border border-card" />
           )}
