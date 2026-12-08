@@ -114,6 +114,7 @@ export function DataTable<T>({
               size="sm"
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
+              aria-label="Página anterior"
               className="border-border bg-card"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -124,6 +125,7 @@ export function DataTable<T>({
               size="sm"
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
+              aria-label="Página seguinte"
               className="border-border bg-card"
             >
               <ChevronRight className="h-4 w-4" />
