@@ -20,6 +20,19 @@ interface TopUpModalProps {
 
 const PRESET_AMOUNTS = [1000, 2500, 5000, 10000, 25000, 50000];
 
+/**
+ * Botões de valor rápido: a lista base filtrada pelo mínimo e máximo do fornecedor ativo (lidos da configuração do servidor, nunca fixos por fornecedor). Mostra sempre pelo menos 4
+ * (quando o intervalo o permite): se o filtro deixar poucos, o próprio mínimo entra como primeiro botão e completa-se com múltiplos do mínimo dentro do máximo. No máximo 6 (3 × 2).
+ */
+function valoresRapidos(min: number, max: number): number[] {
+  const lista = PRESET_AMOUNTS.filter((v) => v >= min && v <= max);
+  if (lista.length < 4 && min <= max) {
+    if (!lista.includes(min)) lista.unshift(min);
+    for (let k = 2; lista.length < 4 && k <= 64; k *= 2) { const v = min * k; if (v <= max && !lista.includes(v)) lista.push(v); }
+  }
+  return [...new Set(lista)].sort((a, b) => a - b).slice(0, PRESET_AMOUNTS.length);
+}
+
 type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok' | 'sp_cancelado';
 
 interface TopUpConfig {
@@ -110,6 +123,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [spRevisao, setSpRevisao] = useState(false);
   const [spPendente, setSpPendente] = useState(false);                // Express: passaram ~90 s sem aprovação
   const [spVerificar, setSpVerificar] = useState(0);                  // «Verificar agora»: consulta já
+  const [limitesCarregados, setLimitesCarregados] = useState(false);   // a configuração dos fornecedores já respondeu (os botões de valor só aparecem depois: não piscam com valores que vão desaparecer)
   const [spPedido, setSpPedido] = useState<PedidoPendenteSp | null>(null);   // pedido pendente vindo da configuração (para «Cancelar pedido»)
   const [spCancelado, setSpCancelado] = useState<'utilizador' | 'nao_concluido'>('nao_concluido');
   const [spConfirmaCancelar, setSpConfirmaCancelar] = useState(false);
@@ -130,18 +144,24 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
     const token = lerLocal('xclusive_token');
     setConfigErro(false);
+    setLimitesCarregados(false);
+    let porResponder = 3;
+    const fim = () => { porResponder -= 1; if (porResponder === 0 && vivo) setLimitesCarregados(true); };
     fetch(`${base}/api/wallet/topup/config`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((c: TopUpConfig) => { if (vivo) setConfig(c); })
-      .catch(() => { if (vivo) { setConfig(null); setConfigErro(true); } });
+      .catch(() => { if (vivo) { setConfig(null); setConfigErro(true); } })
+      .finally(fim);
     fetch(`${base}/api/wallet/topup/kursipay/config`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((c: KursipayConfig) => { if (vivo) setKursipay(c); })
-      .catch(() => { if (vivo) setKursipay(null); });
+      .catch(() => { if (vivo) setKursipay(null); })
+      .finally(fim);
     fetch(`${base}/api/wallet/topup/sellorapay/config`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((c: SellorapayConfig) => { if (!vivo) return; setSp(c && c.ativo === true && typeof c.valorMin === 'number' ? c : null); setSpPedido(c && c.pendente && typeof c.pendente.id === 'number' ? c.pendente : null); })
-      .catch(() => { if (vivo) { setSp(null); setSpPedido(null); } });
+      .catch(() => { if (vivo) { setSp(null); setSpPedido(null); } })
+      .finally(fim);
     return () => { vivo = false; };
   }, [open]);
 
@@ -505,6 +525,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   // Se o método escolhido deixou de estar disponível (valor mudou), volta à transferência manual.
   useEffect(() => { if (spAtivo && ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef))) setPaymentMethod('manual'); }, [spAtivo, paymentMethod, ativoGpo, ativoRef]);
 
+  // Mínimo e máximo do fornecedor ativo (da configuração do servidor): Sellorapay → os seus; kursiPay ligada → os dela; senão a transferência manual (500 Kz).
+  const limitesRapidos: [number, number] = spAtivo ? [spMin, spMax > 0 ? spMax : Number.MAX_SAFE_INTEGER] : kursipay?.ativo ? [kursipay.valorMin ?? MINIMO_MANUAL_KZ, kursipay.valorMax ?? 1_000_000] : [MINIMO_MANUAL_KZ, 1_000_000];
   const limitesSp = spAtivo ? `Mínimo ${formatarKz(spMin)}${spMax > 0 ? ` · Máximo ${formatarKz(spMax)}` : ''}` : '';
   /** «Cancelar pedido» (com confirmação): cancelamento local; se o pagamento for confirmado depois, é creditado na mesma. */
   const blocoCancelar = (id: number) => (
@@ -554,9 +576,11 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <p className="text-sm text-muted-foreground mb-4">Escolhe o valor a carregar:</p>
 
             <div className="grid grid-cols-3 gap-2 mb-4">
-              {PRESET_AMOUNTS.map((v) => (
+              {!limitesCarregados && Array.from({ length: 6 }, (_, i) => <div key={i} aria-hidden="true" data-testid="valor-rapido-carregando" className="min-h-[44px] animate-pulse rounded-xl border border-border bg-secondary/40" />)}
+              {(limitesCarregados ? valoresRapidos(limitesRapidos[0], limitesRapidos[1]) : []).map((v) => (
                 <button
                   key={v}
+                  data-testid="valor-rapido"
                   onClick={() => { setAmount(v); setCustomAmount(''); }}
                   className={cn(
                     "py-2.5 px-3 min-h-[44px] rounded-xl text-sm font-bold transition-all border",
