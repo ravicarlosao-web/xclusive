@@ -12,6 +12,7 @@ import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { GRUPO_KZ, formatarKz } from '@/lib/formatarKz';
 import { copiarTexto, MENSAGEM_COPIAR_FALHOU } from '@/lib/copiarTexto';
 import { usarCamadaVoltar } from '@/components/mensagens/camadasHistorico';
+import { CheckoutKursipayEmbutido } from '@/components/wallet/CheckoutKursipayEmbutido';
 import { useQueryClient } from '@tanstack/react-query';
 interface TopUpModalProps {
   open: boolean;
@@ -42,7 +43,7 @@ interface TopUpConfig {
 }
 
 /** «Pagar online» (kursiPay): só aparece quando o servidor o liga E esta conta é elegível. */
-interface KursipayConfig { ativo: boolean; hospedado: boolean; direto: boolean; valorMin?: number; valorMax?: number }
+interface KursipayConfig { ativo: boolean; hospedado: boolean; embutido?: boolean; direto: boolean; valorMin?: number; valorMax?: number }
 interface KursipayReferencia { entidade: string; referencia: string; valor: number; validaAte: string | null }
 
 /** Sellorapay (segundo fornecedor): a configuração vem do servidor (fornecedor ativo + lista de teste + limites na BD). Sem `ativo`, o ecrã comporta-se exatamente como antes. */
@@ -108,6 +109,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [copiado, setCopiado] = useState('');
   const [erroCopia, setErroCopia] = useState(false);   // a cópia falhou (sem área de transferência): mostra o aviso e deixa o número selecionável
   const [kursipayTopupId, setKursipayTopupId] = useState<number | null>(null);
+  // «Pagar online» dentro de um cartão (iframe): só com a chave do servidor `embutido`. Fechar o cartão NÃO cancela o pedido; a consulta de estado (de 3 em 3 s) é que decide o sucesso.
+  const [embutidoAberto, setEmbutidoAberto] = useState(false);
+  const [kursipayAcelerar, setKursipayAcelerar] = useState(0);
 
   // Sellorapay (segundo fornecedor). Só se usa quando o servidor diz `ativo` para ESTA conta; senão tudo fica como estava (KursiPay direto, AppyPay ou «Brevemente»).
   const [sp, setSp] = useState<SellorapayConfig | null>(null);
@@ -180,8 +184,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { resultado?: string } | null) => {
           if (!vivo) return;
-          if (d?.resultado === 'pago') { setStep('kursipay_ok'); return; }
-          if (d?.resultado === 'recusado') { setError('O pagamento não foi concluído (recusado ou expirado). Podes tentar de novo.'); setStep('method'); return; }
+          if (d?.resultado === 'pago') { setEmbutidoAberto(false); setStep('kursipay_ok'); return; }
+          if (d?.resultado === 'recusado') { setEmbutidoAberto(false); setError('O pagamento não foi concluído (recusado ou expirado). Podes tentar de novo.'); setStep('method'); return; }
           agendar();
         })
         .catch(() => { if (vivo) agendar(); /* sem rede: tenta na próxima */ });
@@ -189,11 +193,11 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     const agendar = () => {
       const passou = Date.now() - inicio;
       if (step === 'kursipay_espera' && passou >= 90_000) { setKursipayPendente(true); return; }
-      timer = window.setTimeout(consultar, passou < 90_000 ? 3000 : 15000);
+      timer = window.setTimeout(consultar, passou < 90_000 || embutidoAberto ? 3000 : 15000);
     };
-    timer = window.setTimeout(consultar, 3000);
+    timer = window.setTimeout(consultar, kursipayAcelerar > 0 ? 0 : 3000);   // um sinal do iframe (validado) antecipa a consulta; o estado vem sempre do servidor
     return () => { vivo = false; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [open, step, kursipayTopupId, kursipayVerificar]);
+  }, [open, step, kursipayTopupId, kursipayVerificar, kursipayAcelerar, embutidoAberto]);
 
   // Sellorapay: consulta o estado do pedido (GET /estado, que lê só a nossa base de dados, nunca o fornecedor) de 3 em 3 s durante ~90 s e depois de 15 em 15 s.
   // Se a resposta da criação se perdeu (sem id), recupera o id do pedido pela carteira em vez de fazer um pedido novo.
@@ -246,7 +250,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
 
   // Pago: atualiza o saldo e a lista da carteira.
   useEffect(() => {
-    if (step !== 'sp_ok') return;
+    if (step !== 'sp_ok' && step !== 'kursipay_ok') return;
     refreshSaldo();
     void queryClient.invalidateQueries({ queryKey: ['/api/wallet/transactions'] });
   }, [step, refreshSaldo, queryClient]);
@@ -277,7 +281,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     setKursipayUrl('');
     setKursipayPendente(false);
     setCopiado(''); setErroCopia(false);
-    setKursipayTopupId(null);
+    setKursipayTopupId(null); setEmbutidoAberto(false); setKursipayAcelerar(0);
     spGeracao.current++; spAbortar.current?.abort(); spAbortar.current = null; spEmCurso.current = false;
     setSpModo('express'); setSpTopupId(null); setSpValor(0); setSpEnviando(false); setSpVerificando(false); setSpPerdido(false); setSpAGerar(false);
     setSpRef(null); setSpExpirada(false); setSpRevisao(false); setSpPendente(false); setSpVerificar(0);
@@ -400,10 +404,11 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
         setPhoneNumber('');   // o número não fica no ecrã nem na memória depois de enviado
         setStep('kursipay_espera');
       } else {
-        if (typeof data.checkoutUrl !== 'string' || !data.checkoutUrl.startsWith('https://kursipay.com/')) throw new Error('Não foi possível abrir o pagamento.');
+        if (typeof data.checkoutUrl !== 'string' || !(data.checkoutUrl.startsWith('https://kursipay.com/') || data.checkoutUrl.startsWith('https://www.kursipay.com/'))) throw new Error('Não foi possível abrir o pagamento.');
         setKursipayUrl(data.checkoutUrl);
         setStep('kursipay_hospedado');
-        window.open(data.checkoutUrl, '_blank', 'noopener,noreferrer');   // se o navegador bloquear, a ligação do ecrã de espera faz o mesmo
+        if (kursipay?.embutido) setEmbutidoAberto(true);   // chave ligada: o checkout abre num cartão da xclusive (com «Abrir noutra página» sempre à mão)
+        else window.open(data.checkoutUrl, '_blank', 'noopener,noreferrer');   // chave desligada (ou ausente): comportamento de sempre; se o navegador bloquear, a ligação do ecrã de espera faz o mesmo
       }
     } catch (e: any) {
       setError(e.message || 'Erro ao processar pedido.');
@@ -1103,8 +1108,13 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             </div>
             <h2 className="text-2xl font-bold mb-2">A aguardar o pagamento</h2>
             <p className="text-muted-foreground mb-6">
-              Conclui o pagamento de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz na página que abriu. O saldo é creditado automaticamente quando o pagamento for confirmado.
+              {kursipay?.embutido
+                ? <>O pedido de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz continua pendente. Se fechaste o pagamento sem concluir, podes continuar. O saldo é creditado automaticamente quando o pagamento for confirmado.</>
+                : <>Conclui o pagamento de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz na página que abriu. O saldo é creditado automaticamente quando o pagamento for confirmado.</>}
             </p>
+            {kursipay?.embutido && (
+              <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="kursipay-continuar" onClick={() => setEmbutidoAberto(true)}>Continuar pagamento</Button>
+            )}
             <a href={kursipayUrl} target="_blank" rel="noopener noreferrer" data-testid="kursipay-abrir" className="w-full h-12 mb-3 inline-flex items-center justify-center font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground">
               Abrir página de pagamento
             </a>
@@ -1170,6 +1180,18 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               Entendi, já copiei os dados
             </Button>
           </div>
+        )}
+
+        {/* Checkout hospedado dentro de um cartão (só com a chave `embutido`). Camada própria por cima deste modal. */}
+        {kursipay?.embutido && step === 'kursipay_hospedado' && kursipayUrl && (
+          <CheckoutKursipayEmbutido
+            aberto={embutidoAberto}
+            url={kursipayUrl}
+            valor={selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)}
+            onFechar={() => setEmbutidoAberto(false)}
+            onSinal={() => setKursipayAcelerar((n) => n + 1)}
+            onRetorno={() => { setEmbutidoAberto(false); setKursipayAcelerar((n) => n + 1); }}
+          />
         )}
 
         {step === 'kursipay_ok' && (

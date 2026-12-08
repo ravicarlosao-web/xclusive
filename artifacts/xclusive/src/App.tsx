@@ -12,6 +12,7 @@ import { useTema } from '@/hooks/useTema';
 
 // Pages
 import Login from '@/pages/login';
+import PagamentoRetorno from '@/pages/pagamento-retorno';
 import Register from '@/pages/register';
 import GoogleConcluir from '@/pages/google-concluir';
 import Home from '@/pages/home';
@@ -134,6 +135,7 @@ function Router() {
       <Route path="/google/concluir">{() => <PublicOnlyRoute component={GoogleConcluir} path="/google/concluir" />}</Route>
       <Route path="/registo">{(params) => <PublicOnlyRoute component={Register} path="/registo" />}</Route>
       {/* Central de Ajuda e páginas legais: públicas (abrem com ou sem sessão) */}
+      <Route path="/pagamento/retorno">{() => <PagamentoRetorno />}</Route>
       <Route path="/ajuda" component={Ajuda} />
       <Route path="/termos" component={Termos} />
       <Route path="/privacidade" component={Privacidade} />

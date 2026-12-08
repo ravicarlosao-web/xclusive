@@ -41,6 +41,19 @@ Só há entradas de dinheiro: o código nunca chama endpoints de reembolso.
   ```
   Para desligar: apagar a linha ou pôr `false`.
 
+## Checkout hospedado dentro de um cartão (iframe): chave `kursipay_hospedado_embutido`
+- **Chave `kursipay_hospedado_embutido`** (ausente = desligada). Só tem efeito com o hospedado já ligado (`kursipay_hospedado_ativo`). Desligada: «Pagar online» abre a página da kursiPay à parte, exatamente como antes. `GET /wallet/topup/kursipay/config` devolve `embutido: true|false`.
+- Ligada: «Pagar online» abre um cartão (ecrã inteiro abaixo de 640 px) com o checkout num iframe, com «Abrir noutra página» sempre visível (e a dica «Não carrega?» passados 8 s). O ecrã consulta `GET /wallet/topup/kursipay/:id/estado` de 3 em 3 s; quando está `pago` fecha o cartão, mostra o sucesso e atualiza o saldo. **O saldo continua a ser creditado SÓ pelo webhook confirmado**: as mensagens do iframe só antecipam a consulta de estado.
+- Fechar o cartão sem pagar NÃO cancela o pedido: fica «pendente» com «Continuar pagamento».
+- **«Voltar à loja»**: o checkout vai carregar o nosso site dentro do iframe. Qualquer página nossa carregada dentro de um iframe da própria xclusive mostra só «Pagamento recebido · Podes fechar esta janela.» e avisa o pai por `postMessage` (mesma origem). No painel da kursiPay, o URL de retorno da loja deve ser `https://<site>/pagamento/retorno`.
+- Ligar / desligar:
+  ```sql
+  INSERT INTO platform_settings (key, value) VALUES ('kursipay_hospedado_embutido', '{"value": true}')
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  ```
+  Desligar: apagar a linha ou pôr `false`.
+- **Cabeçalhos (Nginx, a rever e aplicar à mão)**: ver o relatório do PR 11. Em resumo, o site tem de poder ser incorporado POR ELE PRÓPRIO (`X-Frame-Options: SAMEORIGIN` / `frame-ancestors 'self'`) e, se houver CSP com `frame-src`, esta tem de incluir `https://kursipay.com https://www.kursipay.com https://pay.kursipay.com`. Verificar com `curl -sI https://<site>/pagamento/retorno | grep -i -E 'x-frame-options|content-security-policy'` e, depois de alterar, `nginx -t`.
+
 ## Cobrança direta: chave, ativação, limites e privacidade
 - **Chave própria `kursipay_direto_ativo`** (ausente = desligada, em sandbox **e em produção**; não confundir com `topup_metodos_automaticos_ativos`, que é da AppyPay). A cobrança direta exige TAMBÉM `topup_kursipay_ativo` e, em sandbox, a conta na lista `kursipay_sandbox_utilizadores`. Para ligar na conta de teste:
   ```sql
