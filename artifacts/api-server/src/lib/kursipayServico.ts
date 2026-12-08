@@ -23,14 +23,16 @@ export const KURSIPAY_VALOR_MAX_KEY = "kursipay_valor_max";
 export const KURSIPAY_DIRETO_KEY = "kursipay_direto_ativo";
 /** Liga o checkout HOSPEDADO («Pagar online», que abre a página da kursiPay). Ausente/false = desligado: o modal não o mostra e POST /wallet/topup/kursipay recusa sem chamar a kursiPay. A cobrança direta NÃO depende desta chave. */
 export const KURSIPAY_HOSPEDADO_KEY = "kursipay_hospedado_ativo";
+/** Mostra o checkout hospedado DENTRO da xclusive (cartão com iframe), com «Abrir noutra página» sempre à mão. Só tem efeito com o hospedado ligado. Ausente/false = desligada: comportamento de sempre (a página da kursiPay abre à parte). Nada muda no crédito: só o webhook confirmado credita. */
+export const KURSIPAY_EMBUTIDO_KEY = "kursipay_hospedado_embutido";
 export const VALOR_MAX_PADRAO_KZ = 100_000;
 export const MSG_DIRETO_INDISPONIVEL = "O pagamento direto não está disponível de momento. Usa a transferência bancária.";
 export const MSG_INDISPONIVEL = "O pagamento online não está disponível de momento. Usa a transferência bancária.";
 
-export interface SettingsKursipay { ativo: boolean; diretoAtivo: boolean; hospedadoAtivo: boolean; sandboxIds: number[]; valorMaxKz: number }
+export interface SettingsKursipay { ativo: boolean; diretoAtivo: boolean; hospedadoAtivo: boolean; hospedadoEmbutido: boolean; sandboxIds: number[]; valorMaxKz: number }
 export async function lerSettingsKursipay(q: Pick<typeof db, "select"> = db): Promise<SettingsKursipay> {
   const rows = await q.select({ key: platformSettingsTable.key, value: platformSettingsTable.value }).from(platformSettingsTable)
-    .where(inArray(platformSettingsTable.key, [KURSIPAY_ATIVO_KEY, KURSIPAY_DIRETO_KEY, KURSIPAY_HOSPEDADO_KEY, KURSIPAY_SANDBOX_KEY, KURSIPAY_VALOR_MAX_KEY]));
+    .where(inArray(platformSettingsTable.key, [KURSIPAY_ATIVO_KEY, KURSIPAY_DIRETO_KEY, KURSIPAY_HOSPEDADO_KEY, KURSIPAY_EMBUTIDO_KEY, KURSIPAY_SANDBOX_KEY, KURSIPAY_VALOR_MAX_KEY]));
   const v = (k: string): unknown => (rows.find((r) => r.key === k)?.value as { value?: unknown } | null)?.value;
   const ids = v(KURSIPAY_SANDBOX_KEY);
   const max = v(KURSIPAY_VALOR_MAX_KEY);
@@ -38,6 +40,7 @@ export async function lerSettingsKursipay(q: Pick<typeof db, "select"> = db): Pr
     ativo: v(KURSIPAY_ATIVO_KEY) === true,
     diretoAtivo: v(KURSIPAY_DIRETO_KEY) === true,
     hospedadoAtivo: v(KURSIPAY_HOSPEDADO_KEY) === true,
+    hospedadoEmbutido: v(KURSIPAY_EMBUTIDO_KEY) === true,
     sandboxIds: Array.isArray(ids) ? ids.filter((x): x is number => Number.isInteger(x) && x > 0) : [],
     valorMaxKz: typeof max === "number" && Number.isFinite(max) && max >= VALOR_MIN && max <= 1_000_000 ? max : VALOR_MAX_PADRAO_KZ,
   };
@@ -48,6 +51,8 @@ export const elegivel = (s: SettingsKursipay, cfg: ConfigKursipay, userId: numbe
 /** Pode ESTA conta usar a cobrança DIRETA? As mesmas barreiras do checkout hospedado MAIS a chave kursipay_direto_ativo (em produção, a cobrança direta fica bloqueada até estar ligada). */
 /** Pode ESTA conta usar o checkout HOSPEDADO («Pagar online»)? As barreiras base MAIS a chave kursipay_hospedado_ativo (ausente = desligado). */
 export const elegivelHospedado = (s: SettingsKursipay, cfg: ConfigKursipay, userId: number): boolean => elegivel(s, cfg, userId) && s.hospedadoAtivo;
+/** O checkout hospedado abre dentro da xclusive? Só com o hospedado já elegível MAIS a chave kursipay_hospedado_embutido (ausente = desligada). */
+export const elegivelEmbutido = (s: SettingsKursipay, cfg: ConfigKursipay, userId: number): boolean => elegivelHospedado(s, cfg, userId) && s.hospedadoEmbutido;
 export const elegivelDireto = (s: SettingsKursipay, cfg: ConfigKursipay, userId: number): boolean => elegivel(s, cfg, userId) && s.diretoAtivo;
 
 // ── Limites de abuso da cobrança direta (em memória; nada de pessoal fica guardado) ──────────────────────────────────────────────────
