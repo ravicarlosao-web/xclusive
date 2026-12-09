@@ -96,6 +96,7 @@ export async function executarCicloKursipay(): Promise<ResumoCicloKursipay> {
       const espera = l.kursipayId === null && (l.estado === "a_criar" || l.estado === ESTADO_EM_VERIFICACAO) ? Math.min(30, t.ligarAposS) : l.estado === "pending" ? t.pendenteS : t.tardioS;
       if (l.kursipayId === null && (l.estado === "a_criar" || l.estado === ESTADO_EM_VERIFICACAO) && idade < t.ligarAposS) return false;
       if (l.estado === "pending" && idade < t.pendenteS) return false;   // um pedido recém-criado é do webhook
+      if ((l.estado === "failed" || l.estado === "expired" || l.estado === ESTADO_CANCELADO) && idade < t.tardioS) return false;   // um fecho recente ainda é do webhook; o pagamento tardio procura-se mais tarde
       return agora - u >= espera * 1000;
     };
     for (const l of linhas.filter(vez).slice(0, MAX_CONSULTAS_POR_CICLO)) {
