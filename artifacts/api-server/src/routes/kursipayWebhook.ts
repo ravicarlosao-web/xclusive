@@ -14,18 +14,15 @@
  */
 import type { Request, Response } from "express";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { db, usersTable, topupRequestsTable, kursipayPagamentosTable, kursipayEventosTable, auditLogTable, notificationsTable } from "@workspace/db";
+import { db, usersTable, topupRequestsTable, kursipayPagamentosTable, kursipayEventosTable, notificationsTable } from "@workspace/db";
 import { EnvelopeSchema, KursipayErro, lerConfigKursipay, obterPagamento, verificarAssinatura, type ConfigKursipay, type PagamentoKursipay } from "../lib/kursipay";
-import { creditarCarregamento } from "../lib/creditarCarregamento";
+import { aplicarPagoKursipay, camposDeCobranca, procurarRegisto, lerComissaoKursipay as lerComissao, ESTADO_EM_VERIFICACAO, ESTADO_CANCELADO, ESTADO_REJEITADO_ADMIN } from "../lib/kursipayCredito";
 import { lerSettingsKursipay } from "../lib/kursipayServico";
-import { notificarAdmins, notificarSistema } from "../lib/takedown";
+import { notificarAdmins } from "../lib/takedown";
 import { erroSeguro } from "../lib/erroSeguro";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const kz = (v: number) => `${v.toLocaleString("pt-PT")} Kz`;
-/** Pedidos que ainda podem ser creditados: em curso, ou já dados como rejeitados (expirado/falhado) quando o dinheiro afinal entrou. */
-const CREDITAVEIS = ["processando", "rejeitado"];
-
 async function alertarSuperadmins(tx: Tx, mensagem: string, alvoId: number): Promise<void> {
   const sa = await tx.select({ id: usersTable.id }).from(usersTable).where(and(eq(usersTable.role, "superadmin"), eq(usersTable.ativo, true)));
   if (sa.length) await tx.insert(notificationsTable).values(sa.map((a) => ({ destinatarioId: a.id, tipo: "sistema" as const, alvoId, mensagem: mensagem.slice(0, 1000) })));
@@ -36,20 +33,6 @@ async function registarEvento(tx: Tx, ev: { id: string; type: string }, pagament
   const r = await tx.insert(kursipayEventosTable).values({ eventoId: ev.id, tipo: ev.type.slice(0, 40), kursipayPagamentoId: pagamentoId, ambiente, resultado })
     .onConflictDoNothing().returning({ id: kursipayEventosTable.eventoId });
   return r.length === 1;
-}
-
-type Linha = { id: number; topupRequestId: number; userId: number; kursipayId: string | null; ambiente: string; valorCentimos: number; moeda: string; estado: string; reference: string };
-async function procurarRegisto(tx: Tx, payId: string, externalReference?: string | null): Promise<Linha | null> {
-  const base = () => tx.select({ id: kursipayPagamentosTable.id, topupRequestId: kursipayPagamentosTable.topupRequestId, userId: kursipayPagamentosTable.userId, kursipayId: kursipayPagamentosTable.kursipayId, ambiente: kursipayPagamentosTable.ambiente, valorCentimos: kursipayPagamentosTable.valorCentimos, moeda: kursipayPagamentosTable.moeda, estado: kursipayPagamentosTable.estado, reference: topupRequestsTable.reference })
-    .from(kursipayPagamentosTable).innerJoin(topupRequestsTable, eq(topupRequestsTable.id, kursipayPagamentosTable.topupRequestId));
-  const [porId] = await base().where(eq(kursipayPagamentosTable.kursipayId, payId)).limit(1);
-  if (porId) return porId;
-  // O webhook pode chegar antes de guardarmos o id (a criação ainda em curso ou que falhou depois de a kursiPay a ter criado): encontra-se pela referência do nosso pedido.
-  if (typeof externalReference === "string" && /^XCL-[A-Z0-9]{8}$/.test(externalReference)) {
-    const [porRef] = await base().where(and(eq(topupRequestsTable.reference, externalReference), eq(topupRequestsTable.paymentMethod, "kursipay"), sql`${kursipayPagamentosTable.kursipayId} IS NULL`)).limit(1);
-    if (porRef) return porRef;
-  }
-  return null;
 }
 
 export async function kursipayWebhookHandler(req: Request, res: Response): Promise<void> {
@@ -82,9 +65,23 @@ export async function kursipayWebhookHandler(req: Request, res: Response): Promi
     const tipo = ev.type;
     if (tipo === "payment.paid") { await processarPago(req, res, cfg, ev, obj.id); return; }
 
+    // payment.created: a kursiPay CRIOU o pagamento. Se a nossa criação ficou ambígua (sem id gravado) liga-se o id pela referência, mas só depois de a confirmação (GET) coincidir com o nosso pedido; sem confirmação, só regista.
+    let criado: PagamentoKursipay | null = null;
+    if (tipo === "payment.created") { try { criado = await obterPagamento(cfg, obj.id); } catch { criado = null; } }
     const resultado = await db.transaction(async (tx) => {
       const pagId = tipo.startsWith("payment.") ? obj.id : null;
       if (!(await registarEvento(tx, ev, pagId, obj.environment ?? null, "processado"))) return "duplicado";
+      if (tipo === "payment.created" && criado && criado.id === obj.id) {
+        const reg = await procurarRegisto(tx, criado.id, criado.externalReference ?? null);
+        const confere = !!reg && reg.kursipayId === null && criado.amount.amount === reg.valorCentimos && criado.amount.currency === reg.moeda && criado.environment === cfg.ambiente && reg.ambiente === cfg.ambiente && criado.externalReference === reg.reference;
+        if (reg && confere) {
+          // só liga o id; «em verificação» passa a «pending» (o utilizador já pode pagar/aprovar); o estado de um pedido já fechado localmente não se mexe (o pagamento tardio credita-o se for pago)
+          await tx.update(kursipayPagamentosTable).set({ kursipayId: criado.id, ...(reg.estado === ESTADO_EM_VERIFICACAO ? { estado: "pending" } : {}), ...camposDeCobranca(criado, reg.modo, reg.metodo), atualizadoEm: new Date() })
+            .where(and(eq(kursipayPagamentosTable.id, reg.id), sql`${kursipayPagamentosTable.kursipayId} IS NULL`));
+          await tx.update(kursipayEventosTable).set({ resultado: "created_ligado" }).where(eq(kursipayEventosTable.eventoId, ev.id));
+          return "created_ligado";
+        }
+      }
       if (tipo === "payment.created" || tipo.startsWith("payout.") || !["payment.failed", "payment.expired", "payment.refunded"].includes(tipo)) {
         await tx.update(kursipayEventosTable).set({ resultado: tipo === "payment.created" ? "ignorado_created" : tipo.startsWith("payout.") ? "ignorado_payout" : "ignorado_tipo" }).where(eq(kursipayEventosTable.eventoId, ev.id));
         return "ignorado";
@@ -103,7 +100,7 @@ export async function kursipayWebhookHandler(req: Request, res: Response): Promi
       const novo = tipo === "payment.failed" ? "failed" : "expired";
       await tx.select({ id: topupRequestsTable.id }).from(topupRequestsTable).where(eq(topupRequestsTable.id, reg.topupRequestId)).for("update");
       await tx.update(topupRequestsTable).set({ status: "rejeitado", processadoEm: new Date(), notas: `kursiPay: pagamento ${novo === "failed" ? "recusado" : "expirado"}.` }).where(and(eq(topupRequestsTable.id, reg.topupRequestId), eq(topupRequestsTable.status, "processando")));
-      await tx.update(kursipayPagamentosTable).set({ estado: novo, atualizadoEm: new Date() }).where(and(eq(kursipayPagamentosTable.id, reg.id), sql`${kursipayPagamentosTable.estado} <> 'paid'`));
+      await tx.update(kursipayPagamentosTable).set({ estado: novo, atualizadoEm: new Date() }).where(and(eq(kursipayPagamentosTable.id, reg.id), sql`${kursipayPagamentosTable.estado} NOT IN ('paid', ${ESTADO_CANCELADO}, ${ESTADO_REJEITADO_ADMIN})`));
       return novo;
     });
     req.log?.info({ evento: ev.id, tipo, resultado }, "kursiPay webhook");
@@ -114,19 +111,8 @@ export async function kursipayWebhookHandler(req: Request, res: Response): Promi
   }
 }
 
-/**
- * Comissão do pagamento, SÓ se a confirmação (GET) a devolver: `fee` e `net` como { amount (centavos inteiros), currency } e, opcionalmente, a percentagem. Nunca se estima nem se calcula.
- * Guarda-se em Kz com 2 casas (a mesma unidade que a Sellorapay usa em topup_requests.taxa_fee/valor_net).
- */
-const centavosKz = (v: unknown): string | null => {
-  const o = v !== null && typeof v === "object" ? (v as { amount?: unknown; currency?: unknown }) : null;
-  return o && typeof o.amount === "number" && Number.isSafeInteger(o.amount) && o.amount >= 0 && (o.currency === undefined || o.currency === "AOA") ? (o.amount / 100).toFixed(2) : null;
-};
-export function lerComissaoKursipay(conf: object): { taxaFee: string | null; valorNet: string | null; taxaPercent: string | null } {
-  const c = conf as Record<string, unknown>;
-  const p = c["feePercent"] ?? c["fee_percent"];
-  return { taxaFee: centavosKz(c["fee"]), valorNet: centavosKz(c["net"]), taxaPercent: typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 100 ? p.toFixed(2) : null };
-}
+/** Comissão do pagamento (só o que a confirmação devolve): vive agora em lib/kursipayCredito.ts; re-exportada aqui para quem já a importava deste ficheiro. */
+export const lerComissaoKursipay = lerComissao;
 
 async function processarPago(req: Request, res: Response, cfg: ConfigKursipay, ev: { id: string; type: string }, payId: string): Promise<void> {
   // e) confirmação autoritativa. Falha (rede, 5xx, id inexistente…) → 5xx e o evento NÃO fica registado: a kursiPay reenvia.
@@ -141,50 +127,9 @@ async function processarPago(req: Request, res: Response, cfg: ConfigKursipay, e
     // d) deduplicação NA MESMA transação que o crédito
     if (!(await registarEvento(tx, ev, payId, conf.environment, "processado"))) return { r: "duplicado" as const };
     const fechar = async (r: string) => { await tx.update(kursipayEventosTable).set({ resultado: r }).where(eq(kursipayEventosTable.eventoId, ev.id)); };
-    const reg = await procurarRegisto(tx, payId, conf.externalReference ?? null);
-
-    // g) casos em que NÃO se credita (revisão + alerta aos administradores; resposta 200)
-    const revisao = async (motivo: string, regRev: Linha | null): Promise<{ r: string }> => {
-      if (regRev) {
-        await tx.update(topupRequestsTable).set({ status: "revisao_manual", processadoEm: new Date(), notas: `kursiPay: pagamento confirmado mas NÃO creditado (${motivo}). Tratar manualmente.` }).where(and(eq(topupRequestsTable.id, regRev.topupRequestId), inArray(topupRequestsTable.status, [...CREDITAVEIS, "revisao_manual"])));
-        await tx.update(kursipayPagamentosTable).set({ estado: "revisao", kursipayId: regRev.kursipayId ?? payId, atualizadoEm: new Date() }).where(eq(kursipayPagamentosTable.id, regRev.id));
-      }
-      await notificarAdmins(tx, `kursiPay: pagamento ${payId} confirmado mas NÃO creditado (${motivo})${regRev ? ` — carregamento #${regRev.topupRequestId}` : ""}. Precisa de revisão manual.`, regRev?.topupRequestId ?? 0);
-      await fechar(`revisao_${motivo}`.slice(0, 30));
-      return { r: "revisao" };
-    };
-    if (!reg) return revisao("pedido_desconhecido", null);
-    // Sem id da kursiPay gravado no nosso registo (ex.: o pagamento foi criado mas a gravação falhou): NUNCA se credita automaticamente; fica em revisão manual, com o id agora ligado.
-    if (reg.kursipayId === null) return revisao("sem_id_registado", reg);
-    if (conf.amount.currency !== "AOA" || reg.moeda !== "AOA") return revisao("moeda_diferente", reg);
-    if (conf.amount.amount !== reg.valorCentimos) return revisao("valor_diferente", reg);
-    if (conf.externalReference !== reg.reference) return revisao("referencia_diferente", reg);
-    if (conf.environment !== cfg.ambiente || reg.ambiente !== cfg.ambiente) return revisao("ambiente_diferente", reg);
-    // Proteção do sandbox: um pagamento de teste só credita contas da lista (nunca saldo real a um utilizador comum).
-    if (cfg.ambiente === "sandbox" && !settings.sandboxIds.includes(reg.userId)) return revisao("sandbox_fora_da_lista", reg);
-
-    const topupId = reg.topupRequestId;
-    const credito = await creditarCarregamento(tx, { topupId, estadosEmCurso: CREDITAVEIS,
-      notaCreditado: `Creditado automaticamente via kursiPay${cfg.ambiente === "sandbox" ? " (SANDBOX)" : ""} (estado confirmado na kursiPay).`,
-      notaContaInativa: "Pagamento confirmado na kursiPay, mas a conta está inativa: NÃO creditado. Tratar manualmente." });
-    if (credito.estado === "ja_processado") { await fechar("ja_processado"); return { r: "ja_processado" as const }; }
-    await tx.update(kursipayPagamentosTable).set({ estado: credito.estado === "creditado" ? "paid" : "revisao", kursipayId: reg.kursipayId ?? payId, pagoEm: new Date(), atualizadoEm: new Date() }).where(eq(kursipayPagamentosTable.id, reg.id));
-    if (credito.estado === "revisao_manual") {
-      await notificarAdmins(tx, `kursiPay: pagamento ${payId} confirmado mas a conta do carregamento #${topupId} está inativa: NÃO creditado. Precisa de revisão manual.`, topupId);
-      await fechar("revisao_conta_inativa"); return { r: "revisao" as const };
-    }
-    // Origem e comissão no pedido (só agora, depois de creditado; só o que a kursiPay devolveu): o admin vê o fornecedor e a comissão sem tocar no crédito.
-    const taxa = lerComissaoKursipay(conf);
-    await tx.update(topupRequestsTable).set({ fornecedor: "kursipay", ...(taxa.taxaFee !== null ? { taxaFee: taxa.taxaFee } : {}), ...(taxa.valorNet !== null ? { valorNet: taxa.valorNet } : {}), ...(taxa.taxaPercent !== null ? { taxaPercent: taxa.taxaPercent } : {}) })
-      .where(eq(topupRequestsTable.id, topupId));
-    // f) auditoria (antes/depois; o crédito de sandbox fica marcado como tal) e notificação, na MESMA transação.
-    // admin_id guarda o utilizador creditado (coluna obrigatória): o painel mostra estas entradas como «sistema (webhook)».
-    await tx.insert(auditLogTable).values({ adminId: credito.userId, action: "kursipay_creditado", targetType: "topup", targetId: topupId,
-      details: { before: { saldo: credito.saldoAntes }, after: { saldo: credito.saldoDepois }, valor: credito.valor, ambiente: cfg.ambiente, sandbox: cfg.ambiente === "sandbox", kursipayId: payId, evento: ev.id, fornecedor: "kursipay",
-        ...(taxa.taxaFee !== null ? { fee: Number(taxa.taxaFee) } : {}), ...(taxa.valorNet !== null ? { net: Number(taxa.valorNet) } : {}) } });
-    await notificarSistema(tx, credito.userId, `O teu carregamento de ${kz(credito.valor)} foi creditado. O saldo já está na tua carteira.`);
-    await fechar("creditado");
-    return { r: "creditado" as const };
+    // f/g/h) crédito, pagamento tardio e revisões: ver lib/kursipayCredito.ts (a mesma regra para o webhook e o varredor)
+    const r = await aplicarPagoKursipay(tx, cfg, settings, conf, { eventoId: ev.id, origem: "webhook", fechar });
+    return { r: r.r };
   });
   req.log?.info({ evento: ev.id, tipo: ev.type, resultado: resultado.r }, "kursiPay webhook");
   res.status(200).json({ received: true, ...(resultado.r === "duplicado" ? { duplicado: true } : {}) });

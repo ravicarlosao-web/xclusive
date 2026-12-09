@@ -34,7 +34,7 @@ function valoresRapidos(min: number, max: number): number[] {
   return [...new Set(lista)].sort((a, b) => a - b).slice(0, PRESET_AMOUNTS.length);
 }
 
-type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok' | 'sp_cancelado';
+type Step = 'amount' | 'method' | 'transfer' | 'confirm' | 'success' | 'gpo_phone' | 'gpo_success' | 'ref_success' | 'kursipay_espera' | 'kursipay_ok' | 'kursipay_phone' | 'kursipay_ref' | 'kursipay_hospedado' | 'kursipay_cancelado' | 'sp_phone' | 'sp_espera' | 'sp_ref' | 'sp_ok' | 'sp_cancelado';
 
 interface TopUpConfig {
   manual: { disponivel: boolean; nib?: string; nibFormatado?: string; titular?: string };
@@ -43,7 +43,10 @@ interface TopUpConfig {
 }
 
 /** «Pagar online» (kursiPay): só aparece quando o servidor o liga E esta conta é elegível. */
-interface KursipayConfig { ativo: boolean; hospedado: boolean; embutido?: boolean; direto: boolean; valorMin?: number; valorMax?: number }
+/** Pedido kursiPay ainda pendente (vem da configuração): para o ecrã mostrar «Continuar pagamento» e «Cancelar pedido» ao reabrir. */
+interface KursipayPendente { id: number; valor: number; modo: string; metodo: string | null; emVerificacao: boolean; checkoutUrl?: string; referencia?: { entidade: string; referencia: string; validaAte: string | null } }
+interface KursipayConfig { ativo: boolean; hospedado: boolean; embutido?: boolean; direto: boolean; pendente?: KursipayPendente | null; valorMin?: number; valorMax?: number }
+const MSG_EM_VERIFICACAO = 'Estamos a confirmar o teu pedido com a kursiPay. Se aprovares na app Multicaixa Express, o saldo é creditado automaticamente em alguns minutos.';
 interface KursipayReferencia { entidade: string; referencia: string; valor: number; validaAte: string | null }
 
 /** Sellorapay (segundo fornecedor): a configuração vem do servidor (fornecedor ativo + lista de teste + limites na BD). Sem `ativo`, o ecrã comporta-se exatamente como antes. */
@@ -112,6 +115,13 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   // «Pagar online» dentro de um cartão (iframe): só com a chave do servidor `embutido`. Fechar o cartão NÃO cancela o pedido; a consulta de estado (de 3 em 3 s) é que decide o sucesso.
   const [embutidoAberto, setEmbutidoAberto] = useState(false);
   const [kursipayAcelerar, setKursipayAcelerar] = useState(0);
+  // Criação ambígua (tempo limite, 409, 5xx): o pedido está «em verificação» na kursiPay; NÃO é um erro. Resolve-se sozinho (webhooks, consulta e varredor).
+  const [kursipayVerificacao, setKursipayVerificacao] = useState(false);
+  // «Cancelar pedido» (kursiPay): cancelamento LOCAL; se a kursiPay confirmar o pagamento depois, o saldo é creditado na mesma (uma vez).
+  const [kpConfirmaCancelar, setKpConfirmaCancelar] = useState(false);
+  const [kpACancelar, setKpACancelar] = useState(false);
+  const [kpErroCancelar, setKpErroCancelar] = useState('');
+  const [kpCanceladoPeloUtilizador, setKpCanceladoPeloUtilizador] = useState(false);
 
   // Sellorapay (segundo fornecedor). Só se usa quando o servidor diz `ativo` para ESTA conta; senão tudo fica como estava (KursiPay direto, AppyPay ou «Brevemente»).
   const [sp, setSp] = useState<SellorapayConfig | null>(null);
@@ -161,6 +171,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       .then((c: KursipayConfig) => { if (vivo) setKursipay(c); })
       .catch(() => { if (vivo) setKursipay(null); })
       .finally(fim);
+    // (recarregarKursipay: ver mais abaixo; volta a ler a configuração, incluindo o pedido pendente)
     fetch(`${base}/api/wallet/topup/sellorapay/config`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((c: SellorapayConfig) => { if (!vivo) return; setSp(c && c.ativo === true && typeof c.valorMin === 'number' ? c : null); setSpPedido(c && c.pendente && typeof c.pendente.id === 'number' ? c.pendente : null); })
@@ -182,10 +193,19 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     const consultar = () => {
       fetch(`${base}/api/wallet/topup/kursipay/${kursipayTopupId}/estado`, { headers: { Authorization: `Bearer ${token}` } })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { resultado?: string } | null) => {
+        .then((d: { resultado?: string; emVerificacao?: boolean; canceladoPeloUtilizador?: boolean; checkoutUrl?: string; referencia?: { entidade: string; referencia: string; validaAte: string | null }; valor?: number } | null) => {
           if (!vivo) return;
           if (d?.resultado === 'pago') { setEmbutidoAberto(false); setStep('kursipay_ok'); return; }
-          if (d?.resultado === 'recusado') { setEmbutidoAberto(false); setError('O pagamento não foi concluído (recusado ou expirado). Podes tentar de novo.'); setStep('method'); return; }
+          if (d?.resultado === 'recusado') {
+            setEmbutidoAberto(false); recarregarKursipay();
+            if (d.canceladoPeloUtilizador) { setKpCanceladoPeloUtilizador(true); setStep('kursipay_cancelado'); return; }
+            setError('O pagamento não foi concluído (recusado ou expirado). Podes tentar de novo.'); setStep('method'); return;
+          }
+          if (d) {
+            setKursipayVerificacao(d.emVerificacao === true);   // a criação ambígua resolveu-se: o ecrã deixa de dizer «a confirmar»
+            if (typeof d.checkoutUrl === 'string' && d.checkoutUrl.startsWith('https://')) setKursipayUrl((u) => u || d.checkoutUrl!);
+            if (d.referencia && typeof d.referencia.entidade === 'string') { setKursipayRef((r) => r ?? { entidade: d.referencia!.entidade, referencia: d.referencia!.referencia, valor: Number(d.valor) || selectedAmount, validaAte: d.referencia!.validaAte ?? null }); setStep((s) => (s === 'kursipay_espera' ? 'kursipay_ref' : s)); }
+          }
           agendar();
         })
         .catch(() => { if (vivo) agendar(); /* sem rede: tenta na próxima */ });
@@ -266,6 +286,40 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
 
   const selectedAmount = amount !== '' ? amount : (customAmount ? parseInt(customAmount.replace(/\D/g, ''), 10) : 0);
 
+  /** Volta a ler a configuração da kursiPay (incluindo o pedido pendente): depois de um 409 de pedido repetido, de um cancelamento ou de uma recusa. */
+  function recarregarKursipay() {
+    const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+    fetch(`${base}/api/wallet/topup/kursipay/config`, { headers: { Authorization: `Bearer ${lerLocal('xclusive_token')}` } })
+      .then((r) => (r.ok ? r.json() : null)).then((c: KursipayConfig | null) => { if (c) setKursipay(c); }).catch(() => { /* fica como estava */ });
+  }
+
+  /** Abre o ecrã certo para um pedido kursiPay que já existe (o que veio da configuração ao reabrir, ou o que um 409 apontou). */
+  function continuarPedidoKursipay(p: KursipayPendente) {
+    setError(''); setKpConfirmaCancelar(false); setKpErroCancelar('');
+    setKursipayTopupId(p.id); setAmount(p.valor); setCustomAmount(''); setKursipayVerificacao(p.emVerificacao);
+    if (p.modo === 'hospedado') {
+      setKursipayUrl(p.checkoutUrl ?? ''); setStep('kursipay_hospedado');
+      if (p.checkoutUrl && kursipay?.embutido) setEmbutidoAberto(true);
+      return;
+    }
+    if (p.metodo === 'reference' && p.referencia) { setKursipayRef({ entidade: p.referencia.entidade, referencia: p.referencia.referencia, valor: p.valor, validaAte: p.referencia.validaAte }); setStep('kursipay_ref'); return; }
+    setStep('kursipay_espera');
+  }
+
+  /** «Cancelar pedido» (kursiPay): cancelamento LOCAL, só o dono, só enquanto pendente. Nunca impede nem duplica o crédito se a kursiPay confirmar depois. */
+  async function cancelarPedidoKursipay(id: number) {
+    setKpACancelar(true); setKpErroCancelar('');
+    try {
+      const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+      const res = await fetch(`${base}/api/wallet/topup/kursipay/${id}/cancelar`, { method: 'POST', headers: { Authorization: `Bearer ${lerLocal('xclusive_token')}` } });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) { setEmbutidoAberto(false); setKpConfirmaCancelar(false); setKpCanceladoPeloUtilizador(true); setKursipayTopupId(null); recarregarKursipay(); setStep('kursipay_cancelado'); return; }
+      if (res.status === 409 && d.codigo === 'ja_creditado') { setEmbutidoAberto(false); setKpConfirmaCancelar(false); setStep('kursipay_ok'); return; }
+      setKpErroCancelar(d.error || 'Não foi possível cancelar o pedido.');
+    } catch { setKpErroCancelar('Sem ligação. Tenta de novo.'); }
+    finally { setKpACancelar(false); }
+  }
+
   function handleReset() {
     setStep('amount');
     setAmount('');
@@ -282,6 +336,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     setKursipayPendente(false);
     setCopiado(''); setErroCopia(false);
     setKursipayTopupId(null); setEmbutidoAberto(false); setKursipayAcelerar(0);
+    setKursipayVerificacao(false); setKpConfirmaCancelar(false); setKpACancelar(false); setKpErroCancelar(''); setKpCanceladoPeloUtilizador(false);
     spGeracao.current++; spAbortar.current?.abort(); spAbortar.current = null; spEmCurso.current = false;
     setSpModo('express'); setSpTopupId(null); setSpValor(0); setSpEnviando(false); setSpVerificando(false); setSpPerdido(false); setSpAGerar(false);
     setSpRef(null); setSpExpirada(false); setSpRevisao(false); setSpPendente(false); setSpVerificar(0);
@@ -393,9 +448,21 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       const corpo = modo === 'express' ? { valor: selectedAmount, telefone: phoneNumber } : modo === 'referencia' ? { valor: selectedAmount } : { amount: selectedAmount };
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(corpo) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Não foi possível criar o pagamento.');
+      if (!res.ok) {
+        // Já há um pedido igual a aguardar pagamento (ou demasiados): mostra a mensagem E o pedido pendente (Continuar/Cancelar) em vez de um beco sem saída.
+        if (res.status === 409 && typeof data.pedidoId === 'number') recarregarKursipay();
+        throw new Error(data.error || 'Não foi possível criar o pagamento.');
+      }
       if (typeof data.topupId !== 'number') throw new Error('Não foi possível criar o pagamento.');
       setKursipayTopupId(data.topupId);
+      // Criação ambígua (tempo limite, 409, 5xx): NÃO é um erro. O pedido fica «em verificação» e o ecrã consulta o estado; se o utilizador aprovar na app, o saldo é creditado sozinho.
+      if (res.status === 202 || data.emVerificacao === true) {
+        setKursipayVerificacao(true); setKpConfirmaCancelar(false);
+        if (modo === 'express') setPhoneNumber('');
+        setStep(modo === 'hospedado' ? 'kursipay_hospedado' : 'kursipay_espera');
+        recarregarKursipay();
+        return;
+      }
       if (modo === 'referencia') {
         if (typeof data.entidade !== 'string' || typeof data.referencia !== 'string') throw new Error('Não foi possível gerar a referência.');
         setKursipayRef({ entidade: data.entidade, referencia: data.referencia, valor: Number(data.valor) || selectedAmount, validaAte: typeof data.validaAte === 'string' ? data.validaAte : null });
@@ -551,6 +618,24 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     </div>
   );
 
+  /** «Cancelar pedido» da kursiPay (com confirmação): cancelamento local; se a kursiPay confirmar o pagamento depois, o saldo é creditado na mesma. */
+  const blocoCancelarKp = (id: number) => (
+    <div className="w-full mb-3" data-testid="kp-cancelar-bloco">
+      {!kpConfirmaCancelar ? (
+        <Button type="button" variant="outline" className="w-full h-12 rounded-xl" data-testid="kp-cancelar" onClick={() => { setKpErroCancelar(''); setKpConfirmaCancelar(true); }}>Cancelar pedido</Button>
+      ) : (
+        <div role="group" aria-label="Confirmar o cancelamento" className="space-y-2 rounded-xl border border-border p-3 text-left">
+          <p className="text-sm">Cancelar este pedido? Se já pagaste ou aprovaste, o saldo é creditado automaticamente na mesma.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="h-11 flex-1 basis-[7rem] rounded-xl" disabled={kpACancelar} onClick={() => setKpConfirmaCancelar(false)}>Voltar</Button>
+            <Button type="button" className="h-11 flex-1 basis-[9rem] rounded-xl font-bold" disabled={kpACancelar} data-testid="kp-cancelar-confirmar" onClick={() => void cancelarPedidoKursipay(id)}>{kpACancelar ? 'A cancelar…' : 'Sim, cancelar pedido'}</Button>
+          </div>
+        </div>
+      )}
+      {kpErroCancelar && <p role="alert" className="mt-2 text-sm text-destructive" data-testid="kp-cancelar-erro">{kpErroCancelar}</p>}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
       <DialogContent ref={focoRef} className="sm:max-w-[420px] bg-card border-border rounded-2xl p-0 overflow-x-hidden overflow-y-auto max-h-[calc(100dvh-1rem)] pb-[env(safe-area-inset-bottom)]">
@@ -570,6 +655,13 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               )}
             </DialogHeader>
 
+            {kursipay?.pendente && (
+              <div className="mb-4 rounded-xl border border-border bg-secondary/50 p-3 text-sm" data-testid="kp-pedido-pendente">
+                <p className="mb-3">Tens um pedido de {formatarKz(kursipay.pendente.valor)} a aguardar pagamento{kursipay.pendente.emVerificacao ? ' (a confirmar com a kursiPay)' : ''}. Continua o pagamento ou cancela-o.</p>
+                <Button type="button" className="w-full h-12 mb-3 font-bold rounded-xl" data-testid="kp-continuar" onClick={() => continuarPedidoKursipay(kursipay.pendente!)}>Continuar pagamento</Button>
+                {blocoCancelarKp(kursipay.pendente.id)}
+              </div>
+            )}
             {spPedido && (
               <div className="mb-4 rounded-xl border border-border bg-secondary/50 p-3 text-sm" data-testid="sp-pedido-pendente">
                 <p className="mb-3">Tens um pedido Multicaixa ({spPedido.metodo === 'reference' ? 'Referência' : 'Express'}) pendente de {formatarKz(spPedido.valor)}. Se já o cancelaste na app ou não o vais pagar, podes cancelá-lo aqui.</p>
@@ -1081,7 +1173,12 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
               <Smartphone className={cn("w-10 h-10 text-primary", !kursipayPendente && "animate-pulse")} />
             </div>
-            {!kursipayPendente ? (
+            {kursipayVerificacao ? (
+              <>
+                <h2 className="text-2xl font-bold mb-2" data-testid="kursipay-em-verificacao">A confirmar o teu pedido</h2>
+                <p className="text-muted-foreground mb-6" data-testid="kursipay-em-verificacao-texto">{MSG_EM_VERIFICACAO}</p>
+              </>
+            ) : !kursipayPendente ? (
               <>
                 <h2 className="text-2xl font-bold mb-2">Aprova no teu telemóvel</h2>
                 <p className="text-muted-foreground mb-6">
@@ -1097,6 +1194,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="kursipay-verificar" onClick={() => setKursipayVerificar((n) => n + 1)}>Verificar agora</Button>
               </>
             )}
+            {kursipayTopupId !== null && blocoCancelarKp(kursipayTopupId)}
             <Button variant="outline" className="w-full rounded-xl" onClick={handleClose}>Fechar</Button>
           </div>
         )}
@@ -1106,18 +1204,21 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
               <CreditCard className="w-10 h-10 text-primary animate-pulse" />
             </div>
-            <h2 className="text-2xl font-bold mb-2">A aguardar o pagamento</h2>
-            <p className="text-muted-foreground mb-6">
-              {kursipay?.embutido
+            <h2 className="text-2xl font-bold mb-2">{kursipayVerificacao && !kursipayUrl ? 'A confirmar o teu pedido' : 'A aguardar o pagamento'}</h2>
+            <p className="text-muted-foreground mb-6" data-testid={kursipayVerificacao && !kursipayUrl ? 'kursipay-em-verificacao-texto' : undefined}>
+              {kursipayVerificacao && !kursipayUrl
+                ? MSG_EM_VERIFICACAO
+                : kursipay?.embutido
                 ? <>O pedido de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz continua pendente. Se fechaste o pagamento sem concluir, podes continuar. O saldo é creditado automaticamente quando o pagamento for confirmado.</>
                 : <>Conclui o pagamento de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz na página que abriu. O saldo é creditado automaticamente quando o pagamento for confirmado.</>}
             </p>
-            {kursipay?.embutido && (
+            {kursipay?.embutido && kursipayUrl && (
               <Button className="w-full h-12 mb-3 font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl" data-testid="kursipay-continuar" onClick={() => setEmbutidoAberto(true)}>Continuar pagamento</Button>
             )}
-            <a href={kursipayUrl} target="_blank" rel="noopener noreferrer" data-testid="kursipay-abrir" className="w-full h-12 mb-3 inline-flex items-center justify-center font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground">
+            {kursipayUrl && <a href={kursipayUrl} target="_blank" rel="noopener noreferrer" data-testid="kursipay-abrir" className="w-full h-12 mb-3 inline-flex items-center justify-center font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground">
               Abrir página de pagamento
-            </a>
+            </a>}
+            {kursipayTopupId !== null && blocoCancelarKp(kursipayTopupId)}
             <Button variant="outline" className="w-full rounded-xl" onClick={handleClose}>Fechar</Button>
           </div>
         )}
@@ -1176,9 +1277,20 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 Depois de pagares, o saldo entra <span className="font-semibold text-foreground">automaticamente</span> na tua carteira assim que o pagamento for confirmado. Não precisas de enviar comprovativo.
               </p>
             </div>
+            {kursipayTopupId !== null && blocoCancelarKp(kursipayTopupId)}
             <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>
               Entendi, já copiei os dados
             </Button>
+          </div>
+        )}
+
+        {step === 'kursipay_cancelado' && (
+          <div className="p-8 flex flex-col items-center text-center" data-testid="kursipay-cancelado">
+            <div className="w-20 h-20 rounded-full bg-secondary border border-border flex items-center justify-center mb-5"><XCircle className="w-10 h-10 text-muted-foreground" aria-hidden="true" /></div>
+            <h2 className="text-2xl font-bold mb-2">{kpCanceladoPeloUtilizador ? 'Pedido cancelado' : 'Pedido não concluído'}</h2>
+            <p className="text-muted-foreground mb-6">O pedido foi cancelado. Se já tiveres pago, o saldo é creditado automaticamente na mesma, assim que o pagamento for confirmado.</p>
+            <Button className="w-full h-12 mb-3 font-bold rounded-xl" data-testid="kp-novo" onClick={handleReset}>Fazer outro carregamento</Button>
+            <Button variant="outline" className="w-full rounded-xl" onClick={handleClose}>Fechar</Button>
           </div>
         )}
 

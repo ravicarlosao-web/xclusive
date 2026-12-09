@@ -6,15 +6,17 @@
  * Sem KURSIPAY_SECRET_KEY / KURSIPAY_WEBHOOK_SECRET válidas respondem 503 (o resto da API funciona). Nada aqui imprime chaves.
  */
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, topupRequestsTable, kursipayPagamentosTable } from "@workspace/db";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { lerConfigKursipay } from "../lib/kursipay";
-import { criarCarregamentoKursipay, elegivel, elegivelDireto, elegivelEmbutido, elegivelHospedado, lerSettingsKursipay, type ResultadoCriar } from "../lib/kursipayServico";
+import { criarCarregamentoKursipay, PRAZO_PEDIDO_H, elegivel, elegivelDireto, elegivelEmbutido, elegivelHospedado, lerSettingsKursipay, type ResultadoCriar } from "../lib/kursipayServico";
 import { VALOR_MIN } from "../lib/carregamento";
 import { erroSeguro } from "../lib/erroSeguro";
+import { cancelarPedidoKursipay } from "../lib/kursipayCancelar";
 
 const router = Router();
+export const MSG_EM_VERIFICACAO = "Estamos a confirmar o teu pedido com a kursiPay. Se aprovares na app Multicaixa Express, o saldo é creditado automaticamente em alguns minutos.";
 const INDISPONIVEL = { error: "O pagamento online não está disponível de momento. Usa a transferência bancária.", codigo: "servico_indisponivel" };
 
 router.get("/wallet/topup/kursipay/config", requireAuth, async (req: AuthRequest, res): Promise<void> => {
@@ -25,18 +27,33 @@ router.get("/wallet/topup/kursipay/config", requireAuth, async (req: AuthRequest
     const direto = !!cfg && elegivelDireto(s, cfg, req.userId!);   // cobrança direta: precisa também da chave kursipay_direto_ativo (em produção e em sandbox); NÃO depende da do hospedado
     const hospedado = !!cfg && elegivelHospedado(s, cfg, req.userId!);   // «Pagar online»: chave própria kursipay_hospedado_ativo (ausente = desligado)
     const embutido = !!cfg && elegivelEmbutido(s, cfg, req.userId!);   // «Pagar online» dentro de um cartão com iframe (chave kursipay_hospedado_embutido; ausente = desligada)
-    res.json({ ativo, hospedado, embutido, direto, ...(ativo ? { valorMin: VALOR_MIN, valorMax: s.valorMaxKz } : {}) });
+    const pendente = await pedidoPendente(req.userId!);
+    res.json({ ativo, hospedado, embutido, direto, pendente, ...(ativo ? { valorMin: VALOR_MIN, valorMax: s.valorMaxKz } : {}) });
   } catch (err) { req.log?.error(erroSeguro(err), "kursiPay: erro ao ler a configuração"); res.status(500).json({ error: "Erro ao obter a configuração." }); }
 });
+
+/** O último pedido kursiPay ainda pendente (recente) desta conta, para o ecrã de carregar mostrar «Continuar pagamento» / «Cancelar pedido». Nunca devolve o telefone. */
+async function pedidoPendente(userId: number) {
+  const [r] = await db.select({ id: topupRequestsTable.id, amount: topupRequestsTable.amount, criadoEm: topupRequestsTable.criadoEm, estado: kursipayPagamentosTable.estado, modo: kursipayPagamentosTable.modo, metodo: kursipayPagamentosTable.metodo,
+    checkoutUrl: kursipayPagamentosTable.checkoutUrl, entidade: kursipayPagamentosTable.entidade, referencia: kursipayPagamentosTable.referencia, validaAte: kursipayPagamentosTable.validaAte })
+    .from(topupRequestsTable).innerJoin(kursipayPagamentosTable, eq(kursipayPagamentosTable.topupRequestId, topupRequestsTable.id))
+    .where(and(eq(topupRequestsTable.userId, userId), inArray(topupRequestsTable.status, ["processando", "pendente"]), inArray(kursipayPagamentosTable.estado, ["pending", "em_verificacao"]), sql`${topupRequestsTable.criadoEm} > now() - (${PRAZO_PEDIDO_H} * interval '1 hour')`))
+    .orderBy(desc(topupRequestsTable.id)).limit(1);
+  return r ? { id: r.id, valor: Number(r.amount), modo: r.modo, metodo: r.metodo, emVerificacao: r.estado === "em_verificacao", criadoEm: r.criadoEm.toISOString(),
+    ...(r.modo === "hospedado" && r.checkoutUrl ? { checkoutUrl: r.checkoutUrl } : {}),
+    ...(r.metodo === "reference" && r.entidade && r.referencia ? { referencia: { entidade: r.entidade, referencia: r.referencia, validaAte: r.validaAte ? r.validaAte.toISOString() : null } } : {}) } : null;
+}
 
 /** Responde a um resultado de criação (hospedado ou direto). Nunca devolve o telefone: no Express só o topupId. */
 function responder(res: import("express").Response, r: ResultadoCriar): void {
   if (!r.ok) {
     if (r.erro.retryAfterS) res.setHeader("Retry-After", String(r.erro.retryAfterS));
-    res.status(r.erro.http).json({ error: r.erro.mensagem, codigo: r.erro.codigo });
+    res.status(r.erro.http).json({ error: r.erro.mensagem, codigo: r.erro.codigo, ...(r.erro.pedidoId !== undefined ? { pedidoId: r.erro.pedidoId } : {}) });
     return;
   }
   res.setHeader("Cache-Control", "no-store");
+  // Criação ambígua (tempo limite, 409, 5xx…): NÃO é um erro. O pedido fica «em verificação» e resolve-se sozinho (webhooks, consulta e varredor).
+  if (r.emVerificacao) { res.status(202).json({ ok: true, topupId: r.topupId, emVerificacao: true, ...(r.metodo ? { metodo: r.metodo } : {}), valor: r.valor, mensagem: MSG_EM_VERIFICACAO }); return; }
   if (r.metodo === "reference" && r.referencia) { res.status(201).json({ ok: true, topupId: r.topupId, metodo: r.metodo, entidade: r.referencia.entity, referencia: r.referencia.reference, valor: r.valor, validaAte: r.referencia.dueAt }); return; }
   if (r.metodo) { res.status(201).json({ ok: true, topupId: r.topupId, metodo: r.metodo }); return; }
   res.status(201).json({ ok: true, topupId: r.topupId, checkoutUrl: r.checkoutUrl });
@@ -74,16 +91,30 @@ router.get("/wallet/topup/kursipay/:id/estado", requireAuth, async (req: AuthReq
   if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "ID inválido." }); return; }
   try {
     const [r] = await db.select({ id: topupRequestsTable.id, status: topupRequestsTable.status, amount: topupRequestsTable.amount, estado: kursipayPagamentosTable.estado, modo: kursipayPagamentosTable.modo, metodo: kursipayPagamentosTable.metodo,
-      entidade: kursipayPagamentosTable.entidade, referencia: kursipayPagamentosTable.referencia, validaAte: kursipayPagamentosTable.validaAte, telefoneMascarado: kursipayPagamentosTable.telefoneMascarado })
+      entidade: kursipayPagamentosTable.entidade, referencia: kursipayPagamentosTable.referencia, validaAte: kursipayPagamentosTable.validaAte, telefoneMascarado: kursipayPagamentosTable.telefoneMascarado, checkoutUrl: kursipayPagamentosTable.checkoutUrl })
       .from(topupRequestsTable).innerJoin(kursipayPagamentosTable, eq(kursipayPagamentosTable.topupRequestId, topupRequestsTable.id))
       .where(and(eq(topupRequestsTable.id, id), eq(topupRequestsTable.userId, req.userId!))).limit(1);
     if (!r) { res.status(404).json({ error: "Pedido não encontrado." }); return; }
     const resultado = r.status === "aprovado" ? "pago" : r.status === "rejeitado" ? "recusado" : r.status === "revisao_manual" ? "revisao" : "pendente";
     res.setHeader("Cache-Control", "no-store");
     res.json({ id: r.id, status: r.status, resultado, pagamento: r.estado, modo: r.modo, metodo: r.metodo, valor: Number(r.amount),
+      ...(r.estado === "em_verificacao" ? { emVerificacao: true } : {}), ...(r.estado === "cancelado" ? { canceladoPeloUtilizador: true } : {}),
+      ...(r.modo === "hospedado" && resultado === "pendente" && r.checkoutUrl ? { checkoutUrl: r.checkoutUrl } : {}),
       ...(r.metodo === "reference" && r.entidade && r.referencia ? { referencia: { entidade: r.entidade, referencia: r.referencia, validaAte: r.validaAte ? r.validaAte.toISOString() : null } } : {}),
       ...(r.metodo === "multicaixa_express" && r.telefoneMascarado ? { telefoneMascarado: r.telefoneMascarado } : {}) });
   } catch (err) { req.log?.error(erroSeguro(err), "kursiPay: erro ao ler o estado"); res.status(500).json({ error: "Erro ao obter o estado do pedido." }); }
+});
+
+/** «Cancelar pedido»: cancelamento LOCAL (a kursiPay não tem cancelamento), só o dono, só enquanto pendente. Nunca impede nem duplica o crédito se a kursiPay confirmar depois. */
+router.post("/wallet/topup/kursipay/:id/cancelar", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "ID inválido." }); return; }
+  try {
+    const r = await cancelarPedidoKursipay(req.userId!, id);
+    res.setHeader("Cache-Control", "no-store");
+    if (!r.ok) { res.status(r.http).json({ error: r.mensagem, codigo: r.codigo }); return; }
+    res.json({ ok: true, cancelado: true });
+  } catch (err) { req.log?.error(erroSeguro(err), "kursiPay: erro ao cancelar o pedido"); res.status(500).json({ error: "Erro ao cancelar o pedido." }); }
 });
 
 router.get("/wallet/topup/kursipay/:id", requireAuth, async (req: AuthRequest, res): Promise<void> => {

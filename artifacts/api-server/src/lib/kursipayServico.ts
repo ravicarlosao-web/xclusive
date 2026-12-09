@@ -8,10 +8,11 @@
  *   kursipay_valor_max             máximo por carregamento automático, em Kz (por defeito 100 000)
  */
 import { createHmac, randomBytes, randomInt } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, usersTable, topupRequestsTable, kursipayPagamentosTable, platformSettingsTable } from "@workspace/db";
 import { JANELA_REPETIDO_MS, MAX_PENDENTES, VALOR_MIN } from "./carregamento";
-import { criarPagamento, detalhesReferencia, formaCheckoutUrl, KursipayErro, mensagemDeErro, METODOS_DIRETOS, normalizarTelefoneAO, urlCheckout, type ConfigKursipay, type DetalhesReferencia, type ErroUtilizador, type MetodoDireto } from "./kursipay";
+import { ESTADO_EM_VERIFICACAO } from "./kursipayCredito";
+import { criarPagamento, criacaoAmbigua, detalhesReferencia, formaCheckoutUrl, KursipayErro, mensagemDeErro, METODOS_DIRETOS, normalizarTelefoneAO, urlCheckout, type ConfigKursipay, type DetalhesReferencia, type ErroUtilizador, type MetodoDireto } from "./kursipay";
 import { logger } from "./logger";
 import { erroSeguro } from "./erroSeguro";
 import { notificarAdmins } from "./takedown";
@@ -103,8 +104,11 @@ export function paraCentimos(kz: unknown): number | null {
   return Math.abs(kz * 100 - c) < 1e-6 && Number.isSafeInteger(c) ? c : null;
 }
 
-export type ResultadoCriar = { ok: true; topupId: number; ambiente: string; valor: number; checkoutUrl?: string; metodo?: MetodoDireto; referencia?: DetalhesReferencia } | { ok: false; erro: ErroUtilizador };
-const erro = (http: number, codigo: string, mensagem: string): ResultadoCriar => ({ ok: false, erro: { http, codigo, mensagem } });
+export type ResultadoCriar = { ok: true; topupId: number; ambiente: string; valor: number; checkoutUrl?: string; metodo?: MetodoDireto; referencia?: DetalhesReferencia; emVerificacao?: boolean } | { ok: false; erro: ErroUtilizador };
+const erro = (http: number, codigo: string, mensagem: string, pedidoId?: number): ResultadoCriar => ({ ok: false, erro: { http, codigo, mensagem, ...(pedidoId !== undefined ? { pedidoId } : {}) } });
+/** Prazo do checkout/referência na kursiPay (expiresInMin 1440 = 24 h) mais uma margem: um pedido pendente mais velho do que isto já não ocupa a quota nem bloqueia novos pedidos. */
+export const PRAZO_PEDIDO_H = 25;
+const fmtKz = (v: number): string => `${v.toLocaleString("pt-PT", { maximumFractionDigits: 2 })} Kz`;
 
 /** Alerta para os administradores (notificação do sistema; sem dados pessoais). Nunca lança. */
 async function alertar(msg: string, alvoId: number): Promise<void> {
@@ -161,11 +165,15 @@ export async function criarCarregamentoKursipay(cfg: ConfigKursipay, userId: num
             .where(and(inArray(topupRequestsTable.id, orfaos.map((o) => o.topupId)), eq(topupRequestsTable.status, "processando")));
           logger.warn({ codigo: "kursipay_orfaos_fechados", userId, n: orfaos.length }, "kursiPay: pedidos «a_criar» antigos fechados sem crédito");
         }
-        const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(topupRequestsTable).where(and(eq(topupRequestsTable.userId, userId), inArray(topupRequestsTable.status, ["pendente", "processando"])));
-        if (n >= MAX_PENDENTES) return { erro: erro(409, "pendentes_demais", `Já tens ${MAX_PENDENTES} pedidos de carregamento pendentes. Aguarda que sejam tratados.`) };
-        const [igual] = await tx.select({ id: topupRequestsTable.id }).from(topupRequestsTable)
-          .where(and(eq(topupRequestsTable.userId, userId), eq(topupRequestsTable.amount, kz.toFixed(2)), sql`${topupRequestsTable.status} <> 'rejeitado'`, sql`${topupRequestsTable.criadoEm} > now() - (${JANELA_REPETIDO_MS / 1000} * interval '1 second')`)).limit(1);
-        if (igual) return { erro: erro(409, "pedido_repetido", "Já fizeste um pedido igual há poucos minutos. Aguarda que seja tratado.") };
+        // Só contam os pedidos PENDENTES RECENTES e NÃO cancelados (um cancelado fica «rejeitado»; um pendente mais velho do que o prazo do checkout já não conta).
+        const pendentes = await tx.select({ id: topupRequestsTable.id, amount: topupRequestsTable.amount }).from(topupRequestsTable).where(and(eq(topupRequestsTable.userId, userId), inArray(topupRequestsTable.status, ["pendente", "processando"]), sql`${topupRequestsTable.criadoEm} > now() - (${PRAZO_PEDIDO_H} * interval '1 hour')`)).orderBy(desc(topupRequestsTable.id));
+        if (pendentes.length >= MAX_PENDENTES) return { erro: erro(409, "pendentes_demais", `Tens ${MAX_PENDENTES} pedidos de carregamento a aguardar pagamento. Continua um deles ou cancela-os antes de fazeres outro.`, pendentes[0]!.id) };
+        const [igual] = await tx.select({ id: topupRequestsTable.id, status: topupRequestsTable.status }).from(topupRequestsTable)
+          .where(and(eq(topupRequestsTable.userId, userId), eq(topupRequestsTable.amount, kz.toFixed(2)), sql`${topupRequestsTable.status} <> 'rejeitado'`, sql`${topupRequestsTable.criadoEm} > now() - (${JANELA_REPETIDO_MS / 1000} * interval '1 second')`)).orderBy(desc(topupRequestsTable.id)).limit(1);
+        if (igual) {
+          const aguarda = igual.status === "processando" || igual.status === "pendente";
+          return { erro: erro(409, "pedido_repetido", aguarda ? `Tens um pedido de ${fmtKz(kz)} a aguardar pagamento. Continua o pagamento ou cancela-o.` : "Já fizeste um pedido igual há poucos minutos. Aguarda que seja tratado.", aguarda ? igual.id : undefined) };
+        }
         const [t] = await tx.insert(topupRequestsTable).values({ userId, amount: kz.toFixed(2), reference, status: "processando", paymentMethod: "kursipay" }).returning({ id: topupRequestsTable.id });
         const [p] = await tx.insert(kursipayPagamentosTable).values({ topupRequestId: t.id, userId, ambiente: cfg.ambiente, valorCentimos: centimos, moeda: "AOA", estado: "a_criar", ...(metodo ? { modo: "direto", metodo } : {}) }).returning({ id: kursipayPagamentosTable.id });
         return { topupId: t.id, reference, pagamentoId: p.id };
@@ -187,17 +195,24 @@ export async function criarCarregamentoKursipay(cfg: ConfigKursipay, userId: num
       await tx.update(kursipayPagamentosTable).set({ estado: "failed", atualizadoEm: new Date() }).where(eq(kursipayPagamentosTable.topupRequestId, topupId));
     });
   };
+  /** Criação AMBÍGUA (tempo limite, falha de rede, 5xx, 409, resposta ilegível): o pagamento pode existir na kursiPay. O pedido NÃO falha: fica «em verificação» (o carregamento continua «processando») e resolve-se
+   *  pelos webhooks payment.created/paid (ligando pela referência), pela consulta e pelo varredor. Só as respostas definitivas da kursiPay (400/403/422…) são falhas. */
+  const emVerificacao = async (): Promise<ResultadoCriar> => {
+    await db.update(kursipayPagamentosTable).set({ estado: ESTADO_EM_VERIFICACAO, atualizadoEm: new Date() })
+      .where(and(eq(kursipayPagamentosTable.topupRequestId, topupId), sql`${kursipayPagamentosTable.estado} IN ('a_criar', '${sql.raw(ESTADO_EM_VERIFICACAO)}')`));
+    return { ok: true, topupId, ambiente: cfg.ambiente, valor: kz, emVerificacao: true, ...(metodo ? { metodo } : {}) };
+  };
   let pagamento;
   try {
     pagamento = await criarPagamento(cfg, { valorCentimos: centimos, referencia: reference, metodo, telefone });
   } catch (e) {
     const m = mensagemDeErro(e, { direto: !!metodo });
     const k = e instanceof KursipayErro ? e : null;
+    const ambigua = criacaoAmbigua(e);
     // Motivo estruturado (códigos, estado HTTP da kursiPay e NOMES de campos; nunca chaves, cabeçalhos nem o corpo).
-    logger[m.http >= 500 ? "error" : "warn"]({ codigo: "kursipay_criacao_falhou", topupId, motivo: k?.codigo ?? "desconhecido", httpKursipay: k?.http ?? 0, campos: k?.campos, httpResposta: m.http }, "kursiPay: criação do pagamento falhou");
+    logger[ambigua || m.http >= 500 ? "error" : "warn"]({ codigo: ambigua ? "kursipay_criacao_ambigua" : "kursipay_criacao_falhou", topupId, motivo: k?.codigo ?? "desconhecido", httpKursipay: k?.http ?? 0, campos: k?.campos, httpResposta: m.http }, ambigua ? "kursiPay: criação do pagamento ambígua: o pedido fica em verificação" : "kursiPay: criação do pagamento falhou");
+    if (ambigua) return emVerificacao();
     await falhar(k?.codigo ?? "erro");
-    // A kursiPay respondeu com sucesso (2xx) mas não percebemos a resposta: o pagamento pode existir lá. Os admins são avisados; um payment.paid futuro vai para revisão manual.
-    if (k?.codigo === "resposta_invalida" && k.http >= 200 && k.http < 300) await alertar(`kursiPay: a resposta à criação do pedido #${topupId} não pôde ser lida (campos: ${(k.campos ?? []).join(", ") || "?"}). O pagamento pode ter sido criado na kursiPay; o pedido ficou rejeitado e, se for pago, ficará em revisão manual.`, topupId);
     return { ok: false, erro: m };
   }
   // A resposta tem de coincidir com o que pedimos; senão não se manda o utilizador pagar.
@@ -222,15 +237,15 @@ export async function criarCarregamentoKursipay(cfg: ConfigKursipay, userId: num
   try {
     await db.transaction(async (tx) => {
       const gravado = await tx.update(kursipayPagamentosTable).set({ kursipayId: pagamento.id, estado: "pending", checkoutUrl: url, atualizadoEm: new Date() })
-        .where(and(eq(kursipayPagamentosTable.topupRequestId, topupId), sql`${kursipayPagamentosTable.kursipayId} IS NULL`)).returning({ id: kursipayPagamentosTable.id });
+        .where(and(eq(kursipayPagamentosTable.topupRequestId, topupId), sql`(${kursipayPagamentosTable.kursipayId} IS NULL OR ${kursipayPagamentosTable.kursipayId} = ${pagamento.id})`)).returning({ id: kursipayPagamentosTable.id });   // «= id»: o webhook payment.created pode já o ter ligado
       if (gravado.length !== 1) throw new Error("nenhuma linha gravada");
       // Cobrança direta: os dados que o utilizador precisa para pagar ficam no registo do pagamento (para o ecrã os voltar a mostrar sem nova chamada à kursiPay); o telefone, só MASCARADO.
       if (metodo) await tx.update(kursipayPagamentosTable).set({ ...(detalhes ? { entidade: detalhes.entity, referencia: detalhes.reference, validaAte: new Date(detalhes.dueAt) } : {}), telefoneMascarado: metodo === "multicaixa_express" ? telefoneMascarado(pagamento.methodDetails) : null }).where(eq(kursipayPagamentosTable.topupRequestId, topupId));
     });
   } catch (err) {
-    logger.error({ codigo: "kursipay_criacao_falhou", topupId, motivo: "gravacao_falhou", kursipayId: pagamento.id, erro: erroSeguro(err) }, "kursiPay: o pagamento foi criado mas não foi possível gravá-lo");
-    try { await falhar("gravacao_falhou"); } catch (e2) { logger.error({ codigo: "kursipay_fecho_falhou", topupId, erro: erroSeguro(e2) }, "kursiPay: não foi possível fechar o pedido órfão"); }
-    await alertar(`kursiPay: o pagamento ${pagamento.id} foi criado na kursiPay mas não foi gravado (pedido #${topupId}). O pedido ficou rejeitado; se for pago, ficará em revisão manual (nunca é creditado automaticamente).`, topupId);
+    // A kursiPay JÁ criou o pagamento mas não o conseguimos gravar: NÃO se rejeita. Fica «em verificação» (o webhook payment.created/paid e o varredor ligam-no pela referência).
+    logger.error({ codigo: "kursipay_criacao_ambigua", topupId, motivo: "gravacao_falhou", kursipayId: pagamento.id, erro: erroSeguro(err) }, "kursiPay: o pagamento foi criado mas não foi possível gravá-lo: fica em verificação");
+    try { return await emVerificacao(); } catch (e2) { logger.error({ codigo: "kursipay_verificacao_falhou", topupId, erro: erroSeguro(e2) }, "kursiPay: não foi possível marcar o pedido em verificação"); }
     return { ok: false, erro: mensagemDeErro(new KursipayErro("gravacao_falhou", 0), { direto: !!metodo }) };
   }
   return { ok: true, topupId, ambiente: cfg.ambiente, valor: kz, ...(metodo ? { metodo, ...(detalhes ? { referencia: detalhes } : {}) } : { checkoutUrl: url! }) };
