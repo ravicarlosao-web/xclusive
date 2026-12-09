@@ -16,6 +16,7 @@ import { KursipayErro, lerConfigKursipay, obterPagamento, procurarPorReferencia,
 import { aplicarPagoKursipay, camposDeCobranca, ESTADO_CANCELADO, ESTADO_EM_VERIFICACAO, ESTADO_REJEITADO_ADMIN } from "./kursipayCredito";
 import { lerSettingsKursipay, PRAZO_PEDIDO_H } from "./kursipayServico";
 import { logger } from "./logger";
+import { notificarAdmins } from "./takedown";
 import { erroSeguro } from "./erroSeguro";
 
 const tempoS = (nome: string, padrao: number, min: number, max: number): number => { const n = Number(process.env[nome]); return Number.isFinite(n) && n >= min && n <= max ? n : padrao; };
@@ -59,7 +60,14 @@ async function aplicar(cfg: ConfigKursipay, settings: Awaited<ReturnType<typeof 
   if (ligar) {
     // O id só se liga se o pagamento for MESMO o nosso (referência, valor e moeda coincidem): senão nem se mexe.
     const [pedido] = await db.select({ valorCentimos: kursipayPagamentosTable.valorCentimos, moeda: kursipayPagamentosTable.moeda, modo: kursipayPagamentosTable.modo, metodo: kursipayPagamentosTable.metodo }).from(kursipayPagamentosTable).where(eq(kursipayPagamentosTable.id, l.id)).limit(1);
-    if (!pedido || conf.externalReference !== l.referencia || conf.amount.amount !== pedido.valorCentimos || conf.amount.currency !== pedido.moeda || conf.environment !== cfg.ambiente) return;
+    if (!pedido || conf.externalReference !== l.referencia || conf.amount.amount !== pedido.valorCentimos || conf.amount.currency !== pedido.moeda || conf.environment !== cfg.ambiente) {
+      // Há um pagamento com a NOSSA referência mas com dados diferentes: nunca se liga nem se credita sozinho. Passado o tempo de espera fecha-se o pedido sem crédito e avisam-se os administradores.
+      if ((l.estado === "a_criar" || l.estado === ESTADO_EM_VERIFICACAO) && (Date.now() - l.criadoEm.getTime()) / 1000 >= T().expirarSemPagamentoS && await fecharLocalmente(l, "expired", "kursiPay: existe um pagamento com a nossa referência mas com dados diferentes (não ligado; expirado localmente).")) {
+        resumo.expirados++;
+        await db.transaction((tx) => notificarAdmins(tx, `kursiPay: o pagamento ${conf.id} tem a referência do carregamento #${l.topupId} mas dados diferentes (valor, moeda ou ambiente). Não foi ligado nem creditado; confirma no painel da kursiPay.`, l.topupId)).catch(() => { /* sem alerta, o fecho mantém-se */ });
+      }
+      return;
+    }
     const r = await db.update(kursipayPagamentosTable).set({ kursipayId: conf.id, ...(l.estado === ESTADO_EM_VERIFICACAO || l.estado === "a_criar" ? { estado: "pending" } : {}), ...camposDeCobranca(conf, pedido.modo, pedido.metodo), atualizadoEm: new Date() })
       .where(and(eq(kursipayPagamentosTable.id, l.id), sql`${kursipayPagamentosTable.kursipayId} IS NULL`)).returning({ id: kursipayPagamentosTable.id });
     if (r.length) resumo.ligados++;
