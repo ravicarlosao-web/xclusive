@@ -53,7 +53,7 @@ export const PERGUNTAS: Pergunta[] = [
   { id: 'carregar', tema: 'pagamentos', pergunta: 'Como carrego a minha carteira?', resposta: [
     'Em [Carteira](/carteira) toca em carregar. Primeiro escolhes o valor (há valores sugeridos ou escreves outro; se for baixo demais, o ecrã diz qual é o valor mínimo) e depois o método.',
     'Os métodos e o valor mínimo aparecem sempre no ecrã de carregar. Os métodos que não estão disponíveis nesse momento aparecem desativados, com o aviso respetivo.',
-    'Se o método for uma transferência bancária, anexas o comprovativo e a nossa equipa verifica a transferência. Nos pagamentos online o saldo é creditado automaticamente quando o pagamento é confirmado.'] },
+    'Vai a Carteira → Carregar, escolhe o valor e o método. Com Multicaixa Express aprovas o pagamento na app Multicaixa Express. Com Pagamento por Referência recebes uma entidade e uma referência e pagas no ATM ou na app Multicaixa Express. O saldo é creditado automaticamente quando o pagamento é confirmado.'] },
   { id: 'saldo', tema: 'pagamentos', pergunta: 'Onde vejo o meu saldo e os movimentos?', resposta: [
     'Na [Carteira](/carteira) vês o saldo e o histórico de movimentos.'] },
   { id: 'pendente', tema: 'pagamentos', pergunta: 'O meu carregamento está «pendente». O que significa?', resposta: [
