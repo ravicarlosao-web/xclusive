@@ -12,7 +12,16 @@ export interface ConfigKursipay { chave: string; segredoWebhook: string; ambient
 const API_BASE_PADRAO = "https://api.kursipay.com/v1";
 /** O checkout é SEMPRE neste domínio (o caminho vem da API; o domínio nunca). */
 export const CHECKOUT_BASE = "https://kursipay.com";
+/** Limite de TODAS as chamadas à kursiPay (leituras, confirmação por GET, listagem) e da criação do checkout hospedado. Não mexer: a confirmação por GET e o varredor dependem dele. */
 export const TEMPO_LIMITE_MS = 15_000;
+/**
+ * Limite SÓ da criação de um pagamento DIRETO (POST /payments com Express ou Referência): 30 s.
+ * Medido em produção (9 dez): Express ~15,2 s e Referência ~11,4 s; a kursiPay cria o pagamento em ~3,4 s mas só responde ao HTTP muito depois. Com 15 s o Express era cortado sempre e caía no caminho
+ * «criação ambígua» (202 «em verificação», PR 12). 30 s deixa o caso normal concluir sem ambiguidade; para lá disto, ou com erro de rede, o caminho seguro do PR 12 mantém-se (UMA só tentativa, a mesma
+ * Idempotency-Key, 202 «em verificação»). TEM DE SER MENOR que todos os limites a montante: Nginx `proxy_read_timeout` do `location /api/` (60 s por omissão), o servidor Express (40 min) e o ecrã
+ * (o fetch da kursiPay no TopUpModal não tem limite próprio). Se algum dia o Nginx tiver um limite < 30 s para /api, baixar isto primeiro.
+ */
+export const TEMPO_LIMITE_CRIACAO_DIRETA_MS = 30_000;
 export const IDADE_MAX_ASSINATURA_S = 300;
 /** Tolerância a relógios desalinhados para um timestamp «no futuro». */
 export const FUTURO_TOLERADO_S = 5;
@@ -96,7 +105,7 @@ export const EnvelopeSchema = z.object({
 }).passthrough();
 export type EnvelopeKursipay = z.infer<typeof EnvelopeSchema>;
 
-// ── Cliente HTTP (15 s; leituras: no máximo UMA repetição; CRIAÇÃO: nunca se repete sozinha) ───────────────────────────────────
+// ── Cliente HTTP (15 s; criação DIRETA 30 s; leituras: no máximo UMA repetição; CRIAÇÃO: nunca se repete sozinha) ───────────────────────────────────
 // PR 12: uma repetição automática de POST /payments depois de um tempo limite reutilizava a mesma Idempotency-Key enquanto o primeiro pedido ainda corria na kursiPay → 409. Agora a criação faz UMA só tentativa;
 // se a resposta não chegar, o pedido fica «em verificação» e resolve-se por webhook (payment.created/paid, ligando pela referência), por consulta e pelo varredor.
 export class KursipayErro extends Error {
@@ -107,7 +116,7 @@ export class KursipayErro extends Error {
 /** Nomes dos campos que o esquema recusou (ex.: «amount.currency»), sem valores. */
 const camposInvalidos = (e: z.ZodError): string[] => [...new Set(e.issues.map((i) => i.path.join(".") || "(raiz)"))].slice(0, 10);
 
-async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: string, opc: { corpo?: unknown; idempotencyKey?: string; semRepeticao?: boolean } = {}): Promise<{ json: unknown; http: number }> {
+async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: string, opc: { corpo?: unknown; idempotencyKey?: string; semRepeticao?: boolean; tempoLimiteMs?: number } = {}): Promise<{ json: unknown; http: number }> {
   let ultimo: unknown;
   const tentativas = opc.semRepeticao ? 1 : 2;
   for (let tentativa = 0; tentativa < tentativas; tentativa++) {
@@ -116,7 +125,7 @@ async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: strin
         method: metodo,
         headers: { Authorization: `Bearer ${cfg.chave}`, ...(opc.corpo !== undefined ? { "Content-Type": "application/json" } : {}), ...(opc.idempotencyKey ? { "Idempotency-Key": opc.idempotencyKey } : {}) },
         ...(opc.corpo !== undefined ? { body: JSON.stringify(opc.corpo) } : {}),
-        signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+        signal: AbortSignal.timeout(opc.tempoLimiteMs ?? TEMPO_LIMITE_MS),
       });
       const texto = await res.text();
       let json: unknown = null; try { json = JSON.parse(texto); } catch { /* corpo não-JSON */ }
@@ -165,6 +174,7 @@ export async function criarPagamento(cfg: ConfigKursipay, p: PedidoCriarPagament
   const { json, http } = await pedir(cfg, "POST", "/payments", {
     idempotencyKey: `xclusive-${p.referencia}`,
     semRepeticao: true,
+    tempoLimiteMs: p.metodo ? TEMPO_LIMITE_CRIACAO_DIRETA_MS : TEMPO_LIMITE_MS,   // só a criação DIRETA (Express e Referência) tem 30 s; o hospedado e as leituras ficam em 15 s
     corpo: p.metodo ? {
       // Cobrança direta: sem allowedMethods (a documentação proíbe-os juntos). Express: SÓ o telefone do comprador (mascarado nas respostas) e `wait: false` (resposta imediata; o resultado vem pelo webhook).
       amount: { amount: p.valorCentimos, currency: "AOA" },

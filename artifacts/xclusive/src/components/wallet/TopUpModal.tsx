@@ -48,6 +48,9 @@ interface TopUpConfig {
 /** Pedido kursiPay ainda pendente (vem da configuração): para o ecrã mostrar «Continuar pagamento» e «Cancelar pedido» ao reabrir. */
 interface KursipayPendente { id: number; valor: number; modo: string; metodo: string | null; emVerificacao: boolean; checkoutUrl?: string; referencia?: { entidade: string; referencia: string; validaAte: string | null } }
 interface KursipayConfig { ativo: boolean; hospedado: boolean; embutido?: boolean; direto: boolean; pendente?: KursipayPendente | null; valorMin?: number; valorMax?: number }
+/** Texto de espera durante a criação do pagamento direto da kursiPay (a resposta pode demorar até ao limite do servidor, 30 s). */
+const MSG_CRIANDO_EXPRESS = 'A contactar a Multicaixa Express… pode demorar até 30 segundos. Podes receber a notificação na app durante este tempo. Mantém esta janela aberta.';
+const MSG_CRIANDO_REFERENCIA = 'A gerar a tua referência… pode demorar até 30 segundos. Mantém esta janela aberta.';
 const MSG_EM_VERIFICACAO = 'Estamos a confirmar o teu pedido com a kursiPay. Se aprovares na app Multicaixa Express, o saldo é creditado automaticamente em alguns minutos.';
 interface KursipayReferencia { entidade: string; referencia: string; valor: number; validaAte: string | null }
 
@@ -149,6 +152,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const [spConfirmaCancelar, setSpConfirmaCancelar] = useState(false);
   const [spACancelar, setSpACancelar] = useState(false);
   const [spErroCancelar, setSpErroCancelar] = useState('');
+  const kpEmCurso = useRef(false);                                    // trava síncrona contra o duplo clique na criação kursiPay
+  const [kpCriando, setKpCriando] = useState<'express' | 'referencia' | null>(null);   // criação direta em curso (do clique até à resposta): mostra o texto de espera
   const spEmCurso = useRef(false);                                    // trava síncrona contra o duplo clique (o estado só muda no render seguinte)
   const spAbortar = useRef<AbortController | null>(null);
   const spGeracao = useRef(0);                                        // sobe ao fechar/recomeçar: respostas de pedidos antigos são ignoradas
@@ -446,8 +451,11 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
 
   async function handleKursipaySubmit(modo: 'express' | 'referencia' | 'hospedado') {
     if (kursipay?.valorMax && selectedAmount > kursipay.valorMax) { setError(`Valor máximo no pagamento online: ${kursipay.valorMax.toLocaleString('pt-PT', GRUPO_KZ)} Kz.`); return; }
+    if (kpEmCurso.current) return;   // um pedido já está a caminho: um segundo clique não cria outro
+    kpEmCurso.current = true;
     setError('');
     setLoading(true);
+    if (modo !== 'hospedado') setKpCriando(modo);
     try {
       const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
       const token = lerLocal('xclusive_token');
@@ -489,6 +497,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       setError(e.message || 'Erro ao processar pedido.');
     } finally {
       setLoading(false);
+      kpEmCurso.current = false;
+      setKpCriando(null);
     }
   }
 
@@ -875,6 +885,12 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               </div>
             )}
 
+            {kpCriando === 'referencia' && (
+              <div role="status" aria-live="polite" className="flex items-start gap-3 text-sm text-foreground bg-secondary/50 border border-border p-3 rounded-xl mb-4" data-testid="kursipay-criando">
+                <Loader2 className="w-5 h-5 shrink-0 mt-0.5 animate-spin text-primary" aria-hidden="true" />
+                <p>{MSG_CRIANDO_REFERENCIA}</p>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" className="flex-1 basis-[7rem] min-h-[44px] h-auto rounded-xl whitespace-normal" onClick={() => setStep('amount')} disabled={loading}>
                 Voltar
@@ -1176,6 +1192,12 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               <div className="flex items-center gap-2 text-destructive text-xs mb-4 bg-destructive/10 p-2.5 rounded-lg" data-testid="kursipay-erro">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 {error}
+              </div>
+            )}
+            {kpCriando === 'express' && (
+              <div role="status" aria-live="polite" className="flex items-start gap-3 text-sm text-foreground bg-secondary/50 border border-border p-3 rounded-xl mb-4" data-testid="kursipay-criando">
+                <Loader2 className="w-5 h-5 shrink-0 mt-0.5 animate-spin text-primary" aria-hidden="true" />
+                <p>{MSG_CRIANDO_EXPRESS}</p>
               </div>
             )}
             <div className="flex gap-2">
