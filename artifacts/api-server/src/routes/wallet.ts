@@ -7,6 +7,7 @@ import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 import { z } from "zod/v4";
 import { lerConfigTopup, formatarNib, MSG_METODO_INDISPONIVEL } from "../lib/topupConfig.js";
+import { lerMetodosDiretos } from "../lib/metodosDiretos";
 import { randomInt } from "node:crypto";
 import { requireAuth, requireCreator, type AuthRequest } from "../lib/auth";
 import { validate } from "../lib/validate";
@@ -155,16 +156,22 @@ const gerarReferenciaInterna = (): string => `XCL-${Array.from({ length: 8 }, ()
  * GET /api/wallet/topup/config
  * O que o ecrã de carregamento mostra: os dados bancários vêm da BD (platform_settings), nunca do código; o carregamento manual só está disponível com NIB e titular válidos;
  * os métodos automáticos (Multicaixa Express e Referência) ficam «Brevemente» até a definição topup_metodos_automaticos_ativos ser ligada.
+ * `metodosDiretosDisponiveis` (calculado no servidor, ver lib/metodosDiretos.ts): há pelo menos um método direto utilizável por esta conta? O ecrã esconde a transferência manual quando sim.
  */
 router.get("/wallet/topup/config", requireAuth, async (_req: AuthRequest, res): Promise<void> => {
   try {
     const c = await lerConfigTopup();
+    // Métodos diretos (Express e Referência) utilizáveis por esta conta, lidos do estado real do servidor: o ecrã só mostra a transferência manual quando NÃO há nenhum.
+    // Se a leitura falhar, não se afirma nada (null): o ecrã mantém a transferência visível como alternativa.
+    const diretos = await lerMetodosDiretos(_req.userId!).catch((e: unknown) => { _req.log?.warn({ err: e }, "Não foi possível ler os métodos diretos de carregamento"); return null; });
     const manualDisponivel = !!c.nib && !!c.titular;
     res.setHeader("Cache-Control", "no-store");
     res.json({
       manual: { disponivel: manualDisponivel, ...(manualDisponivel ? { nib: c.nib, nibFormatado: formatarNib(c.nib!), titular: c.titular } : {}) },
       gpo: { ativo: c.automaticos, rotulo: c.automaticos ? null : "Brevemente" },
       ref: { ativo: c.automaticos, rotulo: c.automaticos ? null : "Brevemente" },
+      metodosDiretosDisponiveis: diretos ? diretos.disponivel : null,
+      metodosDiretos: diretos,
     });
   } catch (err) {
     _req.log?.error({ err }, "Erro ao ler a configuração de carregamento");
