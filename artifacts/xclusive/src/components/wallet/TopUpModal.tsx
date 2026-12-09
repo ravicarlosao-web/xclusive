@@ -40,6 +40,8 @@ interface TopUpConfig {
   manual: { disponivel: boolean; nib?: string; nibFormatado?: string; titular?: string };
   gpo: { ativo: boolean; rotulo: string | null };
   ref: { ativo: boolean; rotulo: string | null };
+  /** Calculado no servidor: há pelo menos um método direto (Express ou Referência) utilizável por esta conta? `null`/ausente = não se sabe. */
+  metodosDiretosDisponiveis?: boolean | null;
 }
 
 /** «Pagar online» (kursiPay): só aparece quando o servidor o liga E esta conta é elegível. */
@@ -63,6 +65,9 @@ const TEMPO_PEDIDO_MS = 45_000;   // um pedido de criação que passe disto é a
 const MSG_METODO_INDISPONIVEL = 'Este método está indisponível de momento. Tenta outro método.';
 const MSG_REF_EXPIRADA = 'Esta referência expirou. Gera uma nova para pagar.';
 const CODIGOS_INDISPONIVEL = new Set(['metodo_indisponivel', 'pagamento_indisponivel', 'servico_indisponivel']);
+const MSG_DIRETO_INDISPONIVEL_AVISO = 'O pagamento direto está temporariamente indisponível. Podes carregar por transferência.';
+/** O servidor recusou o método direto por inteiro (cobrança direta desligada: 403; fornecedor sem configuração: 503). Falhas passageiras (502, 429, 400…) não contam. */
+const direto403 = (status: number, codigo: unknown): boolean => (status === 403 && codigo === 'metodo_indisponivel') || (status === 503 && codigo === 'servico_indisponivel');
 
 /** Telemóvel angolano: 9 dígitos a começar por 9; aceita «+244», «244» e espaços. Devolve os 9 dígitos ou o motivo de recusa. */
 function lerTelemovel(bruto: string): { ok: true; nove: string } | { ok: false; erro: string } {
@@ -94,6 +99,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   // Dados bancários e disponibilidade dos métodos: vêm do servidor (BD), nunca do código. A referência do pedido é interna (gerada no servidor) e o utilizador já não a vê.
   const [config, setConfig] = useState<TopUpConfig | null>(null);
   const [configErro, setConfigErro] = useState(false);
+  const [diretoRecusado, setDiretoRecusado] = useState(false);   // rede de segurança: o servidor recusou um método direto ao criar o pedido → a transferência manual volta a aparecer
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [pdfName, setPdfName] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,6 +164,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
     const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
     const token = lerLocal('xclusive_token');
     setConfigErro(false);
+    setDiretoRecusado(false);
     setLimitesCarregados(false);
     let porResponder = 3;
     const fim = () => { porResponder -= 1; if (porResponder === 0 && vivo) setLimitesCarregados(true); };
@@ -451,6 +458,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       if (!res.ok) {
         // Já há um pedido igual a aguardar pagamento (ou demasiados): mostra a mensagem E o pedido pendente (Continuar/Cancelar) em vez de um beco sem saída.
         if (res.status === 409 && typeof data.pedidoId === 'number') recarregarKursipay();
+        if (modo !== 'hospedado' && direto403(res.status, data.codigo)) setDiretoRecusado(true);
         throw new Error(data.error || 'Não foi possível criar o pagamento.');
       }
       if (typeof data.topupId !== 'number') throw new Error('Não foi possível criar o pagamento.');
@@ -520,6 +528,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       if (geracao !== spGeracao.current) return;
       if (!res.ok) {
         if (data === null && (res.status === 502 || res.status === 504)) throw new TypeError('sem resposta');   // o pedido pode ter chegado ao servidor: verifica em vez de repetir
+        if (direto403(res.status, data?.codigo)) setDiretoRecusado(true);
         setError(mensagemSp(res.status, data ?? {}, res.headers.get('Retry-After'))); voltar(); return;
       }
       if (!data || typeof data.topupId !== 'number') { setError('Não foi possível criar o pagamento. Tenta de novo.'); voltar(); return; }
@@ -563,6 +572,8 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   }
 
   function handleMethodContinue() {
+    // A transferência manual escondida nunca avança por um estado que ficou escolhido (o servidor diz que há métodos diretos).
+    if (paymentMethod === 'manual' && !mostrarManual) { setError('Escolhe um método de pagamento disponível.'); return; }
     if (paymentMethod === 'kursipay') { if (!kursipay?.hospedado) { setError('Este método não está disponível de momento.'); return; } void handleKursipaySubmit('hospedado'); return; }
     // Cobrança direta kursiPay (chave kursipay_direto_ativo ligada): os cartões «Multicaixa Express» e «Pagamento por Referência» passam a funcionar, sem sair do site.
     // Sellorapay ativa para esta conta: «Multicaixa Express» e «Pagamento por Referência» usam as rotas da Sellorapay.
@@ -584,6 +595,10 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
 
   const diretoKursipay = !!kursipay?.direto;
   const ativoManual = !!config?.manual.disponivel;
+  // Transferência manual: escondida enquanto o servidor diz que há pelo menos um método direto utilizável (e nenhum foi recusado ao criar o pedido). Sem essa certeza (nenhum direto, leitura falhada, ainda a carregar) fica visível: é a rede de segurança.
+  const diretosDisponiveis = config?.metodosDiretosDisponiveis === true && !diretoRecusado;
+  const mostrarManual = !diretosDisponiveis;
+  const avisoDireto = config?.metodosDiretosDisponiveis === false || diretoRecusado;   // só se afirma que o direto falhou quando o servidor o disse
   // Sellorapay: os limites dos métodos automáticos vêm do servidor (mínimo 2 000 Kz configurável, nunca abaixo); a transferência manual mantém os seus 500 Kz.
   const spAtivo = !!sp;
   const spMin = sp?.valorMin ?? 0, spMax = sp?.valorMax ?? 0;
@@ -591,14 +606,18 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
   const razaoSp = (m: 'express' | 'referencia'): string => spBaixo ? `Mínimo ${formatarKz(spMin)}` : spAlto ? `Máximo ${formatarKz(spMax)}` : sp?.metodos?.[m] === false ? 'Indisponível de momento' : '';
   const ativoGpo = spAtivo ? razaoSp('express') === '' : (!!config?.gpo.ativo || diretoKursipay);
   const ativoRef = spAtivo ? razaoSp('referencia') === '' : (!!config?.ref.ativo || diretoKursipay);
-  // Passo do valor: o mais baixo dos mínimos disponíveis (a transferência manual, 500 Kz). Sem manual disponível e com a Sellorapay ativa, vale o mínimo do servidor.
-  const minimoValor = spAtivo && config !== null && !ativoManual ? spMin : MINIMO_MANUAL_KZ;
-  const isAmountValid = selectedAmount >= minimoValor;
-  // Se o método escolhido deixou de estar disponível (valor mudou), volta à transferência manual.
-  useEffect(() => { if (spAtivo && ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef))) setPaymentMethod('manual'); }, [spAtivo, paymentMethod, ativoGpo, ativoRef]);
-
   // Mínimo e máximo do fornecedor ativo (da configuração do servidor): Sellorapay → os seus; kursiPay ligada → os dela; senão a transferência manual (500 Kz).
   const limitesRapidos: [number, number] = spAtivo ? [spMin, spMax > 0 ? spMax : Number.MAX_SAFE_INTEGER] : kursipay?.ativo ? [kursipay.valorMin ?? MINIMO_MANUAL_KZ, kursipay.valorMax ?? 1_000_000] : [MINIMO_MANUAL_KZ, 1_000_000];
+  // Passo do valor: o mais baixo dos mínimos disponíveis (a transferência manual, 500 Kz). Sem manual disponível e com a Sellorapay ativa, vale o mínimo do servidor.
+  const minimoValor = config !== null && !mostrarManual ? limitesRapidos[0] : spAtivo && config !== null && !ativoManual ? spMin : MINIMO_MANUAL_KZ;
+  const isAmountValid = selectedAmount >= minimoValor;
+  // Se o método escolhido deixou de estar disponível (valor mudou) volta à transferência manual; com a transferência escondida, passa ao primeiro método direto disponível (Express, senão Referência).
+  useEffect(() => {
+    const indisponivel = spAtivo && ((paymentMethod === 'gpo' && !ativoGpo) || (paymentMethod === 'ref' && !ativoRef));
+    if (mostrarManual) { if (indisponivel) setPaymentMethod('manual'); return; }
+    if (paymentMethod === 'manual' || indisponivel) { const alvo = ativoGpo ? 'gpo' : ativoRef ? 'ref' : null; if (alvo) setPaymentMethod(alvo); }
+  }, [spAtivo, paymentMethod, ativoGpo, ativoRef, mostrarManual]);
+
   const limitesSp = spAtivo ? `Mínimo ${formatarKz(spMin)}${spMax > 0 ? ` · Máximo ${formatarKz(spMax)}` : ''}` : '';
   /** «Cancelar pedido» (com confirmação): cancelamento local; se o pagamento for confirmado depois, é creditado na mesma. */
   const blocoCancelar = (id: number) => (
@@ -709,7 +728,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               )}
               {spAtivo && selectedAmount >= minimoValor && (spBaixo || spAlto) && (
                 <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="sp-valor-aviso">
-                  {spBaixo ? `O valor mínimo é ${formatarKz(spMin)}.` : `O valor máximo é ${formatarKz(spMax)}.`} Para pagar por Multicaixa escolhe um valor dentro dos limites{ativoManual ? '; a transferência manual aceita este valor' : ''}.
+                  {spBaixo ? `O valor mínimo é ${formatarKz(spMin)}.` : `O valor máximo é ${formatarKz(spMax)}.`} Para pagar por Multicaixa escolhe um valor dentro dos limites{ativoManual && mostrarManual ? '; a transferência manual aceita este valor' : ''}.
                 </p>
               )}
               {selectedAmount > 0 && selectedAmount < minimoValor && (
@@ -740,6 +759,9 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
               {spAtivo && <p className="text-xs text-muted-foreground" data-testid="sp-limites-metodo">Multicaixa Express e Referência: {limitesSp}</p>}
             </DialogHeader>
 
+            {avisoDireto && (
+              <p role="status" className="mb-4 rounded-xl border border-border bg-secondary/50 p-3 text-sm" data-testid="aviso-direto-indisponivel">{MSG_DIRETO_INDISPONIVEL_AVISO}</p>
+            )}
             <div className="space-y-3 mb-6">
               {kursipay?.hospedado && (
                 <button
@@ -818,30 +840,32 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
                 </div>
               </button>
 
-              <button
-                onClick={() => ativoManual && setPaymentMethod('manual')}
-                disabled={!ativoManual}
-                aria-disabled={!ativoManual}
-                data-testid="metodo-manual"
-                className={cn(
-                  "w-full flex items-center gap-4 p-4 rounded-xl border text-left transition-all",
-                  paymentMethod === 'manual'
-                    ? "border-primary bg-primary/5 shadow-none"
-                    : "border-border bg-secondary/30 hover:border-border/80",
-                  !ativoManual && "opacity-60 cursor-not-allowed"
-                )}
-              >
-                <div className={cn("w-10 h-10 rounded-full flex items-center justify-center shrink-0", paymentMethod === 'manual' ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")}>
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div className="flex-1">
-                  <h3 className="font-bold text-sm">Transferência Manual</h3>
-                  <p className="text-xs text-muted-foreground" data-testid="manual-descricao">{ativoManual ? 'Envio de comprovativo (mais lento)' : configErro ? 'Não foi possível carregar os dados. Tenta mais tarde.' : config ? 'Indisponível de momento' : 'A carregar…'}</p>
-                </div>
-                <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center", paymentMethod === 'manual' ? "border-primary bg-primary" : "border-muted")}>
-                  {paymentMethod === 'manual' && <Check className="w-3 h-3 text-primary-foreground" />}
-                </div>
-              </button>
+              {mostrarManual && (
+                <button
+                  onClick={() => ativoManual && setPaymentMethod('manual')}
+                  disabled={!ativoManual}
+                  aria-disabled={!ativoManual}
+                  data-testid="metodo-manual"
+                  className={cn(
+                    "w-full flex items-center gap-4 p-4 rounded-xl border text-left transition-all",
+                    paymentMethod === 'manual'
+                      ? "border-primary bg-primary/5 shadow-none"
+                      : "border-border bg-secondary/30 hover:border-border/80",
+                    !ativoManual && "opacity-60 cursor-not-allowed"
+                  )}
+                >
+                  <div className={cn("w-10 h-10 rounded-full flex items-center justify-center shrink-0", paymentMethod === 'manual' ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")}>
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div className="flex-1">
+                    <h3 className="font-bold text-sm">Transferência Manual</h3>
+                    <p className="text-xs text-muted-foreground" data-testid="manual-descricao">{ativoManual ? 'Envio de comprovativo (mais lento)' : configErro ? 'Não foi possível carregar os dados. Tenta mais tarde.' : config ? 'Indisponível de momento' : 'A carregar…'}</p>
+                  </div>
+                  <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center", paymentMethod === 'manual' ? "border-primary bg-primary" : "border-muted")}>
+                    {paymentMethod === 'manual' && <Check className="w-3 h-3 text-primary-foreground" />}
+                  </div>
+                </button>
+              )}
             </div>
 
             {error && (
