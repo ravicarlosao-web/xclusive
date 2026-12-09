@@ -124,7 +124,7 @@ export async function criarCarregamentoSellorapay(cfg: ConfigSellorapay, userId:
           desdeUltimo: sql<number>`coalesce(extract(epoch from (now() - max(${topupRequestsTable.criadoEm}))), 1e9)::float`,
           desdePrimeiro: sql<number>`coalesce(extract(epoch from (now() - min(${topupRequestsTable.criadoEm}))), 0)::float`,
         }).from(topupRequestsTable).where(and(eq(topupRequestsTable.userId, userId), eq(topupRequestsTable.paymentMethod, "sellorapay"), sql`${topupRequestsTable.criadoEm} > now() - interval '1 hour'`));
-        if (lim.n >= MAX_POR_HORA) { const r = Math.max(1, Math.ceil(3600 - lim.desdePrimeiro)); return { erro: erro(429, "limite_hora", `Atingiste o limite de ${MAX_POR_HORA} carregamentos por hora. Tenta mais tarde ou usa a transferência bancária.`, r) }; }
+        if (lim.n >= MAX_POR_HORA) { const r = Math.max(1, Math.ceil(3600 - lim.desdePrimeiro)); return { erro: erro(429, "limite_hora", `Atingiste o limite de ${MAX_POR_HORA} carregamentos por hora. Tenta mais tarde.`, r) }; }
         if (lim.desdeUltimo < INTERVALO_MIN_S) { const r = Math.max(1, Math.ceil(INTERVALO_MIN_S - lim.desdeUltimo)); return { erro: erro(429, "intervalo_minimo", `Aguarda ${r} segundos antes de fazeres outro carregamento.`, r) }; }
         // No máximo UM pedido «em verificação» por utilizador (um pedido a que o fornecedor respondeu 429 não conta: nada foi aceite).
         const [verif] = await tx.select({ n: sql<number>`count(*)::int` }).from(pagamentosExternosTable).where(and(eq(pagamentosExternosTable.fornecedor, "sellorapay"), eq(pagamentosExternosTable.userId, userId), eq(pagamentosExternosTable.estado, "a_criar"),
@@ -179,7 +179,7 @@ export async function criarCarregamentoSellorapay(cfg: ConfigSellorapay, userId:
     else if (estado !== "pending") await aplicarConfirmado(provedorSellorapay, normalizarSellorapay(resposta));
   } catch (err) { logger.warn({ codigo: "sellorapay_estado_final_adiado", topupId, erro: erroSeguro(err) }, "Sellorapay: o estado final fica para o varredor"); }
   // O processador recusou logo (status «failed» na resposta, com failure_message): o utilizador é avisado já.
-  if (estado === "failed" || estado === "expired") return erro(422, "pagamento_recusado", "O pagamento foi recusado. Confirma o número e a tua conta Multicaixa Express e tenta outra vez, ou usa a transferência bancária.");
+  if (estado === "failed" || estado === "expired") return erro(422, "pagamento_recusado", "O pagamento foi recusado. Confirma o número e a tua conta Multicaixa Express e tenta outra vez.");
   return { ok: true, topupId, metodo, valor, emVerificacao: false, ...(resposta.entidade ? { entidade: resposta.entidade } : {}), ...(resposta.referenciaMulticaixa ? { referencia: resposta.referenciaMulticaixa } : {}),
     ...(resposta.validaAte ? { validaAte: resposta.validaAte.toISOString() } : {}), aGerarReferencia: metodo === "reference" && !resposta.entidade };
 }
@@ -201,8 +201,8 @@ async function tratarErroCriacao(e: unknown, c: { topupId: number; valor: number
     });
     // 401/403 (gateway_disabled, account_not_authorized, integration_suspended) e 400 invalid_request (a nossa Idempotency-Key): problema NOSSO ou da conta: mensagem neutra ao utilizador e alerta aos administradores.
     if (k.contaIndisponivel || k.http === 400) { await alertar(`Sellorapay: o pedido #${c.topupId} foi recusado com ${k.http} (${k.codigo}): confirma a chave SELLORAPAY_SECRET_KEY, a conta e a integração na Sellorapay.`, c.topupId); return erro(503, "pagamento_indisponivel", MSG_INDISPONIVEL); }
-    if (k.http === 422 && k.codigo === "invalid_request") return erro(422, "metodo_indisponivel", "Este método de pagamento não está disponível de momento. Tenta o outro método ou usa a transferência bancária.");
-    return erro(422, "dados_invalidos", "Não foi possível criar o pagamento com estes dados. Confirma o valor e o número e tenta outra vez, ou usa a transferência bancária.");
+    if (k.http === 422 && k.codigo === "invalid_request") return erro(422, "metodo_indisponivel", "Este método de pagamento não está disponível de momento. Tenta o outro método.");
+    return erro(422, "dados_invalidos", "Não foi possível criar o pagamento com estes dados. Confirma o valor e o número e tenta outra vez.");
   }
   // 409 idempotency_conflict também significa «pedido igual ainda em processamento»: nunca é uma falha; fica «em verificação» e o varredor consulta.
   // Em dúvida (rede, timeout, 5xx, resposta ilegível, 409): o pagamento pode existir. Fica «em verificação»; o varredor liga-o pela referência.

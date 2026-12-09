@@ -142,9 +142,9 @@ export async function criarCarregamentoKursipay(cfg: ConfigKursipay, userId: num
     const lim = tentarLimitesDiretos(userId, telefone);
     if (lim) {
       logger.warn({ codigo: "kursipay_limite_direto", motivo: lim.motivo, userId, retryAfterS: lim.retryAfterS }, "kursiPay: cobrança direta recusada por limite");
-      const msg = lim.motivo === "utilizador_hora" ? `Atingiste o limite de ${MAX_DIRETOS_HORA} pagamentos diretos por hora. Tenta mais tarde ou usa a transferência bancária.`
+      const msg = lim.motivo === "utilizador_hora" ? `Atingiste o limite de ${MAX_DIRETOS_HORA} pagamentos diretos por hora. Tenta mais tarde.`
         : lim.motivo === "telefone_cooldown" ? `Já enviámos um pedido para este número há instantes. Aguarda ${lim.retryAfterS} segundos antes de tentar de novo.`
-        : "Este número já recebeu pedidos a mais na última hora. Tenta mais tarde ou usa a transferência bancária.";
+        : "Este número já recebeu pedidos a mais na última hora. Tenta mais tarde.";
       return { ok: false, erro: { http: 429, codigo: lim.motivo === "utilizador_hora" ? "limite_diretos" : "telefone_em_espera", mensagem: msg, retryAfterS: lim.retryAfterS } };
     }
   }
