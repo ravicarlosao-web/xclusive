@@ -1175,19 +1175,19 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             </div>
             {kursipayVerificacao ? (
               <>
-                <h2 className="text-2xl font-bold mb-2" data-testid="kursipay-em-verificacao">A confirmar o teu pedido</h2>
+                <DialogTitle className="text-2xl font-bold mb-2" data-testid="kursipay-em-verificacao">A confirmar o teu pedido</DialogTitle>
                 <p className="text-muted-foreground mb-6" data-testid="kursipay-em-verificacao-texto">{MSG_EM_VERIFICACAO}</p>
               </>
             ) : !kursipayPendente ? (
               <>
-                <h2 className="text-2xl font-bold mb-2">Aprova no teu telemóvel</h2>
+                <DialogTitle className="text-2xl font-bold mb-2">Aprova no teu telemóvel</DialogTitle>
                 <p className="text-muted-foreground mb-6">
                   Enviámos um pedido de {selectedAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz para o teu Multicaixa Express. Abre a app e aprova o pagamento. O saldo é creditado automaticamente e este ecrã atualiza-se sozinho.
                 </p>
               </>
             ) : (
               <>
-                <h2 className="text-2xl font-bold mb-2" data-testid="kursipay-ainda-pendente">Ainda pendente</h2>
+                <DialogTitle className="text-2xl font-bold mb-2" data-testid="kursipay-ainda-pendente">Ainda pendente</DialogTitle>
                 <p className="text-muted-foreground mb-6">
                   Ainda não recebemos a tua aprovação. Se já aprovaste, o saldo é creditado automaticamente assim que o pagamento for confirmado. Se não recebeste o pedido, fecha e tenta de novo.
                 </p>
@@ -1204,7 +1204,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-5">
               <CreditCard className="w-10 h-10 text-primary animate-pulse" />
             </div>
-            <h2 className="text-2xl font-bold mb-2">{kursipayVerificacao && !kursipayUrl ? 'A confirmar o teu pedido' : 'A aguardar o pagamento'}</h2>
+            <DialogTitle className="text-2xl font-bold mb-2">{kursipayVerificacao && !kursipayUrl ? 'A confirmar o teu pedido' : 'A aguardar o pagamento'}</DialogTitle>
             <p className="text-muted-foreground mb-6" data-testid={kursipayVerificacao && !kursipayUrl ? 'kursipay-em-verificacao-texto' : undefined}>
               {kursipayVerificacao && !kursipayUrl
                 ? MSG_EM_VERIFICACAO
@@ -1287,7 +1287,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
         {step === 'kursipay_cancelado' && (
           <div className="p-8 flex flex-col items-center text-center" data-testid="kursipay-cancelado">
             <div className="w-20 h-20 rounded-full bg-secondary border border-border flex items-center justify-center mb-5"><XCircle className="w-10 h-10 text-muted-foreground" aria-hidden="true" /></div>
-            <h2 className="text-2xl font-bold mb-2">{kpCanceladoPeloUtilizador ? 'Pedido cancelado' : 'Pedido não concluído'}</h2>
+            <DialogTitle className="text-2xl font-bold mb-2">{kpCanceladoPeloUtilizador ? 'Pedido cancelado' : 'Pedido não concluído'}</DialogTitle>
             <p className="text-muted-foreground mb-6">O pedido foi cancelado. Se já tiveres pago, o saldo é creditado automaticamente na mesma, assim que o pagamento for confirmado.</p>
             <Button className="w-full h-12 mb-3 font-bold rounded-xl" data-testid="kp-novo" onClick={handleReset}>Fazer outro carregamento</Button>
             <Button variant="outline" className="w-full rounded-xl" onClick={handleClose}>Fechar</Button>
@@ -1311,7 +1311,7 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
             <div className="w-20 h-20 rounded-full bg-green-500/15 border border-green-500/30 flex items-center justify-center mb-5">
               <CheckCircle2 className="w-10 h-10 text-green-500" />
             </div>
-            <h2 className="text-2xl font-bold mb-2">Pagamento confirmado</h2>
+            <DialogTitle className="text-2xl font-bold mb-2">Pagamento confirmado</DialogTitle>
             <p className="text-muted-foreground mb-6">O saldo já está na tua carteira.</p>
             <Button className="w-full h-12 font-bold rounded-xl" onClick={handleClose}>Concluir</Button>
           </div>
