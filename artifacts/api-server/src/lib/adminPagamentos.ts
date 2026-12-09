@@ -15,7 +15,8 @@ import {
   db, platformSettingsTable, pagamentoEventosTable, kursipayEventosTable, kursipayPagamentosTable, auditLogTable, usersTable, topupRequestsTable, pagamentosExternosTable,
 } from "@workspace/db";
 import { lerConfigSellorapay, obterMetodosSellorapay, obterPagamentoSellorapay, listarPagamentosPorReferencia, SellorapayErro, type PagamentoSellorapay } from "./sellorapay";
-import { lerConfigKursipay } from "./kursipay";
+import { lerConfigKursipay, obterPagamento as obterPagamentoKursipay, procurarPorReferencia as procurarKursipayPorReferencia, KursipayErro, type PagamentoKursipay } from "./kursipay";
+import { ESTADO_REJEITADO_ADMIN, ACAO_REVISAO, lerComissaoKursipay } from "./kursipayCredito";
 import { creditarCarregamento } from "./creditarCarregamento";
 import { notificarSistema } from "./takedown";
 import {
@@ -267,24 +268,36 @@ const MOTIVOS_TEXTO: Record<string, string> = {
   livemode_falso: "O fornecedor não garante que o pagamento é real (não é «livemode»).",
   moeda_diferente: "A moeda do pagamento não é AOA.",
   resposta_incoerente: "A resposta do fornecedor à criação não coincidiu com o pedido.",
+  // kursiPay (o motivo vem da auditoria «kursipay_revisao» ou do registo do evento de webhook)
+  sem_id_registado: "A criação do pedido ficou ambígua e o id da kursiPay nunca foi registado (o pagamento existe na kursiPay).",
+  pedido_desconhecido: "Pagamento confirmado na kursiPay sem nenhum pedido nosso que corresponda.",
+  ambiente_diferente: "O pagamento não é do ambiente do servidor (por exemplo, é de testes).",
+  id_diferente: "A kursiPay tem outro pagamento ligado ao mesmo carregamento.",
+  sandbox_fora_da_lista: "Pagamento de testes de uma conta que não está na lista de testes.",
 };
 export const textoMotivo = (m: string | null): string => (m ? (MOTIVOS_TEXTO[m] ?? "Pagamento a rever manualmente.") : "Pagamento a rever manualmente.");
 const NOTA_KURSIPAY = "Decidir pelo procedimento documentado (docs/deploy/kursipay.md).";
+
+const MOTIVO_KURSIPAY_SQL = sql<string | null>`coalesce(
+  (select a.details->>'motivo' from audit_log a where a.action = ${ACAO_REVISAO} and a.target_type = 'topup' and a.target_id = ${topupRequestsTable.id} order by a.id desc limit 1),
+  (select regexp_replace(e.resultado, '^revisao_', '') from kursipay_eventos e where e.kursipay_pagamento_id = ${kursipayPagamentosTable.kursipayId} and e.resultado like 'revisao\_%' order by e.recebido_em desc limit 1))`;
 
 export async function listarARever(page: number, limit: number) {
   const where = and(eq(topupRequestsTable.status, "revisao_manual"), inArray(topupRequestsTable.paymentMethod, [...FORNECEDORES]));
   const linhas = await db.select({
     id: topupRequestsTable.id, fornecedor: topupRequestsTable.paymentMethod, userId: topupRequestsTable.userId, username: usersTable.username, valor: topupRequestsTable.amount, referencia: topupRequestsTable.reference,
     criadoEm: topupRequestsTable.criadoEm, processadoEm: topupRequestsTable.processadoEm, motivo: pagamentosExternosTable.motivoRevisao, idExterno: pagamentosExternosTable.idExterno,
+    motivoKursipay: MOTIVO_KURSIPAY_SQL, idKursipay: kursipayPagamentosTable.kursipayId,
   }).from(topupRequestsTable).innerJoin(usersTable, eq(topupRequestsTable.userId, usersTable.id)).leftJoin(pagamentosExternosTable, eq(pagamentosExternosTable.topupRequestId, topupRequestsTable.id))
+    .leftJoin(kursipayPagamentosTable, eq(kursipayPagamentosTable.topupRequestId, topupRequestsTable.id))
     .where(where).orderBy(desc(topupRequestsTable.processadoEm), desc(topupRequestsTable.id)).limit(limit).offset((page - 1) * limit);
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(topupRequestsTable).where(where);
-  return { data: linhas.map((l) => ({
-    id: l.id, fornecedor: l.fornecedor, userId: l.userId, username: l.username, valor: Number(l.valor), referencia: l.referencia, motivo: l.fornecedor === "sellorapay" ? (l.motivo ?? null) : null,
-    motivoTexto: l.fornecedor === "sellorapay" ? textoMotivo(l.motivo) : "Pagamento a rever manualmente.", idExterno: l.idExterno ?? null,
+  return { data: linhas.map((l) => { const motivo = l.fornecedor === "sellorapay" ? (l.motivo ?? null) : (l.motivoKursipay ?? null); return {
+    id: l.id, fornecedor: l.fornecedor, userId: l.userId, username: l.username, valor: Number(l.valor), referencia: l.referencia, motivo,
+    motivoTexto: textoMotivo(motivo), idExterno: l.fornecedor === "sellorapay" ? (l.idExterno ?? null) : (l.idKursipay ?? null),
     criadoEm: l.criadoEm.toISOString(), emRevisaoDesde: l.processadoEm?.toISOString() ?? null,
-    podeDecidir: l.fornecedor === "sellorapay", nota: l.fornecedor === "sellorapay" ? null : NOTA_KURSIPAY,
-  })), total: n, page, limit, hasMore: (page - 1) * limit + linhas.length < n };
+    podeDecidir: true, nota: null,
+  }; }), total: n, page, limit, hasMore: (page - 1) * limit + linhas.length < n };
 }
 
 interface Registo { id: number; userId: number; username: string; contaAtiva: boolean; valor: number; referencia: string; status: string; fornecedor: string; criadoEm: Date; processadoEm: Date | null;
@@ -332,6 +345,7 @@ export function compararComFornecedor(reg: Registo, p: PagamentoSellorapay) {
 }
 
 export async function detalheARever(topupId: number) {
+  if ((await fornecedorDoPedido(topupId)) === "kursipay") return detalheKursipay(topupId);
   const reg = await lerRegisto(db, topupId);
   if (!reg || !(FORNECEDORES as readonly string[]).includes(reg.fornecedor)) return null;
   const nosso = { id: reg.id, fornecedor: reg.fornecedor, userId: reg.userId, username: reg.username, contaAtiva: reg.contaAtiva, valor: reg.valor, referencia: reg.referencia, status: reg.status, estadoLocal: reg.estadoLocal,
@@ -377,6 +391,7 @@ async function verificarElegivel(topupId: number, adminId: number): Promise<Regi
 /** «Creditar»: volta a consultar a Sellorapay (só avança com «completed» e dados coincidentes) e credita UMA vez pela reclamação atómica. */
 export async function creditarRevisao(adminId: number, ip: string | null, topupId: number, justificacao: unknown) {
   const texto = validarJustificacao(justificacao);
+  if ((await fornecedorDoPedido(topupId)) === "kursipay") return creditarRevisaoKursipay(adminId, ip, topupId, texto);
   const reg = await verificarElegivel(topupId, adminId);
   const c = await consultarSellorapay(reg);
   if (!c.ok) throw new ErroPagamentos(502, "consulta_falhou", c.mensagem);
@@ -401,6 +416,7 @@ export async function creditarRevisao(adminId: number, ip: string | null, topupI
 /** «Rejeitar»: só para itens ainda em revisão (nunca desfaz um crédito já feito). */
 export async function rejeitarRevisao(adminId: number, ip: string | null, topupId: number, justificacao: unknown) {
   const texto = validarJustificacao(justificacao);
+  if ((await fornecedorDoPedido(topupId)) === "kursipay") return rejeitarRevisaoKursipay(adminId, ip, topupId, texto);
   await verificarElegivel(topupId, adminId);
   return db.transaction(async (tx) => {
     const [pedido] = await tx.select({ userId: topupRequestsTable.userId, amount: topupRequestsTable.amount }).from(topupRequestsTable).where(eq(topupRequestsTable.id, topupId)).for("update").limit(1);
@@ -408,6 +424,133 @@ export async function rejeitarRevisao(adminId: number, ip: string | null, topupI
       .where(and(eq(topupRequestsTable.id, topupId), eq(topupRequestsTable.status, "revisao_manual"), eq(topupRequestsTable.paymentMethod, "sellorapay"))).returning({ userId: topupRequestsTable.userId, amount: topupRequestsTable.amount });
     if (!r || !pedido) throw new ErroPagamentos(409, "ja_tratado", "Este carregamento já foi tratado (nada foi alterado).");
     await auditar(tx, adminId, ip, ACAO_REJEITAR, "topup", topupId, { fornecedor: "sellorapay", valor: Number(r.amount), userId: r.userId, justificacao: texto });
+    await notificarSistema(tx, r.userId, `O teu pedido de carregamento de ${kz(Number(r.amount))} foi analisado e não foi creditado.`);
+    return { rejeitado: true as const, topupId };
+  });
+}
+
+// ── «A rever» da kursiPay (PR 12) ─────────────────────────────────────────────────────────────────────────────────
+// Mesmo padrão da Sellorapay: só o superadmin decide, com justificação; «Creditar» reconfirma por GET que está pago e credita UMA vez pela reclamação atómica; «Rejeitar» é decisão final.
+// O motivo da revisão vem da auditoria (não há coluna: sem migração).
+async function fornecedorDoPedido(topupId: number): Promise<string | null> {
+  const [r] = await db.select({ f: topupRequestsTable.paymentMethod }).from(topupRequestsTable).where(eq(topupRequestsTable.id, topupId)).limit(1);
+  return r?.f ?? null;
+}
+
+interface RegistoKp { id: number; userId: number; username: string; contaAtiva: boolean; valor: number; referencia: string; status: string; criadoEm: Date; processadoEm: Date | null;
+  kursipayId: string | null; estadoLocal: string; valorCentimos: number; ambiente: string; modo: string; metodo: string | null }
+async function lerRegistoKursipay(q: Q, topupId: number): Promise<RegistoKp | null> {
+  const [r] = await q.select({ id: topupRequestsTable.id, userId: topupRequestsTable.userId, username: usersTable.username, contaAtiva: usersTable.ativo, valor: topupRequestsTable.amount, referencia: topupRequestsTable.reference,
+    status: topupRequestsTable.status, criadoEm: topupRequestsTable.criadoEm, processadoEm: topupRequestsTable.processadoEm, kursipayId: kursipayPagamentosTable.kursipayId, estadoLocal: sql<string>`coalesce(${kursipayPagamentosTable.estado}, 'sem_registo')`,
+    valorCentimos: sql<number>`coalesce(${kursipayPagamentosTable.valorCentimos}, round(${topupRequestsTable.amount} * 100))::bigint`, ambiente: sql<string>`coalesce(${kursipayPagamentosTable.ambiente}, 'production')`, modo: sql<string>`coalesce(${kursipayPagamentosTable.modo}, 'hospedado')`, metodo: kursipayPagamentosTable.metodo })
+    .from(topupRequestsTable).innerJoin(usersTable, eq(topupRequestsTable.userId, usersTable.id)).leftJoin(kursipayPagamentosTable, eq(kursipayPagamentosTable.topupRequestId, topupRequestsTable.id))
+    .where(and(eq(topupRequestsTable.id, topupId), eq(topupRequestsTable.paymentMethod, "kursipay"))).limit(1);
+  return r ? { ...r, valor: Number(r.valor), valorCentimos: Number(r.valorCentimos) } : null;
+}
+async function motivoKursipay(topupId: number, kursipayId: string | null): Promise<string | null> {
+  const [a] = await db.select({ m: sql<string | null>`details->>'motivo'` }).from(auditLogTable).where(and(eq(auditLogTable.action, ACAO_REVISAO), eq(auditLogTable.targetType, "topup"), eq(auditLogTable.targetId, topupId))).orderBy(desc(auditLogTable.id)).limit(1);
+  if (a?.m) return a.m;
+  if (!kursipayId) return null;
+  const [e] = await db.select({ r: kursipayEventosTable.resultado }).from(kursipayEventosTable).where(and(eq(kursipayEventosTable.kursipayPagamentoId, kursipayId), sql`${kursipayEventosTable.resultado} like 'revisao\_%'`)).orderBy(desc(kursipayEventosTable.recebidoEm)).limit(1);
+  return e ? e.r.replace(/^revisao_/, "") : null;
+}
+
+export type ConsultaKursipay = { ok: true; pagamento: PagamentoKursipay } | { ok: false; codigo: string; mensagem: string };
+/** Consulta de LEITURA à kursiPay: GET /payments/{id}; sem id gravado, procura pela nossa referência nos pagamentos mais recentes. */
+export async function consultarKursipay(reg: Pick<RegistoKp, "kursipayId" | "referencia" | "criadoEm">): Promise<ConsultaKursipay> {
+  const cfg = lerConfigKursipay();
+  if (!cfg) return { ok: false, codigo: "sem_configuracao", mensagem: "Faltam a chave e/ou o segredo do webhook da kursiPay no servidor." };
+  try {
+    if (reg.kursipayId) return { ok: true, pagamento: await obterPagamentoKursipay(cfg, reg.kursipayId) };
+    const p = await procurarKursipayPorReferencia(cfg, reg.referencia, reg.criadoEm);
+    return p ? { ok: true, pagamento: p } : { ok: false, codigo: "sem_pagamento", mensagem: "A kursiPay não tem nenhum pagamento com a nossa referência (nas páginas mais recentes)." };
+  } catch (e) {
+    const k = e instanceof KursipayErro ? e : null;
+    return { ok: false, codigo: "consulta_falhou", mensagem: k?.http === 404 ? "A kursiPay não encontrou este pagamento." : "Não foi possível consultar a kursiPay agora. Tenta de novo dentro de instantes." };
+  }
+}
+
+/** A regra de «Creditar» na kursiPay: «paid», MESMA referência, MESMO valor, moeda AOA, ambiente de PRODUÇÃO (o do servidor) e (se houver) o mesmo id ligado ao carregamento. */
+export function avaliarCreditoKursipay(reg: Pick<RegistoKp, "valor" | "referencia" | "kursipayId" | "status" | "valorCentimos">, p: PagamentoKursipay, ambienteServidor: string): { podeCreditar: boolean; motivoNaoCreditar: string | null } {
+  const nao = (m: string) => ({ podeCreditar: false, motivoNaoCreditar: m });
+  if (reg.status !== "revisao_manual") return nao("Este carregamento já não está em revisão.");
+  if (p.status !== "paid") return nao(`A kursiPay não confirma o pagamento como pago (estado atual: ${p.status}).`);
+  if (p.environment !== ambienteServidor) return nao(`O pagamento é do ambiente «${p.environment}» e o servidor está em «${ambienteServidor}»: não se credita.`);
+  if (ambienteServidor !== "production") return nao("O ambiente não é de produção: não se credita dinheiro de testes por esta via.");
+  if (p.amount.currency !== "AOA") return nao("A moeda do pagamento não é AOA.");
+  if (p.externalReference !== reg.referencia) return nao("A referência devolvida pela kursiPay não coincide com a nossa.");
+  if (p.amount.amount !== reg.valorCentimos) return nao(`O valor pago na kursiPay (${(p.amount.amount / 100).toLocaleString("pt-PT")} Kz) não coincide com o do carregamento (${reg.valor.toLocaleString("pt-PT")} Kz): trata-se à mão (ajuste de saldo auditado).`);
+  if (reg.kursipayId !== null && reg.kursipayId !== p.id) return nao("O pagamento da kursiPay não é o que está ligado a este carregamento.");
+  return { podeCreditar: true, motivoNaoCreditar: null };
+}
+
+async function detalheKursipay(topupId: number) {
+  const reg = await lerRegistoKursipay(db, topupId);
+  if (!reg) return null;
+  const motivo = await motivoKursipay(topupId, reg.kursipayId);
+  const nosso = { id: reg.id, fornecedor: "kursipay", userId: reg.userId, username: reg.username, contaAtiva: reg.contaAtiva, valor: reg.valor, referencia: reg.referencia, status: reg.status, estadoLocal: reg.estadoLocal,
+    motivo, motivoTexto: textoMotivo(motivo), idExterno: reg.kursipayId, criadoEm: reg.criadoEm.toISOString(), emRevisaoDesde: reg.processadoEm?.toISOString() ?? null };
+  const decidivel = reg.status === "revisao_manual";
+  const c = await consultarKursipay(reg);
+  if (!c.ok) return { nosso, podeDecidir: decidivel, nota: null, consulta: { ok: false as const, codigo: c.codigo, mensagem: c.mensagem }, podeCreditar: false, motivoNaoCreditar: c.mensagem };
+  const p = c.pagamento, cfg = lerConfigKursipay();
+  const diferencas: Diferenca[] = [
+    { campo: "Estado", nosso: reg.estadoLocal, fornecedor: p.status, igual: null },
+    { campo: "Valor (Kz)", nosso: reg.valor, fornecedor: p.amount.amount / 100, igual: p.amount.amount === reg.valorCentimos },
+    { campo: "Referência", nosso: reg.referencia, fornecedor: p.externalReference ?? null, igual: p.externalReference === reg.referencia },
+    { campo: "Ambiente", nosso: cfg?.ambiente ?? reg.ambiente, fornecedor: p.environment, igual: p.environment === (cfg?.ambiente ?? reg.ambiente) },
+    { campo: "Moeda", nosso: "AOA", fornecedor: p.amount.currency, igual: p.amount.currency === "AOA" },
+    { campo: "Identificador no fornecedor", nosso: reg.kursipayId, fornecedor: p.id, igual: reg.kursipayId === null ? null : reg.kursipayId === p.id },
+  ];
+  const fee = lerComissaoKursipay(p);
+  return { nosso, podeDecidir: decidivel, nota: null,
+    consulta: { ok: true as const, diferencas, fornecedor: { estado: p.status, valor: p.amount.amount / 100, referencia: p.externalReference ?? null, moeda: p.amount.currency, livemode: p.environment === "production", metodo: p.method ?? null,
+      fee: fee.taxaFee === null ? null : Number(fee.taxaFee), net: fee.valorNet === null ? null : Number(fee.valorNet), feePercent: fee.taxaPercent === null ? null : Number(fee.taxaPercent) } },
+    ...avaliarCreditoKursipay(reg, p, cfg?.ambiente ?? reg.ambiente) };
+}
+
+async function verificarElegivelKursipay(topupId: number, adminId: number): Promise<RegistoKp> {
+  const reg = await lerRegistoKursipay(db, topupId);
+  if (!reg) throw new ErroPagamentos(404, "nao_encontrado", "Carregamento não encontrado ou não é da kursiPay.");
+  if (reg.userId === adminId) throw new ErroPagamentos(403, "proprio_pedido", "Não podes decidir o teu próprio carregamento.");
+  if (reg.status !== "revisao_manual") throw new ErroPagamentos(409, "ja_tratado", "Este carregamento já não está em revisão (já foi tratado).");
+  return reg;
+}
+
+/** «Creditar» (kursiPay): reconfirma por GET (só avança com «paid» e dados coincidentes, em produção) e credita UMA vez (reclamação atómica; duplo clique e corrida com o webhook seguros). */
+async function creditarRevisaoKursipay(adminId: number, ip: string | null, topupId: number, texto: string) {
+  const reg = await verificarElegivelKursipay(topupId, adminId);
+  const cfg = lerConfigKursipay();
+  if (!cfg) throw new ErroPagamentos(503, "sem_configuracao", "Faltam a chave e/ou o segredo do webhook da kursiPay no servidor.");
+  const c = await consultarKursipay(reg);
+  if (!c.ok) throw new ErroPagamentos(502, "consulta_falhou", c.mensagem);
+  const av = avaliarCreditoKursipay(reg, c.pagamento, cfg.ambiente);
+  if (!av.podeCreditar) throw new ErroPagamentos(409, "nao_confirmado", av.motivoNaoCreditar ?? "A kursiPay não confirma este pagamento.");
+  const p = c.pagamento, taxa = lerComissaoKursipay(p), motivo = await motivoKursipay(topupId, reg.kursipayId);
+  return db.transaction(async (tx) => {
+    const credito = await creditarCarregamento(tx, { topupId, estadosEmCurso: ["revisao_manual"], notaCreditado: `Creditado após revisão manual (${texto.slice(0, 200)}).`, notaContaInativa: "Conta inativa: NÃO creditado. Tratar manualmente." });
+    if (credito.estado === "ja_processado") throw new ErroPagamentos(409, "ja_tratado", "Este carregamento já foi tratado por outra via (não foi creditado outra vez).");
+    if (credito.estado === "revisao_manual") throw new ErroPagamentos(409, "conta_inativa", "A conta do utilizador está inativa: reativa-a antes de creditar.");
+    const agora = new Date();
+    await tx.update(kursipayPagamentosTable).set({ estado: "paid", kursipayId: p.id, pagoEm: agora, atualizadoEm: agora }).where(and(eq(kursipayPagamentosTable.topupRequestId, topupId), sql`(${kursipayPagamentosTable.kursipayId} IS NULL OR ${kursipayPagamentosTable.kursipayId} = ${p.id})`));
+    await tx.update(topupRequestsTable).set({ fornecedor: "kursipay", ...(taxa.taxaFee !== null ? { taxaFee: taxa.taxaFee } : {}), ...(taxa.valorNet !== null ? { valorNet: taxa.valorNet } : {}), ...(taxa.taxaPercent !== null ? { taxaPercent: taxa.taxaPercent } : {}) }).where(eq(topupRequestsTable.id, topupId));
+    await auditar(tx, adminId, ip, ACAO_CREDITAR, "topup", topupId, { fornecedor: "kursipay", idExterno: p.id, valor: credito.valor, userId: credito.userId, motivoRevisao: motivo, justificacao: texto,
+      before: { saldo: credito.saldoAntes }, after: { saldo: credito.saldoDepois } });
+    await notificarSistema(tx, credito.userId, `O teu carregamento de ${kz(credito.valor)} foi creditado. O saldo já está na tua carteira.`);
+    return { creditado: true as const, topupId, valor: credito.valor, saldoAntes: credito.saldoAntes, saldoDepois: credito.saldoDepois };
+  });
+}
+
+/** «Rejeitar» (kursiPay): só para itens ainda em revisão; decisão FINAL (o pagamento fica «rejeitado_admin»: nem o webhook nem o varredor o voltam a creditar). Nunca desfaz um crédito. */
+async function rejeitarRevisaoKursipay(adminId: number, ip: string | null, topupId: number, texto: string) {
+  await verificarElegivelKursipay(topupId, adminId);
+  return db.transaction(async (tx) => {
+    await tx.select({ id: topupRequestsTable.id }).from(topupRequestsTable).where(eq(topupRequestsTable.id, topupId)).for("update");
+    const [r] = await tx.update(topupRequestsTable).set({ status: "rejeitado", processadoPor: adminId, processadoEm: new Date(), notas: `Rejeitado após revisão manual: ${texto.slice(0, 300)}` })
+      .where(and(eq(topupRequestsTable.id, topupId), eq(topupRequestsTable.status, "revisao_manual"), eq(topupRequestsTable.paymentMethod, "kursipay"))).returning({ userId: topupRequestsTable.userId, amount: topupRequestsTable.amount });
+    if (!r) throw new ErroPagamentos(409, "ja_tratado", "Este carregamento já foi tratado (nada foi alterado).");
+    await tx.update(kursipayPagamentosTable).set({ estado: ESTADO_REJEITADO_ADMIN, atualizadoEm: new Date() }).where(eq(kursipayPagamentosTable.topupRequestId, topupId));
+    await auditar(tx, adminId, ip, ACAO_REJEITAR, "topup", topupId, { fornecedor: "kursipay", valor: Number(r.amount), userId: r.userId, justificacao: texto });
     await notificarSistema(tx, r.userId, `O teu pedido de carregamento de ${kz(Number(r.amount))} foi analisado e não foi creditado.`);
     return { rejeitado: true as const, topupId };
   });

@@ -96,7 +96,9 @@ export const EnvelopeSchema = z.object({
 }).passthrough();
 export type EnvelopeKursipay = z.infer<typeof EnvelopeSchema>;
 
-// ── Cliente HTTP (15 s; no máximo UMA repetição, com a mesma Idempotency-Key) ───────────────────────────────────
+// ── Cliente HTTP (15 s; leituras: no máximo UMA repetição; CRIAÇÃO: nunca se repete sozinha) ───────────────────────────────────
+// PR 12: uma repetição automática de POST /payments depois de um tempo limite reutilizava a mesma Idempotency-Key enquanto o primeiro pedido ainda corria na kursiPay → 409. Agora a criação faz UMA só tentativa;
+// se a resposta não chegar, o pedido fica «em verificação» e resolve-se por webhook (payment.created/paid, ligando pela referência), por consulta e pelo varredor.
 export class KursipayErro extends Error {
   /** `http` = estado HTTP devolvido pela kursiPay (0 = sem resposta); `campos` = NOMES dos campos em falta ou inválidos (nunca valores). */
   constructor(public readonly codigo: string, public readonly http: number, public readonly retryAfterS?: number, public readonly campos?: string[]) { super(`kursiPay: ${codigo}`); this.name = "KursipayErro"; }
@@ -105,9 +107,10 @@ export class KursipayErro extends Error {
 /** Nomes dos campos que o esquema recusou (ex.: «amount.currency»), sem valores. */
 const camposInvalidos = (e: z.ZodError): string[] => [...new Set(e.issues.map((i) => i.path.join(".") || "(raiz)"))].slice(0, 10);
 
-async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: string, opc: { corpo?: unknown; idempotencyKey?: string } = {}): Promise<{ json: unknown; http: number }> {
+async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: string, opc: { corpo?: unknown; idempotencyKey?: string; semRepeticao?: boolean } = {}): Promise<{ json: unknown; http: number }> {
   let ultimo: unknown;
-  for (let tentativa = 0; tentativa < 2; tentativa++) {
+  const tentativas = opc.semRepeticao ? 1 : 2;
+  for (let tentativa = 0; tentativa < tentativas; tentativa++) {
     try {
       const res = await fetch(`${cfg.apiBase}${caminho}`, {
         method: metodo,
@@ -120,12 +123,12 @@ async function pedir(cfg: ConfigKursipay, metodo: "GET" | "POST", caminho: strin
       if (res.ok) { if (json === null) throw new KursipayErro("resposta_invalida", res.status, undefined, ["(corpo não é JSON)"]); return { json, http: res.status }; }
       const codigo = String(((json as { error?: { code?: unknown } } | null)?.error?.code) ?? `http_${res.status}`).slice(0, 40);
       const ra = Number(res.headers.get("retry-after")); const e = new KursipayErro(codigo, res.status, Number.isFinite(ra) && ra > 0 ? Math.ceil(ra) : undefined);
-      if (res.status >= 500 && tentativa === 0) { ultimo = e; continue; }   // 5xx: uma repetição
+      if (res.status >= 500 && tentativa === 0 && tentativas > 1) { ultimo = e; continue; }   // 5xx: uma repetição (só nas leituras)
       throw e;
     } catch (err) {
       if (err instanceof KursipayErro) throw err;
       ultimo = new KursipayErro("rede", 0, undefined, [err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") ? "tempo_limite" : "falha_de_rede"]);   // sem detalhes (nunca o URL nem cabeçalhos)
-      if (tentativa === 0) continue;
+      if (tentativa === 0 && tentativas > 1) continue;
     }
   }
   throw ultimo instanceof KursipayErro ? ultimo : new KursipayErro("rede", 0);
@@ -161,6 +164,7 @@ export async function criarPagamento(cfg: ConfigKursipay, p: PedidoCriarPagament
   if (p.metodo && (!METODOS_DIRETOS.includes(p.metodo) || (p.metodo === "multicaixa_express" && !p.telefone))) throw new KursipayErro("metodo_invalido", 0);
   const { json, http } = await pedir(cfg, "POST", "/payments", {
     idempotencyKey: `xclusive-${p.referencia}`,
+    semRepeticao: true,
     corpo: p.metodo ? {
       // Cobrança direta: sem allowedMethods (a documentação proíbe-os juntos). Express: SÓ o telefone do comprador (mascarado nas respostas) e `wait: false` (resposta imediata; o resultado vem pelo webhook).
       amount: { amount: p.valorCentimos, currency: "AOA" },
@@ -178,6 +182,37 @@ export async function criarPagamento(cfg: ConfigKursipay, p: PedidoCriarPagament
   });
   const r = PagamentoSchema.safeParse(json); if (!r.success) throw new KursipayErro("resposta_invalida", http, undefined, camposInvalidos(r.error));
   return r.data;
+}
+
+/**
+ * A criação ficou AMBÍGUA? (o pagamento pode existir na kursiPay): tempo limite ou falha de rede, 5xx, 409 («em processamento»/chave já usada) ou resposta 2xx que não percebemos.
+ * Só as respostas DEFINITIVAS da kursiPay (400/403/404/422/429…) são falhas. Nunca se trata uma criação ambígua como falhada.
+ */
+export function criacaoAmbigua(e: unknown): boolean {
+  if (!(e instanceof KursipayErro)) return true;   // erro inesperado a meio da chamada: não sabemos se chegou à kursiPay
+  if (e.codigo === "rede" || e.codigo === "resposta_invalida" && e.http >= 200 && e.http < 300) return true;
+  return e.http >= 500 || e.http === 409;
+}
+
+/** GET /v1/payments (lista, mais recentes primeiro). Só leitura: serve para encontrar um pagamento pela NOSSA referência (a API só consulta por id). */
+export async function listarPagamentos(cfg: ConfigKursipay, pagina = 1, tamanho = 50): Promise<PagamentoKursipay[]> {
+  const { json } = await pedir(cfg, "GET", `/payments?page=${pagina}&pageSize=${tamanho}`);
+  const dados = json !== null && typeof json === "object" ? (json as { data?: unknown }).data : null;
+  if (!Array.isArray(dados)) throw new KursipayErro("resposta_invalida", 200, undefined, ["data"]);
+  return dados.map((d) => PagamentoSchema.safeParse(d)).filter((r) => r.success).map((r) => r.data as PagamentoKursipay);
+}
+/** Procura nas páginas mais recentes o pagamento com a NOSSA referência (externalReference). Pára quando já só há pagamentos mais antigos do que o pedido (menos 10 min de folga) ou ao fim de `maxPaginas`. */
+export async function procurarPorReferencia(cfg: ConfigKursipay, referencia: string, desde: Date, maxPaginas = 4): Promise<PagamentoKursipay | null> {
+  const limite = desde.getTime() - 10 * 60_000;
+  for (let pg = 1; pg <= maxPaginas; pg++) {
+    const lista = await listarPagamentos(cfg, pg, 50);
+    const achado = lista.find((p) => p.externalReference === referencia);
+    if (achado) return achado;
+    const criadoEm = (l: PagamentoKursipay) => { const c = (l as { createdAt?: unknown }).createdAt; return typeof c === "string" ? Date.parse(c) : NaN; };
+    const ultimo = lista.at(-1);
+    if (lista.length < 50 || (ultimo && Number.isFinite(criadoEm(ultimo)) && criadoEm(ultimo) < limite)) return null;
+  }
+  return null;
 }
 
 /** GET /v1/payments/:id com a chave secreta (a confirmação autoritativa; o payload do webhook nunca é fonte de verdade). */
@@ -213,7 +248,7 @@ export function urlCheckout(caminho: string | undefined, id: string): string | n
   return `${CHECKOUT_BASE}/checkout/${id}${u.search}`;
 }
 
-export interface ErroUtilizador { http: number; mensagem: string; codigo: string; retryAfterS?: number }
+export interface ErroUtilizador { http: number; mensagem: string; codigo: string; retryAfterS?: number; pedidoId?: number }
 /** Erros da kursiPay → mensagens claras em português, sem detalhes técnicos. */
 export function mensagemDeErro(e: unknown, opc: { direto?: boolean } = {}): ErroUtilizador {
   const k = e instanceof KursipayErro ? e : new KursipayErro("desconhecido", 0);

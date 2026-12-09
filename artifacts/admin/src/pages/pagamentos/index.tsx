@@ -272,7 +272,7 @@ export default function Pagamentos() {
       </Card>
 
       <Card className="border-border" data-testid="cartao-a-rever">
-        <CardHeader><CardTitle>Pagamentos a rever</CardTitle><CardDescription>Carregamentos que ficaram em revisão manual (nunca são creditados sozinhos). Os da kursiPay só se leem aqui.</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Pagamentos a rever</CardTitle><CardDescription>Carregamentos que ficaram em revisão manual (nunca são creditados sozinhos). O superadmin decide, com justificação, depois de uma nova consulta ao fornecedor.</CardDescription></CardHeader>
         <CardContent>
           {!aRever || aRever.data.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="a-rever-vazio">Não há pagamentos a rever.</p> : (
             <ul className="divide-y divide-border" data-testid="a-rever-lista">
@@ -347,7 +347,7 @@ export default function Pagamentos() {
                   ))}</tbody>
                 </table>
               )}
-              {detalhe.data.podeDecidir && detalhe.data.nosso.fornecedor === 'sellorapay' && (
+              {detalhe.data.podeDecidir && (
                 !super_ ? <p className="text-sm text-muted-foreground">Só o superadmin pode creditar ou rejeitar.</p> : (
                   <div className="space-y-3 border-t border-border pt-3">
                     {detalhe.data.podeCreditar === false && detalhe.data.motivoNaoCreditar && <p className="text-sm text-muted-foreground" data-testid="detalhe-nao-creditar">Não se pode creditar: {detalhe.data.motivoNaoCreditar}</p>}
@@ -359,7 +359,7 @@ export default function Pagamentos() {
                       <div className="space-y-2">
                         <Label htmlFor="justificacao">Justificação (mínimo 10 caracteres) — fica na auditoria</Label>
                         <Textarea id="justificacao" data-testid="justificacao" value={justificacao} maxLength={500} onChange={(e) => { setJustificacao(e.target.value); setErroAcao(''); }} className="bg-card" />
-                        <p className="text-xs text-muted-foreground">{acao === 'creditar' ? 'Antes de creditar, o servidor volta a consultar a Sellorapay: só credita se o pagamento estiver pago e coincidir. Credita uma só vez.' : 'Rejeitar não desfaz nenhum crédito já feito.'}</p>
+                        <p className="text-xs text-muted-foreground">{acao === 'creditar' ? `Antes de creditar, o servidor volta a consultar a ${NOME[detalhe.data.nosso.fornecedor]}: só credita se o pagamento estiver pago e coincidir. Credita uma só vez.` : 'Rejeitar não desfaz nenhum crédito já feito.'}</p>
                         {erroAcao && <p role="alert" className="text-sm text-destructive" data-testid="acao-erro">{erroAcao}</p>}
                         <Button type="button" className={`min-h-10 ${acao === 'rejeitar' ? ROJO : ''}`} variant={acao === 'rejeitar' ? 'outline' : 'default'} disabled={justificacao.trim().length < 10 || decidir.isPending} onClick={() => decidir.mutate()} data-testid="acao-confirmar">
                           {decidir.isPending ? 'A processar…' : acao === 'creditar' ? 'Confirmar: creditar' : 'Confirmar: rejeitar'}
