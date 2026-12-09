@@ -242,7 +242,7 @@ export default function Carteira() {
           </div>
           <div className="min-w-0">
           <h2 className="font-bold text-sm mb-0.5 sm:mb-1">Carrega</h2>
-          <p className="text-xs text-muted-foreground">Carrega com Multicaixa Express ou com Pagamento por Referência. O saldo é creditado automaticamente quando o pagamento é confirmado.</p>
+          <p className="text-xs text-muted-foreground">Multicaixa Express ou Referência. O saldo é creditado automaticamente.</p>
           </div>
         </Card>
         <Card className="bg-card border-border flex items-center gap-3 p-3 text-left sm:block sm:p-4 sm:text-center">
