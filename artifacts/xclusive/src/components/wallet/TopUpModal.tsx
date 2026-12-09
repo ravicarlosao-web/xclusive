@@ -69,8 +69,10 @@ const MSG_METODO_INDISPONIVEL = 'Este método está indisponível de momento. Te
 const MSG_REF_EXPIRADA = 'Esta referência expirou. Gera uma nova para pagar.';
 const CODIGOS_INDISPONIVEL = new Set(['metodo_indisponivel', 'pagamento_indisponivel', 'servico_indisponivel']);
 const MSG_DIRETO_INDISPONIVEL_AVISO = 'O pagamento direto está temporariamente indisponível. Podes carregar por transferência.';
-/** O servidor recusou o método direto por inteiro (cobrança direta desligada: 403; fornecedor sem configuração: 503). Falhas passageiras (502, 429, 400…) não contam. */
-const direto403 = (status: number, codigo: unknown): boolean => (status === 403 && codigo === 'metodo_indisponivel') || (status === 503 && codigo === 'servico_indisponivel');
+/** Gatilhos da rede de segurança (a transferência manual volta com o aviso), SÓ na criação do pagamento direto: 403 `metodo_indisponivel` (cobrança direta desligada) e 503 com `servico_indisponivel` (fornecedor sem configuração),
+ *  `pagamento_direto_indisponivel` ou `pagamento_online_indisponivel` (a kursiPay recusou a cobrança direta: `forbidden` / `production_disabled`). Falhas passageiras (422, 429, 502, 400…) NÃO contam. */
+const CODIGOS_503_DIRETO_INDISPONIVEL = new Set(['servico_indisponivel', 'pagamento_direto_indisponivel', 'pagamento_online_indisponivel']);
+const direto403 = (status: number, codigo: unknown): boolean => (status === 403 && codigo === 'metodo_indisponivel') || (status === 503 && typeof codigo === 'string' && CODIGOS_503_DIRETO_INDISPONIVEL.has(codigo));
 
 /** Telemóvel angolano: 9 dígitos a começar por 9; aceita «+244», «244» e espaços. Devolve os 9 dígitos ou o motivo de recusa. */
 function lerTelemovel(bruto: string): { ok: true; nove: string } | { ok: false; erro: string } {
