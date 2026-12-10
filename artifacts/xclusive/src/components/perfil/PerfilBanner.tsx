@@ -1,5 +1,6 @@
 import { ArrowLeft, Image as ImagemIcone, Users } from 'lucide-react';
 import { PerfilMenu } from './PerfilMenu';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
 const Verificado = () => (
@@ -54,7 +55,7 @@ export function PerfilBanner({ capaUrl, nome, verificado, stats, onVoltar, onAbr
         )}
           </div>
         </div>
-        <PerfilMenu onCopiarLigacao={onCopiarLigacao} onDenunciar={onDenunciar} onBloquear={onBloquear} bloqueado={bloqueado} usernameBloqueio={usernameBloqueio} />
+        <div className="flex shrink-0 items-center gap-1"><BotaoTornarCriadorMovel /><PerfilMenu onCopiarLigacao={onCopiarLigacao} onDenunciar={onDenunciar} onBloquear={onBloquear} bloqueado={bloqueado} usernameBloqueio={usernameBloqueio} /></div>
       </div>
 
       {slotDono}

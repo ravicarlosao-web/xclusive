@@ -1,12 +1,14 @@
 import { MoreVertical, RefreshCw, type LucideIcon } from 'lucide-react';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /** Cabeçalho fixo do feed: "INÍCIO" (ou o título dado, p. ex. "EXPLORAR") e o menu ⋮ (Atualizar), com linha inferior. */
 export function FeedHeader({ onAtualizar, aAtualizar, titulo = 'Início', rotuloMenu = 'Mais opções do feed', textoAtualizar = 'Atualizar feed', Icone = RefreshCw, semMenu = false }: { onAtualizar?: () => void; aAtualizar?: boolean; titulo?: string; rotuloMenu?: string; textoAtualizar?: string; Icone?: LucideIcon; semMenu?: boolean }) {
   return (
     <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur" data-testid="feed-cabecalho">
-      <h1 className="text-xl font-extrabold uppercase tracking-wide text-foreground">{titulo}</h1>
+      <h1 className="min-w-0 text-xl font-extrabold uppercase tracking-wide text-foreground">{titulo}</h1>
       {!semMenu && (
+        <div className="flex shrink-0 items-center gap-1"><BotaoTornarCriadorMovel />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
@@ -24,6 +26,7 @@ export function FeedHeader({ onAtualizar, aAtualizar, titulo = 'Início', rotulo
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
       )}
     </header>
   );

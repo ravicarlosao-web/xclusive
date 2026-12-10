@@ -9,6 +9,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import { ConversaPainel } from './ConversaPainel';
 import { NovaMensagemDialog } from './NovaMensagemDialog';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { CONSULTA_COMPACTO, marcarVeioDaLista } from './camadasHistorico';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usarVisualViewport } from '@/components/shared/publicar/usarVisualViewport';
@@ -118,10 +119,11 @@ export function MensagensShell({ convId }: { convId: number }) {
             <span className="truncate">{user?.username}</span>
             <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
           </h1>
+          <div className="flex shrink-0 items-center gap-1"><BotaoTornarCriadorMovel />
           <button type="button" onClick={() => setNovaAberta(true)} aria-label="Nova mensagem" data-testid="mensagens-nova"
             className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Edit className="h-6 w-6" aria-hidden="true" />
-          </button>
+          </button></div>
         </div>
         <div className="shrink-0 p-4 border-b border-border">
           <Input placeholder="Pesquisar..." aria-label="Pesquisar conversas" className="min-h-[44px] bg-secondary border-none" />
