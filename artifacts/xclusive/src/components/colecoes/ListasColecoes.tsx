@@ -1,4 +1,5 @@
 import { Link } from 'wouter';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useGetColecoesResumo } from '@workspace/api-client-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -20,6 +21,7 @@ export function ListasColecoes({ ativa, onVoltar }: { ativa: ListaId | null; onV
       <div className="flex h-16 shrink-0 items-center gap-1 border-b border-border px-2 lg:px-4">
         <button type="button" onClick={onVoltar} aria-label="Voltar" data-testid="colecoes-voltar-listas" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></button>
         <h1 className="px-2 text-lg font-bold lg:px-0">Coleções</h1>
+        <div className="ml-auto shrink-0"><BotaoTornarCriadorMovel /></div>
       </div>
       <nav aria-label="Listas" className="flex-1 overflow-y-auto p-2">
         <ul className="flex flex-col gap-1">

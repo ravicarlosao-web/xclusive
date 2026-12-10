@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter';
 import { ArrowLeft } from 'lucide-react';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ListasColecoes, type ListaId } from '@/components/colecoes/ListasColecoes';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { Assinaturas } from '@/components/colecoes/Assinaturas';
 import { Comprado } from '@/components/colecoes/Comprado';
 
@@ -29,6 +30,7 @@ export default function Colecoes() {
           <header className="sticky top-0 z-10 flex h-16 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur lg:px-4">
             <Link href="/colecoes" aria-label="Voltar às listas" data-testid="colecoes-voltar" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></Link>
             {largo ? <h2 id="colecoes-titulo-id" className="px-2 text-lg font-bold lg:px-0" data-testid="colecoes-titulo">{TITULOS[lista]}</h2> : <h1 id="colecoes-titulo-id" className="px-2 text-lg font-bold" data-testid="colecoes-titulo">{TITULOS[lista]}</h1>}
+            <div className="ml-auto shrink-0"><BotaoTornarCriadorMovel /></div>
           </header>
           <div className="pb-8 pt-3">{lista === 'comprado' ? <Comprado /> : <Assinaturas />}</div>
         </section>

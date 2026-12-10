@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { PerfilMenu } from './PerfilMenu';
+import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { cn } from '@/lib/utils';
 
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
@@ -19,7 +20,7 @@ export function PerfilCabecalhoFixo({ visivel, nome, verificado, onVoltar, onCop
         <p className="flex min-w-0 items-center gap-1.5 text-base font-bold"><span className="truncate">{nome}</span>
           {verificado && <VerifiedIcon className="h-4 w-4 shrink-0 fill-current text-primary" role="img" aria-label="Verificado" />}</p>
       </div>
-      <div className="text-foreground [&_button]:hover:bg-secondary"><PerfilMenu testid="perfil-menu-fixo" onCopiarLigacao={onCopiarLigacao} onDenunciar={onDenunciar} onBloquear={onBloquear} bloqueado={bloqueado} usernameBloqueio={usernameBloqueio} /></div>
+      <div className="flex shrink-0 items-center gap-1"><BotaoTornarCriadorMovel testid="botao-tornar-criador-movel-fixo" /><div className="text-foreground [&_button]:hover:bg-secondary"><PerfilMenu testid="perfil-menu-fixo" onCopiarLigacao={onCopiarLigacao} onDenunciar={onDenunciar} onBloquear={onBloquear} bloqueado={bloqueado} usernameBloqueio={usernameBloqueio} /></div></div>
     </div>
   );
 }
