@@ -89,7 +89,7 @@ export function ExcertoMensagem({ excerto, denunciante, denunciado, sha256, capt
 
                 {m.tipo === 'gorjeta' && m.gorjeta && (
                   <div className="mb-1 flex items-center gap-2 rounded border border-border bg-muted p-2" data-testid="excerto-gorjeta">
-                    <MoneyIcon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                    <MoneyIcon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                     <p className="min-w-0 text-xs">Gorjeta de <strong>{kz(m.gorjeta.valor)}</strong> · comissão {kz(m.gorjeta.comissao)} · compra #{m.gorjeta.purchaseId ?? '—'}</p>
                   </div>
                 )}

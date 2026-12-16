@@ -501,7 +501,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                   title="Dar gorjeta"
                 >
                   <MoneyIcon className={cn(
-                    "w-7 h-7 transition-all group-active:scale-90",
+                    "w-6 h-6 transition-all group-active:scale-90",
                     gorjetasCount > 0
                       ? "text-yellow-600 dark:text-yellow-500 fill-yellow-500/20"
                       : "text-foreground hover:text-yellow-600 dark:hover:text-yellow-500 stroke-[1.5px]"

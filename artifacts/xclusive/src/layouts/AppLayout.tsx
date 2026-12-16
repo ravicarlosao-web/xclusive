@@ -55,6 +55,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     ...(user && !['admin', 'superadmin'].includes(String((user as { role?: string }).role ?? '')) ? [{ name: 'Coleções', path: '/colecoes', icon: Library, badge: undefined as number | undefined }] : []),
   ];
 
+  const criadora = user?.tipoConta === 'criador';
   const comRodape = ROTAS_COM_RODAPE.some((r) => (r.endsWith('/') ? location.startsWith(r) : location === r || location.startsWith(r + '/')));
   // No perfil (duas colunas) em md+, o rodapé legal vai no fim da coluna central, que é quem faz scroll
   const desktop = useDesktop();
@@ -65,9 +66,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden bg-background text-foreground flex">
       {/* Desktop & Tablet Sidebar */}
-      <aside className="menu-lateral hidden md:flex flex-col fixed left-0 top-0 bottom-0 z-50 w-[80px] lg:w-[245px] border-r border-border bg-card transition-all duration-300" data-testid="menu-lateral">
+      <aside className="menu-lateral hidden md:flex flex-col fixed left-0 top-0 bottom-0 z-50 w-[5rem] lg:w-[245px] border-r border-border bg-card transition-all duration-300" data-testid="menu-lateral">
         <div className="shrink-0 px-4 lg:px-6 py-[var(--sb-logo-py)] mb-[var(--sb-logo-mb)]">
-          <Link href="/home" className="flex items-center group">
+          <Link href="/home" aria-label="Xclusive, início" className="flex min-h-11 min-w-11 items-center group">
             {/* Dois logos trocados por tema: o escuro (palavra branca, com brilho) só no noturno; o claro (palavra escura) só no diurno */}
             <img
               src="/logo.png"
@@ -79,7 +80,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               alt="Xclusive"
               className="hidden lg:block lg:dark:hidden h-7 w-auto object-contain group-hover:scale-105 transition-transform"
             />
-            <div className="lg:hidden w-8 h-8 overflow-hidden flex items-center justify-start">
+            <div className="lg:hidden h-8 w-8 shrink-0 overflow-hidden flex items-center justify-start">
               <img
                 src="/logo.png"
                 alt="Xclusive"
@@ -98,7 +99,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {navItems.map((item) => {
             const isActive = location.startsWith(item.path);
             return (
-              <Link key={item.path} href={item.path}>
+              <Link key={item.path} href={item.path} aria-label={item.badge ? `${item.name} (${item.badge})` : item.name}>
                 <div className={cn(
                   "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary",
                   isActive ? "text-primary font-semibold" : "text-foreground"
@@ -123,6 +124,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 if (user.verificado) setCreatePostOpen(true);
               }}
               disabled={!user.verificado}
+              aria-label="Criar"
               title={!user.verificado ? "A tua conta está pendente de aprovação do administrador" : undefined}
               className={cn(
                 "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 text-left w-full",
@@ -138,7 +140,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
           {user?.tipoConta === 'criador' && (
             user.verificado ? (
-              <Link href="/ir-em-direto">
+              <Link href="/ir-em-direto" aria-label="Ir em Direto">
                 <div className={cn(
                   "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary",
                   location.startsWith('/ir-em-direto') ? "text-primary font-semibold" : "text-foreground"
@@ -155,6 +157,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             ) : (
               <div
                 title="A tua conta está pendente de aprovação do administrador"
+                role="img" aria-label="Ir em Direto (indisponível: conta pendente de aprovação)"
                 className="flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl opacity-50 cursor-not-allowed text-foreground"
               >
                 <Radio className="w-6 h-6 stroke-[1.5px] text-muted-foreground" />
@@ -163,7 +166,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             )
           )}
 
-          <Link href={user ? `/perfil/${user.username}` : '/login'}>
+          <Link href={user ? `/perfil/${user.username}` : '/login'} aria-label="Perfil">
             <div className={cn(
               "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary",
               location.startsWith('/perfil') ? "text-primary font-semibold" : "text-foreground"
@@ -177,7 +180,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </Link>
 
           {user?.tipoConta === 'criador' ? (
-            <Link href="/definicoes/monetizacao">
+            <Link href="/definicoes/monetizacao" aria-label="Painel Criador">
               <div className={cn(
                 "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary",
                 location.startsWith('/definicoes/monetizacao') ? "text-primary font-semibold" : "text-foreground"
@@ -202,7 +205,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <div className="shrink-0 px-3 lg:px-4 py-[var(--sb-foot-py)] mt-auto flex flex-col gap-[var(--sb-foot-gap)]">
           {/* Carteira / Saldo: um item do menu como os outros (alinhado à esquerda, mesma altura, padding e tipografia) */}
           {saldo !== null && (
-            <Link href="/carteira">
+            <Link href="/carteira" aria-label={`Carteira, ${saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz`}>
               <div
                 data-testid="menu-carteira"
                 className={cn(
@@ -241,7 +244,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </button>
           <Popover>
             <PopoverTrigger asChild>
-              <button className="flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary w-full">
+              <button aria-label="Mais" className="flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-secondary w-full">
                 <Menu className="w-6 h-6 stroke-[1.5px] group-hover:scale-110 transition-transform" />
                 <span className="hidden lg:block text-[15px] [@media(min-height:900px)]:text-[17px]">Mais</span>
               </button>
@@ -266,7 +269,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       {/* Main Content Area: em md+ a altura é a do ecrã e só o contentor do centro faz scroll (menu e colunas laterais ficam parados) */}
       <main className={cn(
-        "flex-1 md:ml-[80px] lg:ml-[245px] w-full min-h-[100dvh] md:min-h-0 md:h-[100dvh] md:overflow-hidden",
+        "flex-1 md:ml-[5rem] lg:ml-[245px] w-full min-h-[100dvh] md:min-h-0 md:h-[100dvh] md:overflow-hidden",
         isLiveWatching ? "pb-0" : "pb-[60px] md:pb-0"
       )}>
         <div id="conteudo-scroll" data-scroll-centro="" tabIndex={-1} className="scroll-centro outline-none md:h-full md:overflow-y-auto md:overscroll-contain">
@@ -282,11 +285,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       {/* Mobile Bottom Navigation */}
       {!isLiveWatching && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[60px] bg-card border-t border-border z-50 flex items-center justify-around px-1">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[60px] bg-card border-t border-border z-50 flex items-center justify-around px-[4px]">
           {navItems.map((item) => {
             const isActive = location.startsWith(item.path);
+            // PR 20: a criadora tem 8 posições; abaixo de 360 px «Coleções» passa para o «Mais» (7 posições, cada uma ≥ 44 px, como o fã)
+            const passaParaMais = criadora && item.path === '/colecoes';
             return (
-              <Link key={item.path} href={item.path} aria-label={item.name} className="flex-1 min-h-[44px] flex items-center justify-center py-2 relative">
+              <Link key={item.path} href={item.path} aria-label={item.name} data-testid={item.path === '/colecoes' ? 'navbar-colecoes' : undefined} className={cn("flex-1 min-h-[44px] flex items-center justify-center py-2 relative", passaParaMais && "max-[360px]:hidden")}>
                 <item.icon className={cn("w-5 h-5 transition-transform", isActive ? "stroke-[2.5px] text-primary" : "stroke-[1.5px] text-foreground")} />
                 {item.badge && (
                   <span className="absolute top-1 right-2 bg-primary text-white text-[9px] font-bold px-1 min-w-[14px] h-[14px] rounded-full flex items-center justify-center border border-card">
@@ -312,7 +317,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </Link>
           )}
           {/* «Mais» no telemóvel: Carteira, «Carregar Carteira», Definições e «Terminar sessão» (o «Mais» do computador está na barra lateral, que aqui não existe) */}
-          <MenuMaisMovel aoCarregar={() => setTopUpOpen(true)} />
+          <MenuMaisMovel aoCarregar={() => setTopUpOpen(true)} colecoes={criadora} />
         </nav>
       )}
     </div>
