@@ -73,6 +73,14 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       .orderBy(desc(purchasesTable.criadoEm))
       .limit(limit + offset);
 
+    // PR 21: mensagens prioritárias RECEBIDAS (a criadora vê o crédito líquido; as gorjetas e as vendas continuam no painel de monetização, como sempre)
+    const prioritariasRecebidas = await db
+      .select({ id: purchasesTable.id, valor: purchasesTable.valor, comissao: purchasesTable.comissao, criadoEm: purchasesTable.criadoEm })
+      .from(purchasesTable)
+      .where(and(eq(purchasesTable.vendedorId, userId), eq(purchasesTable.tipo, "mensagem_prioritaria")))
+      .orderBy(desc(purchasesTable.criadoEm))
+      .limit(limit + offset);
+
     // Pedidos de carregamento (todos, não apenas aprovados — para mostrar estado)
     const topups = await db
       .select({
@@ -128,7 +136,16 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       credit: parseFloat(a.valor as string) > 0,
     }));
 
-    const all = [...purchaseTxs, ...topupTxs, ...ajusteTxs]
+    const prioritariaTxs = prioritariasRecebidas.map((p) => ({
+      id: `m-${p.id}`,
+      tipo: "mensagem_prioritaria" as const,
+      amount: Math.round((parseFloat(p.valor as string) - parseFloat(p.comissao as string)) * 100) / 100,
+      descricao: "Mensagem prioritária recebida",
+      criadoEm: p.criadoEm.toISOString(),
+      credit: true,
+    }));
+
+    const all = [...purchaseTxs, ...topupTxs, ...ajusteTxs, ...prioritariaTxs]
       .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime())
       .slice(offset, offset + limit);
 

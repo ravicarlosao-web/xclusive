@@ -92,12 +92,18 @@ import type {
   PaginatedPosts,
   PaginatedTransactions,
   PaginatedUsers,
+  PendingPriorityMessages,
   Post,
   PostInput,
   PostMais18,
   PostMais18Input,
   PostTipInput,
   PostTipResponse,
+  PriorityMessageInput,
+  PriorityMessageOffer,
+  PriorityMessageSent,
+  PriorityMessageSettings,
+  PriorityMessageSettingsInput,
   ProfileUpdate,
   RegisterInput,
   ResetPasswordInput,
@@ -4706,6 +4712,380 @@ export const useSendMessageTip = <TError = ErrorType<void>,
       > => {
       return useMutation(getSendMessageTipMutationOptions(options));
     }
+
+export const getGetMyPriorityMessageSettingsUrl = () => {
+
+
+
+
+  return `/api/users/me/mensagens-prioritarias`
+}
+
+/**
+ * @summary A criadora lê a sua definição de mensagens prioritárias (403 com a funcionalidade desligada)
+ */
+export const getMyPriorityMessageSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<PriorityMessageSettings> => {
+
+  return customFetch<PriorityMessageSettings>(getGetMyPriorityMessageSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyPriorityMessageSettingsQueryKey = () => {
+    return [
+    `/api/users/me/mensagens-prioritarias`
+    ] as const;
+    }
+
+
+export const getGetMyPriorityMessageSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getMyPriorityMessageSettings>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyPriorityMessageSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyPriorityMessageSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyPriorityMessageSettings>>> = ({ signal }) => getMyPriorityMessageSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyPriorityMessageSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyPriorityMessageSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getMyPriorityMessageSettings>>>
+export type GetMyPriorityMessageSettingsQueryError = ErrorType<void>
+
+
+/**
+ * @summary A criadora lê a sua definição de mensagens prioritárias (403 com a funcionalidade desligada)
+ */
+
+export function useGetMyPriorityMessageSettings<TData = Awaited<ReturnType<typeof getMyPriorityMessageSettings>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyPriorityMessageSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyPriorityMessageSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateMyPriorityMessageSettingsUrl = () => {
+
+
+
+
+  return `/api/users/me/mensagens-prioritarias`
+}
+
+/**
+ * @summary A criadora verificada liga/desliga as mensagens prioritárias e define o preço
+ */
+export const updateMyPriorityMessageSettings = async (priorityMessageSettingsInput: PriorityMessageSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<PriorityMessageSettings> => {
+
+  return customFetch<PriorityMessageSettings>(getUpdateMyPriorityMessageSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(priorityMessageSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateMyPriorityMessageSettingsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>, TError,{data: BodyType<PriorityMessageSettingsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>, TError,{data: BodyType<PriorityMessageSettingsInput>}, TContext> => {
+
+const mutationKey = ['updateMyPriorityMessageSettings'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>, {data: BodyType<PriorityMessageSettingsInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateMyPriorityMessageSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateMyPriorityMessageSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>>
+    export type UpdateMyPriorityMessageSettingsMutationBody = BodyType<PriorityMessageSettingsInput>
+    export type UpdateMyPriorityMessageSettingsMutationError = ErrorType<void>
+
+    /**
+ * @summary A criadora verificada liga/desliga as mensagens prioritárias e define o preço
+ */
+export const useUpdateMyPriorityMessageSettings = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>, TError,{data: BodyType<PriorityMessageSettingsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateMyPriorityMessageSettings>>,
+        TError,
+        {data: BodyType<PriorityMessageSettingsInput>},
+        TContext
+      > => {
+      return useMutation(getUpdateMyPriorityMessageSettingsMutationOptions(options));
+    }
+
+export const getGetPriorityMessageOfferUrl = (username: string,) => {
+
+
+
+
+  return `/api/users/${username}/mensagem-prioritaria`
+}
+
+/**
+ * @summary Leitura pública da oferta (o preço só aparece com a funcionalidade global e a da criadora ligadas)
+ */
+export const getPriorityMessageOffer = async (username: string, options?: Parameters<typeof customFetch>[1]): Promise<PriorityMessageOffer> => {
+
+  return customFetch<PriorityMessageOffer>(getGetPriorityMessageOfferUrl(username),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPriorityMessageOfferQueryKey = (username: string,) => {
+    return [
+    `/api/users/${username}/mensagem-prioritaria`
+    ] as const;
+    }
+
+
+export const getGetPriorityMessageOfferQueryOptions = <TData = Awaited<ReturnType<typeof getPriorityMessageOffer>>, TError = ErrorType<void>>(username: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPriorityMessageOffer>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPriorityMessageOfferQueryKey(username);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPriorityMessageOffer>>> = ({ signal }) => getPriorityMessageOffer(username, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: username !== null && username !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPriorityMessageOffer>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPriorityMessageOfferQueryResult = NonNullable<Awaited<ReturnType<typeof getPriorityMessageOffer>>>
+export type GetPriorityMessageOfferQueryError = ErrorType<void>
+
+
+/**
+ * @summary Leitura pública da oferta (o preço só aparece com a funcionalidade global e a da criadora ligadas)
+ */
+
+export function useGetPriorityMessageOffer<TData = Awaited<ReturnType<typeof getPriorityMessageOffer>>, TError = ErrorType<void>>(
+ username: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPriorityMessageOffer>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPriorityMessageOfferQueryOptions(username,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendPriorityMessageUrl = (username: string,) => {
+
+
+
+
+  return `/api/users/${username}/mensagem-prioritaria`
+}
+
+/**
+ * @summary Pagar e enviar UMA mensagem prioritária de texto (atómica e idempotente)
+ */
+export const sendPriorityMessage = async (username: string,
+    priorityMessageInput: PriorityMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<PriorityMessageSent> => {
+
+  return customFetch<PriorityMessageSent>(getSendPriorityMessageUrl(username),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(priorityMessageInput)
+  }
+);}
+
+
+
+
+
+export const getSendPriorityMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendPriorityMessage>>, TError,{username: string;data: BodyType<PriorityMessageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendPriorityMessage>>, TError,{username: string;data: BodyType<PriorityMessageInput>}, TContext> => {
+
+const mutationKey = ['sendPriorityMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendPriorityMessage>>, {username: string;data: BodyType<PriorityMessageInput>}> = (props) => {
+          const {username,data} = props ?? {};
+
+          return  sendPriorityMessage(username,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendPriorityMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendPriorityMessage>>>
+    export type SendPriorityMessageMutationBody = BodyType<PriorityMessageInput>
+    export type SendPriorityMessageMutationError = ErrorType<void>
+
+    /**
+ * @summary Pagar e enviar UMA mensagem prioritária de texto (atómica e idempotente)
+ */
+export const useSendPriorityMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendPriorityMessage>>, TError,{username: string;data: BodyType<PriorityMessageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendPriorityMessage>>,
+        TError,
+        {username: string;data: BodyType<PriorityMessageInput>},
+        TContext
+      > => {
+      return useMutation(getSendPriorityMessageMutationOptions(options));
+    }
+
+export const getListPendingPriorityMessagesUrl = () => {
+
+
+
+
+  return `/api/mensagens-prioritarias/pendentes`
+}
+
+/**
+ * @summary A criadora vê as mensagens prioritárias por responder (a caixa de entrada mostra-as primeiro)
+ */
+export const listPendingPriorityMessages = async ( options?: Parameters<typeof customFetch>[1]): Promise<PendingPriorityMessages> => {
+
+  return customFetch<PendingPriorityMessages>(getListPendingPriorityMessagesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPendingPriorityMessagesQueryKey = () => {
+    return [
+    `/api/mensagens-prioritarias/pendentes`
+    ] as const;
+    }
+
+
+export const getListPendingPriorityMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listPendingPriorityMessages>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPendingPriorityMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPendingPriorityMessagesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPendingPriorityMessages>>> = ({ signal }) => listPendingPriorityMessages({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPendingPriorityMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPendingPriorityMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listPendingPriorityMessages>>>
+export type ListPendingPriorityMessagesQueryError = ErrorType<void>
+
+
+/**
+ * @summary A criadora vê as mensagens prioritárias por responder (a caixa de entrada mostra-as primeiro)
+ */
+
+export function useListPendingPriorityMessages<TData = Awaited<ReturnType<typeof listPendingPriorityMessages>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPendingPriorityMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPendingPriorityMessagesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetMessagesUrl = (id: number,
     params?: GetMessagesParams,) => {

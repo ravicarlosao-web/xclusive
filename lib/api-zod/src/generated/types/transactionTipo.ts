@@ -13,4 +13,5 @@ export const TransactionTipo = {
   subscricao: 'subscricao',
   ppv: 'ppv',
   gorjeta: 'gorjeta',
+  mensagem_prioritaria: 'mensagem_prioritaria',
 } as const;

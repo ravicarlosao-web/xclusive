@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 
 export const subscriptionEstadoEnum = pgEnum("subscription_estado", ["ativa", "cancelada", "expirada"]);
-export const purchaseTipoEnum = pgEnum("purchase_tipo", ["subscricao", "ppv", "gorjeta", "bilhete_live"]);
+export const purchaseTipoEnum = pgEnum("purchase_tipo", ["subscricao", "ppv", "gorjeta", "bilhete_live", "mensagem_prioritaria"]);
 
 export const subscriptionPlansTable = pgTable("subscription_plans", {
   id: serial("id").primaryKey(),

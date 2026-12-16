@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { MessageGorjeta } from './messageGorjeta';
+import type { MessagePrioritaria } from './messagePrioritaria';
 import type { MessageTipo } from './messageTipo';
 import type { UserSummary } from './userSummary';
 
@@ -24,4 +25,6 @@ export interface Message {
   gorjeta?: MessageGorjeta;
   /** Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra "Mensagem removida pela moderação"). */
   retirada?: boolean;
+  /** Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre. */
+  prioritaria?: MessagePrioritaria;
 }

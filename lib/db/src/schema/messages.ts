@@ -35,9 +35,21 @@ export const messagesTable = pgTable("messages", {
   retiradoEm: timestamp("retirado_em"),
   retiradoMotivo: text("retirado_motivo"),
   retiradoPor: integer("retirado_por").references(() => usersTable.id, { onDelete: "set null" }),
+  /**
+   * PR 21 — mensagem prioritária (paga): marcada, com o valor pago (Kz) e a compra em `purchases` (ON DELETE RESTRICT: a prova financeira nunca se apaga).
+   * O estado «pendente»/«respondida» NÃO se guarda: deduz-se (há uma mensagem do outro participante depois desta?). Ver lib/mensagemPrioritaria.ts.
+   */
+  prioritaria: boolean("prioritaria").notNull().default(false),
+  valorPrioritaria: numeric("valor_prioritaria", { precision: 10, scale: 2 }),
+  compraPrioritariaId: integer("compra_prioritaria_id").references(() => purchasesTable.id, { onDelete: "restrict" }),
 }, (t) => [
   index("messages_conversa_id_idx").on(t.conversationId, t.id),
   index("messages_conversa_autor_idx").on(t.conversationId, t.autorId),
+  // Pendentes por conversa e limite diário por remetente: só indexam as (poucas) mensagens prioritárias
+  index("messages_prioritaria_conversa_idx").on(t.conversationId, t.id).where(sql`${t.prioritaria}`),
+  index("messages_prioritaria_autor_idx").on(t.autorId, t.criadoEm).where(sql`${t.prioritaria}`),
+  uniqueIndex("messages_compra_prioritaria_uq").on(t.compraPrioritariaId).where(sql`${t.compraPrioritariaId} IS NOT NULL`),
+  check("messages_prioritaria_chk", sql`(${t.prioritaria} AND ${t.valorPrioritaria} IS NOT NULL AND ${t.valorPrioritaria} > 0 AND ${t.compraPrioritariaId} IS NOT NULL) OR (NOT ${t.prioritaria} AND ${t.valorPrioritaria} IS NULL AND ${t.compraPrioritariaId} IS NULL)`),
 ]);
 
 /**

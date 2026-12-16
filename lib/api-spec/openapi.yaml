@@ -1488,6 +1488,123 @@ paths:
         "503":
           description: Comissão não configurada (nada foi cobrado)
 
+  /users/me/mensagens-prioritarias:
+    get:
+      operationId: getMyPriorityMessageSettings
+      tags: [messages]
+      summary: A criadora lê a sua definição de mensagens prioritárias (403 com a funcionalidade desligada)
+      responses:
+        "200":
+          description: Definição atual
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriorityMessageSettings"
+        "403":
+          description: Funcionalidade desligada (codigo funcionalidade_desligada) ou conta que não é criadora verificada (codigo so_criadoras_verificadas)
+    put:
+      operationId: updateMyPriorityMessageSettings
+      tags: [messages]
+      summary: A criadora verificada liga/desliga as mensagens prioritárias e define o preço
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriorityMessageSettingsInput"
+      responses:
+        "200":
+          description: Definição guardada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriorityMessageSettings"
+        "400":
+          description: Preço fora dos limites (codigo preco_invalido) ou campo ativo inválido
+        "403":
+          description: Funcionalidade desligada ou conta que não é criadora verificada
+
+  /users/{username}/mensagem-prioritaria:
+    get:
+      operationId: getPriorityMessageOffer
+      tags: [messages]
+      summary: Leitura pública da oferta (o preço só aparece com a funcionalidade global e a da criadora ligadas)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Oferta (disponivel false, sem preço, quando não há oferta ou há bloqueio)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriorityMessageOffer"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Utilizador não encontrado
+    post:
+      operationId: sendPriorityMessage
+      tags: [messages]
+      summary: Pagar e enviar UMA mensagem prioritária de texto (atómica e idempotente)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriorityMessageInput"
+      responses:
+        "201":
+          description: Mensagem prioritária enviada (cobrada)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriorityMessageSent"
+        "200":
+          description: Repetição com a mesma chave (a mesma mensagem, sem nova cobrança)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriorityMessageSent"
+        "400":
+          description: Texto, valor ou chave inválidos, ou a própria conta
+        "402":
+          description: Saldo insuficiente (codigo saldo_insuficiente)
+        "403":
+          description: Funcionalidade desligada, criadora sem a funcionalidade (indisponivel), conta de administração, ou bloqueaste (campo codigo)
+        "404":
+          description: Utilizador não encontrado (também quando há bloqueio da criadora)
+        "409":
+          description: Já podes escrever de graça (pode_escrever_gratis), prioritária pendente (prioritaria_pendente), preço mudou (preco_mudou) ou chave reutilizada (chave_reutilizada)
+        "429":
+          description: Limite diário (codigo limite_diario) ou demasiados pedidos
+        "503":
+          description: Comissão não configurada (nada foi cobrado)
+
+  /mensagens-prioritarias/pendentes:
+    get:
+      operationId: listPendingPriorityMessages
+      tags: [messages]
+      summary: A criadora vê as mensagens prioritárias por responder (a caixa de entrada mostra-as primeiro)
+      responses:
+        "200":
+          description: Pendentes (mais recentes primeiro, no máximo 100)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingPriorityMessages"
+        "403":
+          description: Funcionalidade desligada ou conta que não é criadora verificada
+
   /conversations/{id}/messages:
     get:
       operationId: getMessages
@@ -3128,6 +3245,9 @@ components:
         criadoEm:
           type: string
           format: date-time
+        prioritaria:
+          description: A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre).
+          $ref: "#/components/schemas/ConversationPrioritaria"
 
     ConversationInput:
       type: object
@@ -3164,6 +3284,9 @@ components:
         retirada:
           description: 'Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra "Mensagem removida pela moderação").'
           type: boolean
+        prioritaria:
+          description: Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.
+          $ref: "#/components/schemas/MessagePrioritaria"
 
     MessageGorjeta:
       type: object
@@ -3311,6 +3434,142 @@ components:
           type: string
           minLength: 16
           maxLength: 64
+
+    PriorityMessageSettings:
+      type: object
+      required: [ativo, preco, minimo, maximo, textoMax]
+      properties:
+        ativo:
+          type: boolean
+        preco:
+          description: Kz inteiros; null se ainda não definido.
+          type: ["integer", "null"]
+        minimo:
+          type: integer
+        maximo:
+          type: integer
+        textoMax:
+          type: integer
+
+    PriorityMessageSettingsInput:
+      type: object
+      required: [ativo]
+      properties:
+        ativo:
+          type: boolean
+        preco:
+          description: Kz inteiros entre os mesmos mínimo e máximo das gorjetas (50 a 100 000). Obrigatório para ligar se ainda não houver preço.
+          type: integer
+
+    PriorityMessageOffer:
+      type: object
+      required: [disponivel]
+      properties:
+        disponivel:
+          type: boolean
+        preco:
+          type: integer
+        textoMax:
+          type: integer
+        podeEscreverGratis:
+          type: boolean
+        pendente:
+          type: boolean
+        conversationId:
+          type: integer
+
+    PriorityMessageInput:
+      type: object
+      required: [conteudo, valor, chave]
+      properties:
+        conteudo:
+          description: Texto (1 a 500 caracteres, aparado).
+          type: string
+          maxLength: 500
+        valor:
+          description: O preço que o remetente viu; se a criadora o mudou entretanto a resposta é 409 preco_mudou (nunca se cobra outro valor).
+          type: integer
+        chave:
+          description: Chave de idempotência (16 a 64 caracteres A-Za-z0-9_-). A mesma chave devolve a mesma mensagem sem nova cobrança.
+          type: string
+          minLength: 16
+          maxLength: 64
+
+    PriorityMessageSent:
+      allOf:
+        - $ref: "#/components/schemas/Message"
+        - type: object
+          required: [conversationId]
+          properties:
+            conversationId:
+              type: integer
+
+    MessagePrioritaria:
+      type: object
+      required: [valor, estado]
+      properties:
+        valor:
+          description: Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).
+          type: integer
+        estado:
+          description: pendente até a criadora escrever na conversa (deduzido; nada a manter).
+          type: string
+          enum: [pendente, respondida]
+
+    ConversationPrioritaria:
+      type: object
+      required: [mensagemId, valor, estado, minha, criadoEm]
+      properties:
+        mensagemId:
+          type: integer
+        valor:
+          type: integer
+        estado:
+          type: string
+          enum: [pendente, respondida]
+        minha:
+          description: true se fui eu que enviei a prioritária.
+          type: boolean
+        criadoEm:
+          type: string
+          format: date-time
+
+    PendingPriorityMessages:
+      type: object
+      required: [pendentes]
+      properties:
+        pendentes:
+          type: array
+          items:
+            type: object
+            required: [mensagemId, conversationId, valor, liquido, criadoEm, remetente]
+            properties:
+              mensagemId:
+                type: integer
+              conversationId:
+                type: integer
+              valor:
+                type: number
+              liquido:
+                description: O que a criadora recebe depois da comissão.
+                type: number
+              criadoEm:
+                type: string
+                format: date-time
+              remetente:
+                type: object
+                required: [id, username, verificado]
+                properties:
+                  id:
+                    type: integer
+                  username:
+                    type: string
+                  nomeExibicao:
+                    type: ["string", "null"]
+                  avatarUrl:
+                    type: ["string", "null"]
+                  verificado:
+                    type: boolean
 
     MessageInput:
       type: object
@@ -3706,7 +3965,7 @@ components:
           type: integer
         tipo:
           type: string
-          enum: [subscricao, ppv, gorjeta]
+          enum: [subscricao, ppv, gorjeta, mensagem_prioritaria]
         valor:
           type: number
         utilizador:

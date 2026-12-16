@@ -5,6 +5,7 @@
  * Xclusive API
  * OpenAPI spec version: 0.1.0
  */
+import type { ConversationPrioritaria } from './conversationPrioritaria';
 import type { ConversationTipo } from './conversationTipo';
 import type { Message } from './message';
 import type { UserSummary } from './userSummary';
@@ -17,4 +18,6 @@ export interface Conversation {
   ultimaMensagem?: Message | null;
   totalNaoLidas?: number;
   criadoEm: Date;
+  /** A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre). */
+  prioritaria?: ConversationPrioritaria;
 }

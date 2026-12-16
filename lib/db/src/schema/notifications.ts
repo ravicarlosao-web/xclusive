@@ -11,6 +11,7 @@ export const notificationTipoEnum = pgEnum("notification_tipo", [
   "pagamento_recebido",
   "sistema",
   "gorjeta_recebida",
+  "mensagem_prioritaria",
 ]);
 
 export const notificationsTable = pgTable("notifications", {

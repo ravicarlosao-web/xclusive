@@ -12,6 +12,7 @@ import { prepararProvaMensagem, apagarCopiasDeProva } from "../lib/denunciaMensa
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { z } from "zod";
 import { urlMedia, urlImagemMensagem, verificarImagemMensagem } from "../lib/storage";
+import { estadoDasPrioritarias } from "../lib/mensagemPrioritaria";
 
 const sendMessageSchema = z.object({
   tipo: z.enum(["texto", "imagem", "audio", "post_partilhado"]).default("texto"),
@@ -105,6 +106,13 @@ router.get("/conversations", requireAuth, async (req: AuthRequest, res): Promise
   const partPorConv = porConversa(participantes);
   const ultimaPorConv = new Map(ultimas.map((x) => [x.m.conversationId, x]));
   const naoLidasPorConv = new Map(naoLidas.map((x) => [x.conversationId, x.unread]));
+  // PR 21: a prioritária mais recente de cada conversa (só as conversas que a têm ganham o campo `prioritaria`; as outras ficam como sempre). Estado deduzido: respondida = o outro participante escreveu depois.
+  const prioritarias = new Map((await db.execute(sql`
+    SELECT DISTINCT ON (m.conversation_id) m.conversation_id AS cid, m.id, m.valor_prioritaria::float AS valor, m.criado_em,
+      EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id = m.conversation_id AND r.autor_id <> m.autor_id AND r.id > m.id) AS respondida,
+      (m.autor_id = ${userId}) AS minha
+    FROM messages m WHERE m.prioritaria AND m.conversation_id IN (${sql.join(conversationIds.map((i) => sql`${i}`), sql`, `)})
+    ORDER BY m.conversation_id, m.id DESC`)).rows.map((r) => { const x = r as { cid: number; id: number; valor: number; criado_em: Date; respondida: boolean; minha: boolean }; return [x.cid, x] as const; }));
 
   const result = convs.map((conv) => {
     const convId = conv.id;
@@ -132,6 +140,7 @@ router.get("/conversations", requireAuth, async (req: AuthRequest, res): Promise
       } : null,
       totalNaoLidas: naoLidasPorConv.get(convId) ?? 0,
       criadoEm: new Date(conv.criado_em).toISOString(),
+      ...(prioritarias.has(convId) ? { prioritaria: (() => { const x = prioritarias.get(convId)!; return { mensagemId: x.id, valor: Number(x.valor), estado: x.respondida ? "respondida" : "pendente", minha: x.minha, criadoEm: new Date(x.criado_em).toISOString() }; })() } : {}),
     };
   });
 
@@ -260,7 +269,7 @@ const MENSAGENS_LIMITE_PADRAO = 50;
 const MENSAGENS_LIMITE_MAX = 100;
 
 /** Formato público de uma mensagem da conversa (a mesma regra em todas as páginas: retiradas ocultas, gorjeta só com o valor). */
-function formatarMensagem(m: typeof messagesTable.$inferSelect, u: typeof usersTable.$inferSelect, valorGorjeta: string | null) {
+function formatarMensagem(m: typeof messagesTable.$inferSelect, u: typeof usersTable.$inferSelect, valorGorjeta: string | null, estadoPrior?: Map<number, "pendente" | "respondida">) {
   return {
     id: m.id,
     autorId: m.autorId,
@@ -274,8 +283,13 @@ function formatarMensagem(m: typeof messagesTable.$inferSelect, u: typeof usersT
     // Gorjeta: só o valor (nunca saldo nem comissão)
     ...(!m.retiradoEm && m.tipo === "gorjeta" && valorGorjeta != null ? { gorjeta: { valor: Number(valorGorjeta) } } : {}),
     ...(m.retiradoEm ? { retirada: true } : {}),
+    // PR 21: mensagem prioritária (paga). Só existe nas mensagens marcadas; as outras mantêm o formato de sempre.
+    ...(m.prioritaria ? { prioritaria: { valor: Number(m.valorPrioritaria), estado: estadoPrior?.get(m.id) ?? "pendente" } } : {}),
   };
 }
+
+/** Estado (pendente/respondida) das prioritárias de uma página de mensagens; sem prioritárias não faz nenhuma consulta. */
+const estadosDaPagina = (ms: { m: typeof messagesTable.$inferSelect }[]) => estadoDasPrioritarias(ms.filter(({ m }) => m.prioritaria).map(({ m }) => m.id));
 
 /**
  * Poll da conversa aberta: GET /conversations/:id/messages?depois=<id>[&limite=n] devolve, por ordem CRESCENTE, só as mensagens com id MAIOR que `depois`
@@ -314,8 +328,9 @@ async function lerNovas(req: AuthRequest, res: Response, id: number): Promise<vo
   if (linhas.length === 0) { res.json({ messages: [], page: 1, hasMore: false }); return; }   // o caso comum: nada de novo, nada mais a calcular
   const hasMore = linhas.length > limite;
   const perm = await permissaoMensagem(userId, { conversationId: id });
+  const estados = await estadosDaPagina(linhas);
   res.json({
-    messages: (hasMore ? linhas.slice(0, limite) : linhas).map(({ m, u, valorGorjeta }) => formatarMensagem(m, u, valorGorjeta)),
+    messages: (hasMore ? linhas.slice(0, limite) : linhas).map(({ m, u, valorGorjeta }) => formatarMensagem(m, u, valorGorjeta, estados)),
     page: 1,
     hasMore,   // há mais novas do que o limite: o cliente volta a pedir logo, a partir da última que recebeu
     podeEnviar: perm.pode,
@@ -361,9 +376,10 @@ router.get("/conversations/:id/messages", requireAuth, async (req: AuthRequest, 
     .limit(limite + 1);   // +1: sabe-se se há mais sem uma segunda consulta
   const hasMore = linhas.length > limite;
   const pagina = hasMore ? linhas.slice(0, limite) : linhas;
+  const estados = await estadosDaPagina(pagina);
 
   res.json({
-    messages: pagina.reverse().map(({ m, u, valorGorjeta }) => formatarMensagem(m, u, valorGorjeta)),
+    messages: pagina.reverse().map(({ m, u, valorGorjeta }) => formatarMensagem(m, u, valorGorjeta, estados)),
     page: 1,
     hasMore,
     // Cursor para a página anterior (id da mensagem mais antiga devolvida); null quando já não há mais
