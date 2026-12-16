@@ -1583,10 +1583,21 @@ export const GetConversationsResponse = zod.union([zod.array(zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
 }),zod.null()]).optional().describe('Null quando a conversa ainda não tem mensagens.'),
   "totalNaoLidas": zod.int().optional(),
+  "criadoEm": zod.coerce.date(),
+  "prioritaria": zod.object({
+  "mensagemId": zod.int(),
+  "valor": zod.int(),
+  "estado": zod.enum(['pendente', 'respondida']),
+  "minha": zod.boolean().describe('true se fui eu que enviei a prioritária.'),
   "criadoEm": zod.coerce.date()
+}).optional().describe('A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre).')
 })),zod.object({
   "conversas": zod.array(zod.object({
   "id": zod.int(),
@@ -1624,10 +1635,21 @@ export const GetConversationsResponse = zod.union([zod.array(zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
 }),zod.null()]).optional().describe('Null quando a conversa ainda não tem mensagens.'),
   "totalNaoLidas": zod.int().optional(),
+  "criadoEm": zod.coerce.date(),
+  "prioritaria": zod.object({
+  "mensagemId": zod.int(),
+  "valor": zod.int(),
+  "estado": zod.enum(['pendente', 'respondida']),
+  "minha": zod.boolean().describe('true se fui eu que enviei a prioritária.'),
   "criadoEm": zod.coerce.date()
+}).optional().describe('A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre).')
 })),
   "proximoCursor": zod.string().nullable().describe('Cursor para a página seguinte; null quando não há mais conversas.')
 }).describe('Página da lista de conversas no modo com `cursor`.')])
@@ -1676,10 +1698,21 @@ export const CreateConversationResponse = zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
 }),zod.null()]).optional().describe('Null quando a conversa ainda não tem mensagens.'),
   "totalNaoLidas": zod.int().optional(),
+  "criadoEm": zod.coerce.date(),
+  "prioritaria": zod.object({
+  "mensagemId": zod.int(),
+  "valor": zod.int(),
+  "estado": zod.enum(['pendente', 'respondida']),
+  "minha": zod.boolean().describe('true se fui eu que enviei a prioritária.'),
   "criadoEm": zod.coerce.date()
+}).optional().describe('A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre).')
 })
 
 
@@ -1756,7 +1789,130 @@ export const SendMessageTipResponse = zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
+})
+
+
+/**
+ * @summary A criadora lê a sua definição de mensagens prioritárias (403 com a funcionalidade desligada)
+ */
+export const GetMyPriorityMessageSettingsResponse = zod.object({
+  "ativo": zod.boolean(),
+  "preco": zod.int().nullable().describe('Kz inteiros; null se ainda não definido.'),
+  "minimo": zod.int(),
+  "maximo": zod.int(),
+  "textoMax": zod.int()
+})
+
+
+/**
+ * @summary A criadora verificada liga/desliga as mensagens prioritárias e define o preço
+ */
+export const UpdateMyPriorityMessageSettingsBody = zod.object({
+  "ativo": zod.boolean(),
+  "preco": zod.int().optional().describe('Kz inteiros entre os mesmos mínimo e máximo das gorjetas (50 a 100 000). Obrigatório para ligar se ainda não houver preço.')
+})
+
+export const UpdateMyPriorityMessageSettingsResponse = zod.object({
+  "ativo": zod.boolean(),
+  "preco": zod.int().nullable().describe('Kz inteiros; null se ainda não definido.'),
+  "minimo": zod.int(),
+  "maximo": zod.int(),
+  "textoMax": zod.int()
+})
+
+
+/**
+ * @summary Leitura pública da oferta (o preço só aparece com a funcionalidade global e a da criadora ligadas)
+ */
+export const GetPriorityMessageOfferParams = zod.object({
+  "username": zod.coerce.string()
+})
+
+export const GetPriorityMessageOfferResponse = zod.object({
+  "disponivel": zod.boolean(),
+  "preco": zod.int().optional(),
+  "textoMax": zod.int().optional(),
+  "podeEscreverGratis": zod.boolean().optional(),
+  "pendente": zod.boolean().optional(),
+  "conversationId": zod.int().optional()
+})
+
+
+/**
+ * @summary Pagar e enviar UMA mensagem prioritária de texto (atómica e idempotente)
+ */
+export const SendPriorityMessageParams = zod.object({
+  "username": zod.coerce.string()
+})
+
+export const sendPriorityMessageBodyConteudoMax = 500;
+
+export const sendPriorityMessageBodyChaveMin = 16;
+export const sendPriorityMessageBodyChaveMax = 64;
+
+
+
+export const SendPriorityMessageBody = zod.object({
+  "conteudo": zod.string().max(sendPriorityMessageBodyConteudoMax).describe('Texto (1 a 500 caracteres, aparado).'),
+  "valor": zod.int().describe('O preço que o remetente viu; se a criadora o mudou entretanto a resposta é 409 preco_mudou (nunca se cobra outro valor).'),
+  "chave": zod.string().min(sendPriorityMessageBodyChaveMin).max(sendPriorityMessageBodyChaveMax).describe('Chave de idempotência (16 a 64 caracteres A-Za-z0-9_-). A mesma chave devolve a mesma mensagem sem nova cobrança.')
+})
+
+export const SendPriorityMessageResponse = zod.object({
+  "id": zod.int(),
+  "autorId": zod.int(),
+  "autor": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "tipo": zod.enum(['texto', 'imagem', 'audio', 'post_partilhado', 'gorjeta']),
+  "conteudo": zod.string().nullish(),
+  "mediaUrl": zod.string().nullish(),
+  "lido": zod.boolean().optional(),
+  "criadoEm": zod.coerce.date(),
+  "gorjeta": zod.object({
+  "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
+}).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
+}).and(zod.object({
+  "conversationId": zod.int()
+}))
+
+
+/**
+ * @summary A criadora vê as mensagens prioritárias por responder (a caixa de entrada mostra-as primeiro)
+ */
+export const ListPendingPriorityMessagesResponse = zod.object({
+  "pendentes": zod.array(zod.object({
+  "mensagemId": zod.int(),
+  "conversationId": zod.int(),
+  "valor": zod.number(),
+  "liquido": zod.number().describe('O que a criadora recebe depois da comissão.'),
+  "criadoEm": zod.coerce.date(),
+  "remetente": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean()
+})
+}))
 })
 
 
@@ -1808,7 +1964,11 @@ export const GetMessagesResponse = zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
 })),
   "page": zod.int(),
   "hasMore": zod.boolean(),
@@ -1851,7 +2011,11 @@ export const SendMessageResponse = zod.object({
   "gorjeta": zod.object({
   "valor": zod.int().describe('Valor da gorjeta em Kz (inteiro).')
 }).optional().describe('Só nas mensagens de tipo gorjeta (o texto opcional vai em conteudo). Nunca inclui saldo nem comissão.'),
-  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").')
+  "retirada": zod.boolean().optional().describe('Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra \"Mensagem removida pela moderação\").'),
+  "prioritaria": zod.object({
+  "valor": zod.int().describe('Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos).'),
+  "estado": zod.enum(['pendente', 'respondida']).describe('pendente até a criadora escrever na conversa (deduzido; nada a manter).')
+}).optional().describe('Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre.')
 })
 
 
@@ -2469,7 +2633,7 @@ export const GetCreatorTransactionsQueryParams = zod.object({
 export const GetCreatorTransactionsResponse = zod.object({
   "transactions": zod.array(zod.object({
   "id": zod.int(),
-  "tipo": zod.enum(['subscricao', 'ppv', 'gorjeta']),
+  "tipo": zod.enum(['subscricao', 'ppv', 'gorjeta', 'mensagem_prioritaria']),
   "valor": zod.number(),
   "utilizador": zod.object({
   "id": zod.int(),

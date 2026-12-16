@@ -867,6 +867,24 @@ export interface MessageGorjeta {
   valor: number;
 }
 
+/**
+ * pendente até a criadora escrever na conversa (deduzido; nada a manter).
+ */
+export type MessagePrioritariaEstado = typeof MessagePrioritariaEstado[keyof typeof MessagePrioritariaEstado];
+
+
+export const MessagePrioritariaEstado = {
+  pendente: 'pendente',
+  respondida: 'respondida',
+} as const;
+
+export interface MessagePrioritaria {
+  /** Valor pago em Kz (o que o fã pagou; nunca comissão nem saldos). */
+  valor: number;
+  /** pendente até a criadora escrever na conversa (deduzido; nada a manter). */
+  estado: MessagePrioritariaEstado;
+}
+
 export interface Message {
   id: number;
   autorId: number;
@@ -882,6 +900,25 @@ export interface Message {
   gorjeta?: MessageGorjeta;
   /** Mensagem retirada pela moderação. Nesse caso conteudo, mediaUrl e gorjeta vêm ocultos (a app mostra "Mensagem removida pela moderação"). */
   retirada?: boolean;
+  /** Só nas mensagens prioritárias (pagas). As outras mantêm o formato de sempre. */
+  prioritaria?: MessagePrioritaria;
+}
+
+export type ConversationPrioritariaEstado = typeof ConversationPrioritariaEstado[keyof typeof ConversationPrioritariaEstado];
+
+
+export const ConversationPrioritariaEstado = {
+  pendente: 'pendente',
+  respondida: 'respondida',
+} as const;
+
+export interface ConversationPrioritaria {
+  mensagemId: number;
+  valor: number;
+  estado: ConversationPrioritariaEstado;
+  /** true se fui eu que enviei a prioritária. */
+  minha: boolean;
+  criadoEm: string;
 }
 
 export interface Conversation {
@@ -892,6 +929,8 @@ export interface Conversation {
   ultimaMensagem?: Message | null;
   totalNaoLidas?: number;
   criadoEm: string;
+  /** A prioritária mais recente da conversa; só existe nas conversas que a têm (as outras mantêm o formato de sempre). */
+  prioritaria?: ConversationPrioritaria;
 }
 
 /**
@@ -1022,6 +1061,77 @@ export interface GorjetaMensagemInput {
      * @maxLength 64
      */
   chave: string;
+}
+
+export interface PriorityMessageSettings {
+  ativo: boolean;
+  /**
+     * Kz inteiros; null se ainda não definido.
+     * @nullable
+     */
+  preco: number | null;
+  minimo: number;
+  maximo: number;
+  textoMax: number;
+}
+
+export interface PriorityMessageSettingsInput {
+  ativo: boolean;
+  /** Kz inteiros entre os mesmos mínimo e máximo das gorjetas (50 a 100 000). Obrigatório para ligar se ainda não houver preço. */
+  preco?: number;
+}
+
+export interface PriorityMessageOffer {
+  disponivel: boolean;
+  preco?: number;
+  textoMax?: number;
+  podeEscreverGratis?: boolean;
+  pendente?: boolean;
+  conversationId?: number;
+}
+
+export interface PriorityMessageInput {
+  /**
+     * Texto (1 a 500 caracteres, aparado).
+     * @maxLength 500
+     */
+  conteudo: string;
+  /** O preço que o remetente viu; se a criadora o mudou entretanto a resposta é 409 preco_mudou (nunca se cobra outro valor). */
+  valor: number;
+  /**
+     * Chave de idempotência (16 a 64 caracteres A-Za-z0-9_-). A mesma chave devolve a mesma mensagem sem nova cobrança.
+     * @minLength 16
+     * @maxLength 64
+     */
+  chave: string;
+}
+
+export type PriorityMessageSent = Message & {
+  conversationId: number;
+};
+
+export type PendingPriorityMessagesPendentesItemRemetente = {
+  id: number;
+  username: string;
+  /** @nullable */
+  nomeExibicao?: string | null;
+  /** @nullable */
+  avatarUrl?: string | null;
+  verificado: boolean;
+};
+
+export type PendingPriorityMessagesPendentesItem = {
+  mensagemId: number;
+  conversationId: number;
+  valor: number;
+  /** O que a criadora recebe depois da comissão. */
+  liquido: number;
+  criadoEm: string;
+  remetente: PendingPriorityMessagesPendentesItemRemetente;
+};
+
+export interface PendingPriorityMessages {
+  pendentes: PendingPriorityMessagesPendentesItem[];
 }
 
 export type MessageInputTipo = typeof MessageInputTipo[keyof typeof MessageInputTipo];
@@ -1328,6 +1438,7 @@ export const TransactionTipo = {
   subscricao: 'subscricao',
   ppv: 'ppv',
   gorjeta: 'gorjeta',
+  mensagem_prioritaria: 'mensagem_prioritaria',
 } as const;
 
 export interface Transaction {

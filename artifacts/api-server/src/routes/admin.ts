@@ -663,7 +663,8 @@ router.get("/admin/dashboard/charts", async (req, res) => {
           SUM(valor) FILTER (WHERE tipo = 'gorjeta') AS gorjetas,
           SUM(valor) FILTER (WHERE tipo = 'subscricao') AS subscricoes,
           SUM(valor) FILTER (WHERE tipo = 'ppv') AS ppv,
-          SUM(valor) FILTER (WHERE tipo = 'bilhete_live') AS bilhetes
+          SUM(valor) FILTER (WHERE tipo = 'bilhete_live') AS bilhetes,
+          SUM(valor) FILTER (WHERE tipo = 'mensagem_prioritaria') AS prioritarias
         FROM purchases WHERE criado_em >= (NOW() - INTERVAL '30 days')::date GROUP BY 1
       )
       SELECT g::date::text AS data,
@@ -671,7 +672,8 @@ router.get("/admin/dashboard/charts", async (req, res) => {
         COALESCE(compras.gorjetas, 0)::numeric AS gorjetas,
         COALESCE(compras.subscricoes, 0)::numeric AS subscricoes,
         COALESCE(compras.ppv, 0)::numeric AS ppv,
-        COALESCE(compras.bilhetes, 0)::numeric AS bilhetes
+        COALESCE(compras.bilhetes, 0)::numeric AS bilhetes,
+        COALESCE(compras.prioritarias, 0)::numeric AS prioritarias
       FROM generate_series((NOW() - INTERVAL '30 days')::date, NOW()::date, INTERVAL '1 day') AS g
       LEFT JOIN novos ON novos.d = g::date
       LEFT JOIN compras ON compras.d = g::date
@@ -684,6 +686,7 @@ router.get("/admin/dashboard/charts", async (req, res) => {
       subscricoes: Number(d.subscricoes),
       ppv: Number(d.ppv),
       bilhetes: Number(d.bilhetes),
+      prioritarias: Number(d.prioritarias),   // PR 21 (campo novo; o painel atual ignora-o)
     }));
 
     // Top 10 criadores por ganhos
@@ -726,6 +729,8 @@ router.get("/admin/dashboard/activity-feed", async (req, res) => {
       })
       .from(auditLogTable)
       .leftJoin(usersTable, eq(auditLogTable.adminId, usersTable.id))
+      // PR 21: as mensagens prioritárias (ação de um utilizador, em volume) ficam no audit_log mas não enchem o feed de ações da administração
+      .where(sql`${auditLogTable.action} <> 'mensagem_prioritaria'`)
       .orderBy(desc(auditLogTable.criadoEm))
       .limit(20);
 

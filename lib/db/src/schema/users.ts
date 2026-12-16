@@ -85,7 +85,15 @@ export const usersTable = pgTable("users", {
    * Passa a true quando a pessoa define uma palavra-passe (redefinir ou alterar). Contas anteriores: true.
    */
   passwordDefinida: boolean("password_definida").notNull().default(true),
+  /**
+   * PR 21 — Mensagens prioritárias (pay-to-read). Só tem efeito em criadoras verificadas e com o interruptor global
+   * (platform_settings.mensagens_prioritarias_ativo) ligado. Preço em Kz (inteiro; limites = os das gorjetas). Ver lib/mensagemPrioritaria.ts.
+   */
+  mensagensPrioritariasAtivo: boolean("mensagens_prioritarias_ativo").notNull().default(false),
+  precoMensagemPrioritaria: numeric("preco_mensagem_prioritaria", { precision: 10, scale: 2 }),
 }, (table) => [
+  check("users_msg_prioritaria_preco_chk", sql`${table.precoMensagemPrioritaria} IS NULL OR ${table.precoMensagemPrioritaria} > 0`),
+  check("users_msg_prioritaria_ativo_preco_chk", sql`${table.mensagensPrioritariasAtivo} = false OR ${table.precoMensagemPrioritaria} IS NOT NULL`),
   check("users_quem_pode_escrever_chk", sql`${table.quemPodeEscrever} IN ('todos', 'seguidores_assinantes', 'assinantes')`),
   // Email único sem distinguir maiúsculas de minúsculas (o registo guarda-o em minúsculas; isto protege contra corridas e contas antigas).
   uniqueIndex("users_email_lower_uq").on(sql`lower(${table.email})`),

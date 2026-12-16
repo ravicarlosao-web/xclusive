@@ -14,6 +14,7 @@ import colecoesRouter from "./colecoes";
 import boasVindasRouter from "./boasVindas";
 import destaquesRouter from "./destaques";
 import gorjetaRouter from "./gorjeta";
+import mensagensPrioritariasRouter from "./mensagensPrioritarias";
 import adminRouter from "./admin";
 import adminPagamentosRouter from "./adminPagamentos";
 import uploadRouter from "./upload";
@@ -43,6 +44,7 @@ router.use(colecoesRouter);
 router.use(boasVindasRouter);
 router.use(destaquesRouter);
 router.use(gorjetaRouter);
+router.use(mensagensPrioritariasRouter);   // PR 21: desligado por defeito (platform_settings.mensagens_prioritarias_ativo)
 router.use(adminRouter);
 router.use(adminPagamentosRouter);
 router.use(uploadRouter);

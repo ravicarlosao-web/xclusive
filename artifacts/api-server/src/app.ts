@@ -322,6 +322,7 @@ app.post(
     "/api/posts/:postId/gorjeta",
     "/api/live/:streamId/tip",
     "/api/conversations/:id/gorjeta",
+    "/api/users/:username/mensagem-prioritaria",   // PR 21: mensagem prioritária (dinheiro): o mesmo limitador das gorjetas
     "/api/posts/:id/unlock",
     "/api/live/:streamId/ticket",
   ],
