@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, useEffect, useRef } from 'react';
 import { irAoTopo } from '@/lib/scrollCentro';
 import { Link, useLocation } from 'wouter';
@@ -120,6 +121,7 @@ function StepProgress({ current }: { current: Step }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function KYCPage() {
   const { user, updateTipoConta, isMockMode } = useAuth();
+  const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
 
@@ -258,15 +260,15 @@ export default function KYCPage() {
             toast({ variant: 'destructive', title: 'A tua sessão terminou', description: 'Os teus dados e fotos continuam aqui. Entra de novo noutro separador e volta a tocar em «Submeter Pedido».' });
             return;
           }
-          if (res.status === 409 && body?.codigo === 'pedido_pendente') { updateTipoConta('criador'); goTo('success'); return; }   // já está em análise (ex.: enviado noutro separador)
+          if (res.status === 409 && body?.codigo === 'pedido_pendente') { void queryClient.invalidateQueries({ queryKey: ['/api/users/me/kyc'] }); goTo('success'); return; }   // já está em análise (ex.: enviado noutro separador)
           if (res.status === 403 && body?.codigo === 'email_nao_verificado') { void recarregarEmail(); goTo('intro'); }
           const msg = body?.error ?? 'Erro ao submeter. Tenta novamente.';
           toast({ variant: 'destructive', title: 'Erro na verificação', description: msg });
           return;
         }
         setSessaoExpirada(false);
-        // Atualizar o contexto local para refletir tipoConta=criador sem precisar de re-login
-        updateTipoConta('criador');
+        // PR 18: o pedido fica «em análise» e a conta continua utilizador normal até a aprovação (que o hook do estado deteta sozinho, sem novo login)
+        void queryClient.invalidateQueries({ queryKey: ['/api/users/me/kyc'] });
       }
 
       goTo('success');

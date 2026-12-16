@@ -437,6 +437,12 @@ const limiteKycUtilizador = rateLimit({
   message: { error: "Demasiadas tentativas de envio. Espera alguns minutos e tenta novamente.", codigo: "demasiados_pedidos" },
   keyGenerator: (req) => `kyc:${(req as AuthRequest).userId}`,
 });
+/** Há uma submissão KYC pendente (pedido em análise) desta conta? Aceita a ligação normal ou uma transação. */
+async function temPedidoPendente(q: Pick<typeof db, "select">, userId: number): Promise<boolean> {
+  const [p] = await q.select({ id: kycSubmissionsTable.id }).from(kycSubmissionsTable)
+    .where(and(eq(kycSubmissionsTable.userId, userId), eq(kycSubmissionsTable.status, "pendente"))).limit(1);
+  return !!p;
+}
 /** Envios em curso neste processo: um 2.º pedido do mesmo utilizador enquanto o 1.º corre é recusado logo (sem uploads). Entre processos, vale o bloqueio da linha do utilizador na transação. */
 const kycEmCurso = new Set<number>();
 /** Tamanho máximo de cada imagem do KYC depois de descodificada. O cliente envia JPEG de ~0,2–0,7 MB (câmara a 1280×720, máx. 1600 px); 2,5 MB dá a esta margem de 3× a 10×. */
@@ -447,8 +453,9 @@ class KycConflitoEnvio extends Error {
 
 /**
  * POST /api/users/me/tornar-criador
- * Submete pedido KYC e promove a conta para "criador" (verificado=false, pendente revisão admin).
- * É a ÚNICA forma válida de alterar tipoConta pessoal→criador no backend.
+ * Submete o pedido KYC (kyc_submissions, estado «pendente», com o aceite dos Termos para Criadoras). NÃO muda o tipo de conta: quem pede continua
+ * utilizador normal (pessoal) enquanto o pedido está em análise. A ÚNICA passagem pessoal→criador é a APROVAÇÃO pela administração
+ * (PATCH /admin/creators/:id/kyc, numa transação com a submissão, a auditoria e a notificação).
  */
 router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtilizador, validate(kycSubmissionSchema), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
@@ -469,10 +476,15 @@ router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtili
 
   if (!current) { res.status(404).json({ error: "Utilizador não encontrado" }); return; }
   if (current.tipoConta === "criador") {
-    // Verificada: já é criadora. Não verificada: o pedido está em análise (a conta passa a criadora no envio e só fica verificada na aprovação).
+    // Verificada: já é criadora. Não verificada (contas antigas, anteriores ao PR 18, que passaram a criadora no envio): o pedido está em análise.
     res.status(409).json(current.verificado
       ? { error: "A conta já é do tipo criador.", codigo: "ja_criador" }
       : { error: "Já tens um pedido de verificação em análise.", codigo: "pedido_pendente" });
+    return;
+  }
+  // Um pedido em análise (submissão pendente) impede um segundo, mesmo com a conta ainda pessoal.
+  if (await temPedidoPendente(db, userId)) {
+    res.status(409).json({ error: "Já tens um pedido de verificação em análise.", codigo: "pedido_pendente" });
     return;
   }
 
@@ -573,6 +585,8 @@ router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtili
       if (u.tipoConta === "criador") throw u.verificado
         ? new KycConflitoEnvio("A conta já é do tipo criador.", "ja_criador")
         : new KycConflitoEnvio("Já tens um pedido de verificação em análise.", "pedido_pendente");
+      // Com a linha do utilizador bloqueada: dois envios simultâneos (também entre processos) nunca criam duas submissões pendentes.
+      if (await temPedidoPendente(tx, userId)) throw new KycConflitoEnvio("Já tens um pedido de verificação em análise.", "pedido_pendente");
       const [submissao] = await tx.insert(kycSubmissionsTable).values({
         userId,
         nomeCompleto: req.body.nomeCompleto,
@@ -595,12 +609,7 @@ router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtili
         origem: "tornar-criador",
       });
 
-      // A conta passa a aparecer na fila de revisão, mas só fica verificada
-      // depois da aprovação explícita de um administrador.
-      await tx.update(usersTable)
-        // Criadores NOVOS começam com mensagens só de seguidores e assinantes (o criador pode mudar em Definições)
-        .set({ tipoConta: "criador", verificado: false, quemPodeEscrever: "seguidores_assinantes" })
-        .where(eq(usersTable.id, userId));
+      // O tipo de conta NÃO muda aqui: o pedido fica na fila da administração (submissão pendente) e a conta continua pessoal até ser aprovada.
     });
   } catch (error) {
     await Promise.allSettled(uploadedKeys.map((key) => deletePrivate(key)));   // nenhum ficheiro órfão: se o pedido falha ou perde a corrida, as imagens enviadas apagam-se
@@ -613,9 +622,10 @@ router.post("/users/me/tornar-criador", limiteKycIp, requireAuth, limiteKycUtili
 
   res.status(202).json({
     ok: true,
-    tipoConta: "criador",
+    estado: "em_analise",
+    tipoConta: "pessoal",
     verificado: false,
-    mensagem: "Pedido de verificação submetido com sucesso. A tua conta ficará pendente de revisão — serás notificado quando for aprovada.",
+    mensagem: "Pedido submetido com sucesso. A tua conta continua como utilizador normal até o pedido ser aprovado — serás notificado quando for decidido.",
   });
 });
 
