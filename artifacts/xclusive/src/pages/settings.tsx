@@ -184,8 +184,8 @@ export default function Settings() {
                       : <Camera className="w-6 h-6 text-white" />}
                   </div>
                 </div>
-                <div>
-                  <h3 className="font-bold">{user?.username}</h3>
+                <div className="min-w-0">
+                  <h3 className="truncate font-bold">{user?.username}</h3>
                   <button
                     type="button"
                     onClick={handleAvatarClick}
@@ -232,7 +232,7 @@ export default function Settings() {
               <Button 
                 onClick={handleSaveProfile} 
                 disabled={updateProfile.isPending}
-                className="mt-8 bg-primary hover:bg-primary/90 text-white font-bold"
+                className="mt-8 h-11 bg-primary hover:bg-primary/90 text-white font-bold"
               >
                 {updateProfile.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Guardar Alterações

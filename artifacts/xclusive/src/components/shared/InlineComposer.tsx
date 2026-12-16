@@ -201,7 +201,7 @@ export function InlineComposer({ user, onOpenWithFiles, onAbrirEnquete }: Inline
         />
         <button
           onClick={() => fileInputRef.current?.click()}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all text-sm font-medium"
+          className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all text-sm font-medium"
           title="Foto / Vídeo"
         >
           <Image className="w-5 h-5 text-green-600 dark:text-green-500" />
@@ -210,7 +210,7 @@ export function InlineComposer({ user, onOpenWithFiles, onAbrirEnquete }: Inline
 
         <button
           onClick={handleTextButtonClick}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all text-sm font-medium"
+          className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all text-sm font-medium"
           title="Publicação de texto"
         >
           <Type className="w-5 h-5 text-primary" />
@@ -232,7 +232,7 @@ export function InlineComposer({ user, onOpenWithFiles, onAbrirEnquete }: Inline
 
         <Link href="/ir-em-direto">
           <button
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-red-600 dark:hover:text-red-500 hover:bg-red-500/10 transition-all text-sm font-medium"
+            className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-xl text-muted-foreground hover:text-red-600 dark:hover:text-red-500 hover:bg-red-500/10 transition-all text-sm font-medium"
             title="Ir em Direto"
           >
             <Radio className="w-5 h-5 text-red-600 dark:text-red-500" />

@@ -206,26 +206,26 @@ export default function Carteira() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-4xl font-extrabold tracking-tight mb-4">
+          <div className="text-3xl min-[400px]:text-4xl font-extrabold tracking-tight mb-4 [overflow-wrap:anywhere]">
             {saldo !== null
               ? saldo.toLocaleString('pt-PT', GRUPO_KZ)
               : <span className="text-muted-foreground">—</span>}
             {' '}
             <span className="text-2xl text-muted-foreground font-bold">Kz</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() => setTopUpOpen(true)}
-              className="font-bold rounded-xl h-11 px-6"
+              className="font-bold rounded-xl h-auto min-h-11 max-w-full whitespace-normal px-6 py-2"
             >
-              <Plus className="w-4 h-4 mr-2" />
+              <Plus className="w-4 h-4 mr-2 shrink-0" />
               Carregar Carteira
             </Button>
             <Button
               variant="outline"
               size="icon"
               onClick={() => { refreshSaldo(); if (useRealApi) refetch(); }}
-              className="h-11 w-11 rounded-xl"
+              className="h-11 w-11 shrink-0 rounded-xl"
               title="Atualizar saldo"
             >
               <RefreshCw className="w-4 h-4 text-muted-foreground" />
@@ -267,7 +267,7 @@ export default function Carteira() {
 
       {/* ── Histórico de transações ─────────────────────────────────────────── */}
       <Card className="bg-card border-border">
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>Histórico de transações</CardTitle>
           {displayTxs.some((t) => t.pendente) && (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

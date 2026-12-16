@@ -277,25 +277,25 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
       )}>
         {/* Header */}
         <div className={cn('flex items-center justify-between', noFeed ? 'px-4 py-2.5' : 'p-3 sm:p-4')}>
-          <Link href={`/perfil/${post.autor.username}`} className="flex min-h-11 items-center gap-3 group">
-            <Avatar className={cn('border border-border group-hover:scale-105 transition-transform', noFeed ? 'w-10 h-10' : 'w-11 h-11')}>
+          <Link href={`/perfil/${post.autor.username}`} className="flex min-h-11 min-w-0 items-center gap-3 group">
+            <Avatar className={cn('shrink-0 border border-border group-hover:scale-105 transition-transform', noFeed ? 'w-10 h-10' : 'w-11 h-11')}>
               <AvatarImage src={post.autor.avatarUrl || ''} />
               <AvatarFallback>{post.autor.nomeExibicao?.[0] || 'U'}</AvatarFallback>
             </Avatar>
-            <div className="flex flex-col">
+            <div className="flex min-w-0 flex-col">
               <span className={cn('font-bold hover:underline flex items-center gap-1.5', noFeed ? 'text-sm' : 'text-[15px]')}>
-                {post.autor.username}
+                <span className="min-w-0 truncate">{post.autor.username}</span>
                 {post.autor.verificado && (
-                  <VerifiedIcon className="w-3.5 h-3.5 text-primary fill-current" role="img" aria-label="Verificado" />
+                  <VerifiedIcon className="w-3.5 h-3.5 shrink-0 text-primary fill-current" role="img" aria-label="Verificado" />
                 )}
               </span>
-              <span className={cn('text-muted-foreground', noFeed ? 'text-xs' : 'text-sm')} data-testid="post-tempo">
+              <span className={cn('truncate text-muted-foreground', noFeed ? 'text-xs' : 'text-sm')} data-testid="post-tempo">
                 <time dateTime={post.criadoEm}>{haTempo(post.criadoEm)}</time>
                 {post.localizacao ? ` · ${post.localizacao}` : ''}
               </span>
             </div>
           </Link>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             {canDeletePost && isOwnPost && !post.mais18Bloqueado && !post.enquete && (
               <button
                 data-testid="alternar-mais18"
