@@ -1340,12 +1340,13 @@ function kycAccess(submissionId: number, tipo: string, _key: string): string {
 
 router.get("/admin/creators/kyc-queue", requireAdmin, async (req: AdminRequest, res) => {
   try {
-    // A fila lista SÓ o que o endpoint de decisão aceita: criadoras não verificadas e ativas COM uma submissão PENDENTE (sem pedido não há nada para decidir).
+    // A fila lista SÓ o que o endpoint de decisão aceita: contas não verificadas e ativas COM uma submissão PENDENTE (sem pedido não há nada para decidir).
+    // PR 18: quem pede para ser criadora continua «pessoal» até à aprovação, por isso a fila NÃO depende de tipoConta (as contas antigas, já «criador» não verificado, continuam a aparecer).
     const queue = await db
       .select()
       .from(usersTable)
       .where(and(
-        eq(usersTable.tipoConta, "criador"), eq(usersTable.verificado, false), eq(usersTable.ativo, true),
+        eq(usersTable.verificado, false), eq(usersTable.ativo, true),
         sql`EXISTS (SELECT 1 FROM kyc_submissions k WHERE k.user_id = ${usersTable.id} AND k.status = 'pendente')`,
       ))
       .orderBy(asc(usersTable.criadoEm));
@@ -1438,8 +1439,7 @@ router.patch("/admin/creators/:id/kyc", requireAdmin, async (req: AdminRequest, 
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return void res.status(400).json({ error: "ID inválido" });
-    const [user] = await db.select().from(usersTable)
-      .where(and(eq(usersTable.id, id), eq(usersTable.tipoConta, "criador"))).limit(1);
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);   // PR 18: o pedido pode ser de uma conta ainda «pessoal»
     if (!user) return void res.status(404).json({ error: "Criador não encontrado" });
 
     const acao = req.body?.acao ?? (req.body?.status === "aprovado" ? "aprovar" : req.body?.status === "rejeitado" ? "rejeitar" : undefined);
@@ -1467,8 +1467,7 @@ router.patch("/admin/creators/:id/kyc", requireAdmin, async (req: AdminRequest, 
     // 1.º a linha do utilizador, 2.º a submissão pendente. Dois admins em simultâneo: o segundo espera, já não encontra
     // submissão pendente e recebe 409 (nunca ficam a conta e a submissão incoerentes).
     const updated = await db.transaction(async (tx) => {
-      const [atual] = await tx.select().from(usersTable)
-        .where(and(eq(usersTable.id, id), eq(usersTable.tipoConta, "criador"))).for("update").limit(1);
+      const [atual] = await tx.select().from(usersTable).where(eq(usersTable.id, id)).for("update").limit(1);
       if (!atual) throw new KycConflito("Criador não encontrado", 404);
       // Conta banida ou encerrada: a verificação não se decide (antes, aprovar dava 200 e deixava a conta verificada). Suspensa mantém-se.
       if (atual.banidaEm || atual.encerradaEm) throw new KycConflito("Conta banida ou encerrada: a verificação não pode ser decidida.", 409);
@@ -1485,7 +1484,11 @@ router.patch("/admin/creators/:id/kyc", requireAdmin, async (req: AdminRequest, 
       }
 
       const [u] = await tx.update(usersTable)
-        .set(acao === "aprovar" ? { verificado: true, tipoConta: "criador" as const } : { verificado: false, tipoConta: "pessoal" as const })
+        // A APROVAÇÃO é o único momento em que a conta passa a criadora (atómico com a submissão, a auditoria e a notificação). Quem passa agora de pessoal a criadora começa com mensagens só
+        // de seguidores e assinantes (o criador pode mudar em Definições); contas antigas, já «criador», mantêm o que têm. A recusa deixa a conta pessoal.
+        .set(acao === "aprovar"
+          ? { verificado: true, tipoConta: "criador" as const, ...(atual.tipoConta !== "criador" ? { quemPodeEscrever: "seguidores_assinantes" } : {}) }
+          : { verificado: false, tipoConta: "pessoal" as const })
         .where(eq(usersTable.id, id))
         .returning();
 
@@ -1500,7 +1503,7 @@ router.patch("/admin/creators/:id/kyc", requireAdmin, async (req: AdminRequest, 
 
       await tx.insert(auditLogTable).values({
         adminId: req.adminId!, action: `kyc_${acao}`, targetType: "user", targetId: id,
-        details: { before: { verificado: atual.verificado }, after: { verificado: u.verificado }, motivo },
+        details: { before: { verificado: atual.verificado, tipoConta: atual.tipoConta }, after: { verificado: u.verificado, tipoConta: u.tipoConta }, motivo },
         ipAddress: req.ip ?? null,
       });
 

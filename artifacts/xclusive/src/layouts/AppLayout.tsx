@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { ReactNode, useState } from 'react';
 import { CreatePostModal } from '@/components/shared/CreatePostModal';
 import { TopUpModal } from '@/components/wallet/TopUpModal';
+import { usePedidoCriadoraEmAnalise } from '@/hooks/usePedidoCriadoraEmAnalise';
 import { MenuMaisMovel } from '@/components/layout/MenuMaisMovel';
 import { Mais18Card } from '@/components/shared/Mais18';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
@@ -31,6 +32,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [topUpOpen, setTopUpOpen] = useState(false);
 
   const queryEnabled = !!user && !isMockMode;
+  const pedidoEmAnalise = usePedidoCriadoraEmAnalise();   // pedido para ser criadora em análise: o item passa a levar ao estado do pedido
 
   // Badge das mensagens: contagem do servidor (todas as conversas, não só as 20 carregadas na lista). Mesmo critério da lista: só as recebidas por mim.
   const { data: unreadConversas } = useGetUnreadConversationsCount({
@@ -185,13 +187,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
               </div>
             </Link>
           ) : (
-            <Link href="/tornar-criador">
+            <Link href="/tornar-criador" aria-label={pedidoEmAnalise ? 'Pedido em análise' : 'Tornar-se Criador'}>
               <div className={cn(
                 "flex items-center gap-4 px-3 py-[var(--sb-py)] rounded-xl transition-all duration-200 cursor-pointer group hover:bg-primary/10 border border-transparent hover:border-primary/30",
                 location.startsWith('/tornar-criador') ? "text-primary font-semibold bg-primary/10 border-primary/30" : "text-primary dark:text-primary/90"
               )}>
                 <Sparkles className="w-6 h-6 stroke-[1.5px] group-hover:scale-110 transition-transform" />
-                <span className="hidden lg:block text-[14px] [@media(min-height:900px)]:text-[16px] font-semibold">Tornar-se Criador</span>
+                <span className="hidden lg:block text-[14px] [@media(min-height:900px)]:text-[16px] font-semibold">{pedidoEmAnalise ? 'Pedido em análise' : 'Tornar-se Criador'}</span>
               </div>
             </Link>
           )}

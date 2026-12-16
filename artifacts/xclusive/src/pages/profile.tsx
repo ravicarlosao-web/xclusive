@@ -26,6 +26,7 @@ import { ExclusivoCard } from '@/components/subscricoes/ExclusivoCard';
 import { PostDetailModal } from '@/components/shared/PostDetailModal';
 import { FollowListModal } from '@/components/shared/FollowListModal';
 import { RodapeLegal } from '@/components/shared/RodapeLegal';
+import { usePedidoCriadoraEmAnalise } from '@/hooks/usePedidoCriadoraEmAnalise';
 import { TerminarSessaoMovel } from '@/components/perfil/AcessosMoveis';
 import { BloqueioDialog, textoErroServidor } from '@/components/mensagens/bloqueio';
 import { MensagemRestritaDialog } from '@/components/mensagens/MensagemRestritaDialog';
@@ -43,6 +44,7 @@ export default function Profile() {
   const { user: me, isMockMode } = useAuth();
   
   const isMe = me?.username === username;
+  const pedidoEmAnalise = usePedidoCriadoraEmAnalise();
   const desktop = useDesktop();
   const { data: profile, isLoading: isLoadingProfile, isError: isProfileError, error: profileError, refetch: refetchProfile } = useGetUserProfile(username, {
     query: { queryKey: ['/api/users', username], enabled: !!username }
@@ -321,7 +323,7 @@ export default function Profile() {
               {profile.tipoConta === 'criador' ? (
                 <BotaoRedondo rotulo="Painel" href="/definicoes/monetizacao" destaque="primario" testid="perfil-painel"><BarChart className="h-5 w-5" aria-hidden="true" /></BotaoRedondo>
               ) : (
-                <BotaoRedondo rotulo="Tornar-se Criador" href="/tornar-criador" destaque="primario" testid="perfil-tornar-criador"><Star className="h-5 w-5" aria-hidden="true" /></BotaoRedondo>
+                <BotaoRedondo rotulo={pedidoEmAnalise ? 'Pedido em análise' : 'Tornar-se Criador'} href="/tornar-criador" destaque="primario" testid="perfil-tornar-criador"><Star className="h-5 w-5" aria-hidden="true" /></BotaoRedondo>
               )}
               <BotaoTema className="border border-border bg-background hover:bg-secondary" />
             </>

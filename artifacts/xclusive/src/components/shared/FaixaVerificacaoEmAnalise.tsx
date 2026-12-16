@@ -1,13 +1,12 @@
 import { Hourglass } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
 import { useKycEstado } from '@/hooks/useKycEstado';
+import { usePedidoCriadoraEmAnalise } from '@/hooks/usePedidoCriadoraEmAnalise';
 import { formatarData } from '@/lib/subscricoes';
 
 
-/** Faixa «Verificação em análise»: aparece à criadora enquanto o pedido de verificação não for decidido (tipoConta criador e verificado=false). Só informa; nunca bloqueia nada. */
+/** Faixa «Verificação em análise»: aparece enquanto o pedido de verificação não for decidido (submissão pendente; a conta continua utilizador normal até à aprovação). Só informa; nunca bloqueia nada. */
 export function FaixaVerificacaoEmAnalise({ className = 'mb-4' }: { className?: string }) {
-  const { user, isMockMode } = useAuth();
-  const pendente = !isMockMode && user?.tipoConta === 'criador' && user.verificado === false;
+  const pendente = usePedidoCriadoraEmAnalise();
   const { data: kyc } = useKycEstado(pendente);
   if (!pendente) return null;
   return (
