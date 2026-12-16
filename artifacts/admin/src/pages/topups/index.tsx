@@ -406,7 +406,7 @@ export default function TopUps() {
       {/* Como funciona */}
       {pending.length > 0 && (
         <div className="flex items-start gap-3 bg-yellow-500/8 border border-yellow-500/20 rounded-xl p-4">
-          <MoneyIcon className="h-5 w-5 text-yellow-400 shrink-0 mt-0.5" />
+          <MoneyIcon className="h-6 w-6 text-yellow-400 shrink-0" />
           <div>
             <p className="text-sm font-semibold text-yellow-300 mb-1">
               {pending.length} pedido{pending.length > 1 ? 's' : ''} aguarda{pending.length === 1 ? '' : 'm'} verificação

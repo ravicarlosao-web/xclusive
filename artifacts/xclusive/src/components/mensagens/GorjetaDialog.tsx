@@ -112,7 +112,7 @@ export function GorjetaDialog({ aberto, onFechar, convId, criador }: {
       <Dialog open={aberto} onOpenChange={(o) => { if (!o && !aEnviar) onFechar(); }}>
         <DialogContent className="max-w-sm gap-4" data-testid="gorjeta-dialogo">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><MoneyIcon className="h-5 w-5 text-primary" aria-hidden="true" /> Enviar gorjeta a @{criador.username}</DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><MoneyIcon className="h-6 w-6 text-primary" aria-hidden="true" /> Enviar gorjeta a @{criador.username}</DialogTitle>
             <DialogDescription>A gorjeta fica na conversa. O valor é debitado da tua carteira.</DialogDescription>
           </DialogHeader>
 

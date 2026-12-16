@@ -162,7 +162,7 @@ export default function Notifications() {
                         </Avatar>
                         {COR_DINHEIRO[tipo] ? (
                           <div className="absolute -bottom-1 -right-1 bg-background rounded-full shadow-sm">
-                            <MoneyIcon className={`w-[22px] h-[22px] ${COR_DINHEIRO[tipo]}`} />
+                            <MoneyIcon cheio className={`w-[22px] h-[22px] ${COR_DINHEIRO[tipo]}`} />
                           </div>
                         ) : (
                         <div className="absolute -bottom-1 -right-1 bg-background rounded-full p-0.5 border border-border shadow-sm">
@@ -171,7 +171,7 @@ export default function Notifications() {
                         )}
                       </Link>
                     ) : COR_DINHEIRO[tipo] ? (
-                      <MoneyIcon className={`shrink-0 w-12 h-12 ${COR_DINHEIRO[tipo]}`} />
+                      <MoneyIcon cheio className={`shrink-0 w-12 h-12 ${COR_DINHEIRO[tipo]}`} />
                     ) : (
                       <div className="relative shrink-0 w-12 h-12 rounded-full bg-secondary border border-border flex items-center justify-center">
                         {renderIcon(tipo) ?? <Bell className="w-4 h-4" />}

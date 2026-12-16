@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { Menu, Settings, LogOut, Plus } from 'lucide-react';
+import { Menu, Settings, LogOut, Plus, Library } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,7 +12,7 @@ import { formatarKz } from '@/lib/formatarKz';
  * «Mais» da barra inferior do telemóvel (a barra lateral, com o «Mais» do computador, não existe em ecrãs estreitos): Carteira (com o saldo), «Carregar Carteira», Definições,
  * «Instalar app» e «Terminar sessão». Só acrescenta um item à barra; o menu do computador não muda. O logout é o mesmo (`logout` do contexto), sem confirmação, como no computador.
  */
-export function MenuMaisMovel({ aoCarregar }: { aoCarregar: () => void }) {
+export function MenuMaisMovel({ aoCarregar, colecoes = false }: { aoCarregar: () => void; colecoes?: boolean }) {
   const { logout, saldo } = useAuth();
   const [aberto, setAberto] = useState(false);
   return (
@@ -36,6 +36,12 @@ export function MenuMaisMovel({ aoCarregar }: { aoCarregar: () => void }) {
             <Button variant="ghost" className="w-full justify-start gap-3 rounded-lg h-11 px-3 font-semibold text-primary" data-testid="movel-carregar" onClick={() => { setAberto(false); aoCarregar(); }}>
               <Plus className="w-5 h-5" /> Carregar Carteira
             </Button>
+          )}
+          {/* PR 20: abaixo de 360 px a barra da criadora tem 7 posições; «Coleções» vem para aqui (a partir de 360 px continua na barra) */}
+          {colecoes && (
+            <Link href="/colecoes" onClick={() => setAberto(false)} className="min-[360px]:hidden" data-testid="movel-colecoes">
+              <Button variant="ghost" className="w-full justify-start gap-3 rounded-lg h-11 px-3"><Library className="w-5 h-5" /> Coleções</Button>
+            </Link>
           )}
           <Link href="/definicoes" onClick={() => setAberto(false)}>
             <Button variant="ghost" className="w-full justify-start gap-3 rounded-lg h-11 px-3"><Settings className="w-5 h-5" /> Definições</Button>

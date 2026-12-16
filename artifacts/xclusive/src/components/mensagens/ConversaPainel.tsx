@@ -703,7 +703,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
           {mostraGorjeta && (
             <button type="button" aria-label="Enviar gorjeta" data-testid="conversa-gorjeta" onClick={() => setGorjetaAberta(true)} disabled={isSending}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:text-primary/80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <MoneyIcon className="h-11 w-11" aria-hidden="true" />
+              <MoneyIcon className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
           <button

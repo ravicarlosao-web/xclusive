@@ -125,7 +125,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                     <AvatarFallback className="text-xl font-bold">{(creator.nomeExibicao || creator.username)[0].toUpperCase()}</AvatarFallback>
                   </Avatar>
                   <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-background rounded-full shadow-md">
-                    <MoneyIcon className="block w-7 h-7 text-yellow-500 dark:text-yellow-400" />
+                    <MoneyIcon cheio className="block w-7 h-7 text-yellow-500 dark:text-yellow-400" />
                   </div>
                 </div>
                 <div className="text-center">
@@ -139,7 +139,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                 </div>
                 {saldo !== null && (
                   <div className="flex items-center gap-1.5 bg-secondary border border-border rounded-full px-3 py-1">
-                    <MoneyIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                    <MoneyIcon className="w-4 h-4 text-muted-foreground" />
                     <span className="text-xs font-semibold">{saldo.toLocaleString('pt-PT', GRUPO_KZ)} Kz</span>
                   </div>
                 )}
@@ -201,7 +201,7 @@ export function TipModal({ open, onClose, creator, postId, onTipSent }: TipModal
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
                     <>
-                      <MoneyIcon className="w-5 h-5 mr-2" />
+                      <MoneyIcon className="w-6 h-6 mr-2" />
                       {effectiveAmount ? `Dar ${effectiveAmount.toLocaleString('pt-PT', GRUPO_KZ)} Kz` : 'Dar gorjeta'}
                     </>
                   )}

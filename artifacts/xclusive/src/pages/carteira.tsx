@@ -104,7 +104,7 @@ function TxRow({ tx }: { tx: DisplayTx }) {
           Icon !== MoneyIcon && 'rounded-full bg-secondary',
           meta.color,
         )}>
-          <Icon className={Icon === MoneyIcon ? 'w-9 h-9' : 'w-4 h-4'} />
+          {Icon === MoneyIcon ? <MoneyIcon cheio className="w-9 h-9" /> : <Icon className="w-4 h-4" />}
           {tx.pendente && (
             <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-primary border border-card" />
           )}
@@ -201,7 +201,7 @@ export default function Carteira() {
       <Card className="mb-4 bg-card border-border" data-testid="cartao-saldo">
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <MoneyIcon className="w-4 h-4 text-primary" />
+            <MoneyIcon className="w-5 h-5 text-primary" />
             Saldo disponível
           </CardTitle>
         </CardHeader>
