@@ -277,7 +277,7 @@ export default function Profile() {
     <div className="border-b border-border px-6 py-14 text-center" data-testid="perfil-vazio">
       <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-secondary"><Icone className="h-7 w-7 text-muted-foreground" aria-hidden="true" /></div>
       <h3 className="mb-1 text-lg font-bold">{titulo}</h3>
-      <p className="text-sm text-muted-foreground">{texto}</p>
+      <p className="break-words text-sm text-muted-foreground">{texto}</p>
     </div>
   );
   const tabCls = 'h-full flex-1 rounded-none border-b-2 border-transparent text-sm font-bold uppercase tracking-wide text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
@@ -305,7 +305,6 @@ export default function Profile() {
         />
         </div>
 
-        {isMe && <div className="px-4 pt-3"><AvisoVerificarEmail /><FaixaVerificacaoEmAnalise className="" /></div>}
         <PerfilIdentidade
           nome={profile.nomeExibicao}
           username={profile.username}
@@ -338,6 +337,8 @@ export default function Profile() {
             </>
           )}
         />
+        {/* PR 19: depois da identidade (o avatar sobe sobre a capa e tapava o que ficava entre os dois) */}
+        {isMe && <div className="px-4 pt-3"><AvisoVerificarEmail /><FaixaVerificacaoEmAnalise className="" /></div>}
         {!isMe && <ReportDialog open={reportOpen} onClose={() => setReportOpen(false)} targetType="user" targetId={profile.id} />}
         {!isMe && dialogoBloqueio && <BloqueioDialog aberto modo={dialogoBloqueio} username={profile.username} onFechar={() => setDialogoBloqueio(null)} />}
         {!isMe && (

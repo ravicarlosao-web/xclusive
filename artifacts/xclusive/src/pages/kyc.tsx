@@ -290,7 +290,7 @@ export default function KYCPage() {
       <header className="sticky top-0 z-50 bg-background/95 backdrop-blur border-b border-border">
         <div className="max-w-lg mx-auto px-4 h-14 flex items-center justify-between gap-4">
           {step !== 'intro' && step !== 'success' ? (
-            <Button variant="ghost" size="icon" aria-label="Voltar ao passo anterior" className="shrink-0" onClick={() => {
+            <Button variant="ghost" size="icon" aria-label="Voltar ao passo anterior" className="h-11 w-11 shrink-0" onClick={() => {
               const idx = STEP_ORDER.indexOf(step);
               goTo(STEP_ORDER[Math.max(0, idx - 1)]);
             }}>
@@ -298,7 +298,7 @@ export default function KYCPage() {
             </Button>
           ) : (
             <Link href={user ? `/perfil/${user.username}` : '/home'}>
-              <Button variant="ghost" size="icon" aria-label="Fechar" className="shrink-0">
+              <Button variant="ghost" size="icon" aria-label="Fechar" className="h-11 w-11 shrink-0">
                 <X className="w-5 h-5" />
               </Button>
             </Link>
@@ -351,7 +351,7 @@ export default function KYCPage() {
             )}
 
             {/* Benefits */}
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-3">
               {[
                 { icon: MoneyIcon, title: 'Monetiza', sub: 'Conteúdo exclusivo' },
                 { icon: BarChart3, title: 'Analytics', sub: 'Ganhos em tempo real' },
@@ -415,7 +415,7 @@ export default function KYCPage() {
               </div>
             ) : jaCriadora ? (
               <Link href="/definicoes/monetizacao">
-                <Button data-testid="kyc-ja-criadora" className="w-full h-13 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl gap-2"><BarChart3 className="w-5 h-5" /> A tua conta já é de criadora — Painel</Button>
+                <Button data-testid="kyc-ja-criadora" className="h-auto min-h-[3.25rem] w-full whitespace-normal py-3 text-base font-bold bg-primary hover:bg-primary/90 text-white rounded-2xl gap-2"><BarChart3 className="w-5 h-5" /> A tua conta já é de criadora — Painel</Button>
               </Link>
             ) : (
               <Button

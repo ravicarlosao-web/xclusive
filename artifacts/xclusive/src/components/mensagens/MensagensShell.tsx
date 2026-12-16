@@ -114,7 +114,7 @@ export function MensagensShell({ convId }: { convId: number }) {
       {/* Lista (em < md some quando há conversa aberta) */}
       <aside aria-label="Conversas" data-testid="mensagens-lista"
         className={`${aberta ? (compacto ? 'hidden' : 'hidden md:flex') : 'flex'} w-full md:w-[280px] lg:w-[340px] xl:w-[380px] 2xl:w-[400px] shrink-0 flex-col h-full border-r border-border bg-card`}>
-        <div className="flex h-16 shrink-0 items-center justify-between px-4 border-b border-border">
+        <div className="@container flex h-16 shrink-0 items-center justify-between px-4 border-b border-border">
           <h1 className="flex min-w-0 items-center gap-1 text-lg font-bold">
             <span className="truncate">{user?.username}</span>
             <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />

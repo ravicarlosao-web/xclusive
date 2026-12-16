@@ -47,12 +47,12 @@ export function PerfilIdentidade({ nome, username, avatarUrl, verificado, bio, l
         {verificado && <VerifiedIcon className="h-5 w-5 shrink-0 fill-current text-primary" role="img" aria-label="Verificado" />}
         {aoVivo && <span className="inline-flex shrink-0 animate-pulse items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"><Radio className="h-3 w-3" aria-hidden="true" />AO VIVO</span>}
       </h1>
-      <p className="font-medium text-muted-foreground">@{username}</p>
-      {bio && <p className="mt-3 whitespace-pre-wrap text-[15px] leading-relaxed">{bio}</p>}
+      <p className="break-words font-medium text-muted-foreground">@{username}</p>
+      {bio && <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{bio}</p>}
       {link && (
-        <a href={link} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center gap-2 text-sm font-medium text-primary hover:underline">
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-          {link.replace(/^https?:\/\//, '')}
+        <a href={link} target="_blank" rel="noopener noreferrer" className="mt-3 flex min-h-11 min-w-0 items-center gap-2 text-sm font-medium text-primary hover:underline">
+          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+          <span className="min-w-0 break-all">{link.replace(/^https?:\/\//, '')}</span>
         </a>
       )}
       <RedesSociais redes={redes} />

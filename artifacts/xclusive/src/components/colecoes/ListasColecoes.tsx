@@ -18,8 +18,8 @@ export function ListasColecoes({ ativa, onVoltar }: { ativa: ListaId | null; onV
   ];
   return (
     <aside aria-label="Listas das Coleções" data-testid="colecoes-listas" className="flex w-full shrink-0 flex-col border-border bg-card lg:h-full lg:w-[320px] lg:border-r">
-      <div className="flex h-16 shrink-0 items-center gap-1 border-b border-border px-2 lg:px-4">
-        <button type="button" onClick={onVoltar} aria-label="Voltar" data-testid="colecoes-voltar-listas" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></button>
+      <div className="@container flex h-16 shrink-0 items-center gap-1 border-b border-border px-2 lg:px-4">
+        <button type="button" onClick={onVoltar} aria-label="Voltar" data-testid="colecoes-voltar-listas" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></button>
         <h1 className="px-2 text-lg font-bold lg:px-0">Coleções</h1>
         <div className="ml-auto shrink-0"><BotaoTornarCriadorMovel /></div>
       </div>
