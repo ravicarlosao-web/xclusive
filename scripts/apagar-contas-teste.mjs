@@ -14,6 +14,9 @@
 //    ou compras/subscrições/gorjetas com contas FORA da lista (apagá-los alteraria o histórico de outra conta); referências por tratar a contas administrativas.
 //  - Bloqueios com opção: --incluir-financeiro (a conta tem movimentos financeiros ou saldo: compras, subscrições, carregamentos, levantamentos, gorjetas) e
 //    --incluir-auditoria-propria (a conta é autora de linhas do audit_log, que apontam para ela e impedem o apagamento).
+//  - Colaborações (PR 23): uma colaboração pendente ou ativa com uma conta FORA da lista é um bloqueio duro (apagar a conta mexeria na publicação e no convite da outra); as já fechadas
+//    (recusada, expirada, cancelada, terminada) apagam-se com a conta (cascata) e os avisos «colab_*» que apontam para elas (de qualquer destinatário) também se apagam.
+//  - Mensagens prioritárias (PR 21): a mensagem paga aponta para a compra (RESTRICT): apaga-se ANTES das compras da conta (só com --incluir-financeiro, como as outras compras).
 //  - Também apaga os likes (de outras contas) que apontam para o conteúdo das contas apagadas (a tabela não tem chave estrangeira; a aplicação também os apaga com o post).
 //  - Ficheiros (Bunny): este script NÃO os apaga nem usa chaves; lista as chaves relativas (sem URL, sem segredos) para tu os apagares: --lista-ficheiros <caminho> grava-as num ficheiro.
 //  - Liga à base de dados pela configuração que a aplicação já usa (@workspace/db: DATABASE_URL / .env); não imprime a ligação nem segredos.
@@ -109,6 +112,10 @@ try {
     const linhas = (await q(`select t.${dono} as id, count(*)::int as n from ${tabela} t where t.${dono} = any($1) and (t.retirado_em is not null or exists (select 1 from reports r where r.target_type::text = $2 and r.target_id = t.id and ((r.reason = 'menor' and r.status in ('pendente', 'em_analise', 'procedente')) or r.status in ('pendente', 'em_analise')))) group by 1`, [ids, tipo])).rows;
     for (const r of linhas) dur(r.id, `tem ${r.n} ${tabela} protegidos como prova (denunciados ou retirados); os triggers da base de dados impedem o apagamento`);
   }
+  // colaborações pendentes ou ativas com uma conta FORA da lista (apagar mexeria na publicação retida/partilhada e no convite de outra conta)
+  for (const r of (await q("select autora_id, parceira_id, estado, count(*)::int n from colaboracoes where estado in ('pendente', 'ativa') and ((autora_id = any($1) and parceira_id <> all($1)) or (parceira_id = any($1) and autora_id <> all($1))) group by 1, 2, 3", [ids])).rows) {
+    dur(ids.includes(r.autora_id) ? r.autora_id : r.parceira_id, `tem ${r.n} colaboração(ões) ${r.estado}(s) com uma conta FORA da lista (termina-as ou inclui a outra conta na lista)`);
+  }
   // movimentos com contas FORA da lista (apagá-los alteraria o histórico de outra conta)
   const fora = (a, b, tabela, extra = "") => `select ${a} as a, ${b} as b, count(*)::int as n from ${tabela} ${extra} where (${a} = any($1) and coalesce(${b}, 0) <> all($1)) or (${b} = any($1) and coalesce(${a}, 0) <> all($1)) group by 1, 2`;
   for (const [a, b, tabela, rotulo] of [["comprador_id", "vendedor_id", "purchases", "compras/vendas"], ["subscritor_id", "criador_id", "subscriptions", "subscrições"], ["remetente_id", "criador_id", "message_tips", "gorjetas em mensagens"]]) {
@@ -169,6 +176,10 @@ try {
       await q("delete from infracoes_mais18 where user_id = $1", [c.id]);
       // Linhas de dinheiro DESTA conta, por ordem (as chaves para users e para live_streams são RESTRICT: já não há cascata). Só chegam aqui com --incluir-financeiro e sem
       // contas fora da lista (os bloqueios duros acima); tudo na transação da conta (savepoint): se algo falhar, nada desta conta é apagado.
+      // avisos «colab_*» que apontam para colaborações desta conta (o alvo é o id da colaboração, sem chave estrangeira: ficariam órfãos nas contas que não são apagadas)
+      await q("delete from notifications where tipo::text like 'colab\\_%' and alvo_id in (select id from colaboracoes where autora_id = $1 or parceira_id = $1)", [c.id]);
+      // mensagens prioritárias pagas (messages.compra_prioritaria_id → purchases é RESTRICT): primeiro as mensagens, depois as compras
+      await q("delete from messages where compra_prioritaria_id in (select id from purchases where comprador_id = $1 or vendedor_id = $1)", [c.id]);
       await q("delete from live_tips where remetente_id = $1 or stream_id in (select id from live_streams where criador_id = $1)", [c.id]);
       await q("delete from live_tickets where user_id = $1 or live_id in (select id from live_streams where criador_id = $1)", [c.id]);
       await q("delete from subscriptions where subscritor_id = $1 or criador_id = $1", [c.id]);

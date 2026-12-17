@@ -5,8 +5,9 @@
 //        --confirmar --por <email do superadmin>                                                                         (executa)
 //
 // O que apaga (só linhas em que uma das contas da lista participa): compras e vendas (purchases), gorjetas de mensagem (message_tips, e a mensagem
-// de gorjeta correspondente), gorjetas e bilhetes de lives, subscrições, levantamentos, carregamentos e as notificações financeiras
-// (pagamento_recebido, gorjeta_recebida, nova_subscricao). Repõe a 0 users.saldo e users.ganhos dessas contas. NÃO toca em: contas, conteúdo,
+// de gorjeta correspondente), mensagens prioritárias (a mensagem paga e a compra: messages.compra_prioritaria_id → purchases é RESTRICT, por isso a mensagem apaga-se primeiro),
+// vendas em colaboração (as duas linhas de cada venda, em purchases), gorjetas e bilhetes de lives, subscrições, levantamentos, carregamentos e as notificações financeiras
+// (pagamento_recebido, gorjeta_recebida, nova_subscricao, mensagem_prioritaria, colab_venda). As colaborações em si (convites, estado, publicações) ficam como estão. Repõe a 0 users.saldo e users.ganhos dessas contas. NÃO toca em: contas, conteúdo,
 // mensagens normais, platform_settings (comissão, mínimo de levantamento, dados bancários), aceitações legais, audit_log (só acrescenta o registo).
 // Não há contadores financeiros agregados guardados: KPIs do painel e totais de comissão calculam-se em direto sobre purchases.
 //
@@ -72,7 +73,7 @@ const cliente = await pool.connect().catch(async (e) => { console.error(`❌ ${e
 const q = (sql, p) => cliente.query(sql, p);
 const reverter = async () => { try { await q("rollback"); } catch { /* ignora */ } };
 const abortar = async (msg, codigo = 1) => { await reverter(); cliente.release(); console.error(`❌ ${msg}`); await sair(codigo); };
-const NOTIF = ["pagamento_recebido", "gorjeta_recebida", "nova_subscricao"];
+const NOTIF = ["pagamento_recebido", "gorjeta_recebida", "nova_subscricao", "mensagem_prioritaria", "colab_venda"];
 const fmt = (n) => Number(n ?? 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 try {
@@ -119,7 +120,8 @@ try {
   const extra = async (tab, col, ref) => (await q(`select id from ${tab} where ${col} = any($1) and not (id = any($2))`, [ID.purchases, ID[ref]])).rows.map((r) => r.id);
   ID.message_tips.push(...await extra("message_tips", "purchase_id", "message_tips"));
   ID.live_tickets.push(...await extra("live_tickets", "purchase_id", "live_tickets"));
-  ID.messages = (await q("select m.id from messages m where m.id in (select message_id from message_tips where id = any($1))", [ID.message_tips])).rows.map((r) => r.id);
+  // mensagens de gorjeta + mensagens prioritárias pagas (compra_prioritaria_id → purchases RESTRICT): apagam-se antes das compras
+  ID.messages = (await q("select m.id from messages m where m.id in (select message_id from message_tips where id = any($1)) or m.compra_prioritaria_id = any($2) order by m.id", [ID.message_tips, ID.purchases])).rows.map((r) => r.id);
   ID.notifications = (await q("select id from notifications where tipo::text = any($2) and (destinatario_id = any($1) or ator_id = any($1))", [ids, NOTIF])).rows.map((r) => r.id);
 
   // ── TRAVA 1: nenhuma linha financeira pode envolver contas fora da lista ──
@@ -159,7 +161,7 @@ try {
   }
   // gorjetas de mensagem protegidas como prova (denunciadas/retiradas) não se apagam
   const prot = (await q("select count(*)::int n from messages m where m.id = any($1) and (m.retirado_em is not null or exists (select 1 from reports r where r.target_type = 'mensagem' and r.target_id = m.id and r.status in ('pendente','em_analise','procedente')))", [ID.messages])).rows[0].n;
-  if (prot) await abortar(`TRAVA: ${prot} mensagem(ns) de gorjeta estão protegidas como prova (denunciadas ou retiradas). Nada foi alterado.`);
+  if (prot) await abortar(`TRAVA: ${prot} mensagem(ns) de gorjeta ou prioritárias estão protegidas como prova (denunciadas ou retiradas). Nada foi alterado.`);
 
   // ── TRAVA 2: saldo e ganhos têm de bater com o que as linhas explicam ──
   const dif = (await calcularContas(q, ids)).filter((c) => c.emDesvio).map((c) => ({ c: contas.find((x) => x.id === c.id), ds: c.difSaldo, dg: c.difGanhos }));
@@ -174,7 +176,7 @@ try {
   const resumo = [
     ["purchases", ID.purchases.length, await soma("purchases", "valor", ID.purchases)],
     ["message_tips", ID.message_tips.length, await soma("message_tips", "valor", ID.message_tips)],
-    ["messages (gorjetas)", ID.messages.length, null],
+    ["messages (gorjetas e prioritárias)", ID.messages.length, null],
     ["live_tips", ID.live_tips.length, await soma("live_tips", "valor", ID.live_tips)],
     ["live_tickets", ID.live_tickets.length, await soma("live_tickets", "valor", ID.live_tickets)],
     ["subscriptions", ID.subscriptions.length, null],
