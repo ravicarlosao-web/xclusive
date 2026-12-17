@@ -2,7 +2,7 @@
 -- ATENÇÃO 1: apagar `colaboracoes` perde o registo dos convites e das colaborações. As linhas de `purchases` (o dinheiro, duas por venda) ficam intactas e continuam a somar certo:
 --            só se perde a marca de que eram de uma colaboração. Apagar `posts.estado` faria as publicações 'retido', 'rascunho' e 'encerrado' passarem a ser PÚBLICAS:
 --            por isso confirma primeiro (consulta abaixo) que não há nenhuma, ou apaga-as/repõe-nas antes de correr isto.
--- ATENÇÃO 2: os valores novos do enum notification_tipo NÃO se podem remover do PostgreSQL sem recriar o tipo: ficam, sem uso e inofensivos. NÃO se recomenda recriar o tipo.
+-- ATENÇÃO 2: os 8 valores novos do enum notification_tipo (colab_*, incluindo colab_moderacao) NÃO se podem remover do PostgreSQL sem recriar o tipo: ficam, sem uso e inofensivos. NÃO se recomenda recriar o tipo.
 -- Cada DROP INDEX CONCURRENTLY corre à parte (fora de transação); o resto vai na transação.
 DROP INDEX CONCURRENTLY IF EXISTS purchases_colab_idx;
 DROP INDEX CONCURRENTLY IF EXISTS purchases_colab_origem_idx;

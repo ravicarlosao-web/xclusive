@@ -8,6 +8,7 @@ import { deleteFile, deletePrivate, getStorageKeyFromPublicUrl, isPaidKey } from
 import { suspenderConta, desligarSocketsDepois } from "./suspensao";
 import { temMenorAberta, temMenorProcedente } from "./provaProtegida";
 import { enquetePara, type AlvoEnquete } from "./enquetes";
+import { avisarModeracao } from "./colab";
 
 /**
  * Retirada de conteúdo (takedown) e denúncias.
@@ -115,7 +116,11 @@ export async function lerAlvo(q: Q, type: TargetType, id: number): Promise<Targe
 export async function retirarAlvo(tx: Tx, type: TargetType, id: number, porAdminId: number | null, motivo: string): Promise<{ mudou: boolean }> {
   const marca = { retiradoEm: new Date(), retiradoMotivo: motivo.slice(0, 500), retiradoPor: porAdminId };
   switch (type) {
-    case "post": return { mudou: (await tx.update(postsTable).set(marca).where(and(eq(postsTable.id, id), isNull(postsTable.retiradoEm))).returning({ id: postsTable.id })).length > 0 };
+    case "post": {
+      const mudou = (await tx.update(postsTable).set(marca).where(and(eq(postsTable.id, id), isNull(postsTable.retiradoEm))).returning({ id: postsTable.id })).length > 0;
+      if (mudou) await avisarModeracao(tx, id, "retirada");   // PR 23: publicação em colaboração → avisa a autora e a parceira (uma vez)
+      return { mudou };
+    }
     case "story": return { mudou: (await tx.update(storiesTable).set(marca).where(and(eq(storiesTable.id, id), isNull(storiesTable.retiradoEm))).returning({ id: storiesTable.id })).length > 0 };
     case "comment": return { mudou: (await tx.update(commentsTable).set(marca).where(and(eq(commentsTable.id, id), isNull(commentsTable.retiradoEm))).returning({ id: commentsTable.id })).length > 0 };
     case "mensagem": return { mudou: (await tx.update(messagesTable).set(marca).where(and(eq(messagesTable.id, id), isNull(messagesTable.retiradoEm))).returning({ id: messagesTable.id })).length > 0 };
@@ -144,7 +149,12 @@ export async function restaurarAlvo(tx: Tx, type: TargetType, id: number): Promi
   }
   const limpa = { retiradoEm: null, retiradoMotivo: null, retiradoPor: null };
   switch (type) {
-    case "post": return { mudou: (await tx.update(postsTable).set(limpa).where(eq(postsTable.id, id)).returning({ id: postsTable.id })).length > 0 };
+    case "post": {
+      const [antes] = await tx.select({ retiradoEm: postsTable.retiradoEm }).from(postsTable).where(eq(postsTable.id, id)).limit(1);
+      const mudou = (await tx.update(postsTable).set(limpa).where(eq(postsTable.id, id)).returning({ id: postsTable.id })).length > 0;
+      if (mudou && antes?.retiradoEm) await avisarModeracao(tx, id, "reposta");   // PR 23: só se estava mesmo retirada
+      return { mudou };
+    }
     case "story": return { mudou: (await tx.update(storiesTable).set(limpa).where(eq(storiesTable.id, id)).returning({ id: storiesTable.id })).length > 0 };
     case "comment": return { mudou: (await tx.update(commentsTable).set(limpa).where(eq(commentsTable.id, id)).returning({ id: commentsTable.id })).length > 0 };
     case "mensagem": return { mudou: (await tx.update(messagesTable).set(limpa).where(eq(messagesTable.id, id)).returning({ id: messagesTable.id })).length > 0 };

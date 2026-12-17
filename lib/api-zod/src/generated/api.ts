@@ -2793,7 +2793,7 @@ export const GetNotificationsQueryParams = zod.object({
 export const GetNotificationsResponse = zod.object({
   "notifications": zod.array(zod.object({
   "id": zod.int(),
-  "tipo": zod.enum(['novo_seguidor', 'like_post', 'comentario', 'mencao', 'nova_subscricao', 'pagamento_recebido', 'colab_convite', 'colab_aceite', 'colab_recusado', 'colab_expirado', 'colab_cancelado', 'colab_terminado', 'colab_venda']).describe('Nos tipos colab_\*, `postId` é o id da COLABORAÇÃO (abre GET \/colab\/{id}).'),
+  "tipo": zod.enum(['novo_seguidor', 'like_post', 'comentario', 'mencao', 'nova_subscricao', 'pagamento_recebido', 'colab_convite', 'colab_aceite', 'colab_recusado', 'colab_expirado', 'colab_cancelado', 'colab_terminado', 'colab_venda', 'colab_moderacao']).describe('Nos tipos colab_\*, `postId` é o id da COLABORAÇÃO (abre GET \/colab\/{id}).'),
   "ator": zod.object({
   "id": zod.int(),
   "username": zod.string(),

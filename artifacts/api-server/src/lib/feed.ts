@@ -166,7 +166,7 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number, opcoes
 
   return posts.map((post) => {
     const user = autorPor.get(post.autorId);
-    const acesso = !post.exclusivo || post.autorId === userId || comSubscricao.has(post.autorId) || comCompra.has(`${post.autorId}:${post.id}`) || comoParceira.has(post.id) || !!opcoes.acessoTotal?.has(post.id);
+    const acesso = !post.exclusivo || post.autorId === userId || (comSubscricao.has(post.autorId) && !colaboracoes.has(post.id)) || comCompra.has(`${post.autorId}:${post.id}`) || comoParceira.has(post.id) || !!opcoes.acessoTotal?.has(post.id);
     const media = mediaPor.get(post.id) ?? [];
     const mediaSegura = acesso
       ? media.map((m) => ({ id: m.id, url: resolveMediaUrl(m.url), tipo: m.tipo, ordem: m.ordem }))

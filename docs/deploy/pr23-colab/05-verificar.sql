@@ -1,5 +1,5 @@
 -- PR 23 — Colab. VERIFICAÇÃO (só leitura): corre depois dos 4 passos; todas as linhas têm de dar «ok».
-SELECT 'enum notification_tipo (7 valores colab_*)' AS verificacao, CASE WHEN (SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'notification_tipo' AND e.enumlabel LIKE 'colab\_%') = 7 THEN 'ok' ELSE 'EM FALTA' END AS estado
+SELECT 'enum notification_tipo (8 valores colab_*)' AS verificacao, CASE WHEN (SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'notification_tipo' AND e.enumlabel LIKE 'colab\_%') = 8 THEN 'ok' ELSE 'EM FALTA' END AS estado
 UNION ALL SELECT 'coluna users.colab_aceita_convites', CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'colab_aceita_convites') THEN 'ok' ELSE 'EM FALTA' END
 UNION ALL SELECT 'coluna posts.estado', CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'posts' AND column_name = 'estado') THEN 'ok' ELSE 'EM FALTA' END
 UNION ALL SELECT 'colunas purchases (3)', CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_name = 'purchases' AND column_name IN ('colab_id', 'colab_parceira', 'colab_origem_id')) = 3 THEN 'ok' ELSE 'EM FALTA' END

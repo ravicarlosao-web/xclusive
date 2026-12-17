@@ -26,4 +26,5 @@ export const NotificationTipo = {
   colab_cancelado: 'colab_cancelado',
   colab_terminado: 'colab_terminado',
   colab_venda: 'colab_venda',
+  colab_moderacao: 'colab_moderacao',
 } as const;

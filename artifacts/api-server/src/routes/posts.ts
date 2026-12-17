@@ -20,7 +20,7 @@ import { bloqueadoEntre } from "../lib/permissaoMensagem";
 import { erroSeguro } from "../lib/erroSeguro";
 import { criarEnquete, validarNovaEnquete, lerEnquetesEmLote, votar, EnqueteErro, MSG_ENQUETE } from "../lib/enquetes";
 import {
-  COLAB, ColabErro, ERRO_DESLIGADA as ERRO_COLAB_DESLIGADA, bloquearAutora, MSG_PERCENTAGEM, bloquearColabAtiva, colabAtivo, colabAtivaDoPost, criarConvite, eParceiraAtiva, erroDeTipoDeAcesso,
+  COLAB, ColabErro, ERRO_DESLIGADA as ERRO_COLAB_DESLIGADA, bloquearAutora, postAindaPublicado, MSG_PERCENTAGEM, bloquearColabAtiva, colabAtivo, colabAtivaDoPost, criarConvite, eParceiraAtiva, erroDeTipoDeAcesso,
   lerColaboracoesDePosts, percentagemValida, registarVendaColab, resumoCriadora, verificarParceira,
 } from "../lib/colab";
 
@@ -294,6 +294,7 @@ router.post("/posts/:id/unlock", requireAuth, async (req: AuthRequest, res): Pro
       // PR 23: com as linhas dos utilizadores já bloqueadas, confirma que a colaboração continua ATIVA (terminá-la bloqueia a mesma linha): nunca se vende a meio do fim.
       const colabViva = colab ? await bloquearColabAtiva(tx, colab.id) : null;
       if (colab && !colabViva) throw new PaymentError("Post não encontrado.", 404);
+      if (!(await postAindaPublicado(tx, id))) throw new PaymentError("Post não encontrado.", 404);
 
       // b) Verificar se já tem acesso (AGORA DENTRO DO LOCK para evitar race conditions)
       const jaTemAcesso = await temAcessoExclusivo(userId, post.autorId, id);

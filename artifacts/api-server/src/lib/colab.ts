@@ -103,6 +103,16 @@ export async function bloquearColabAtiva(tx: Tx, colabId: number): Promise<Colab
   return c && c.estado === "ativa" ? c : null;
 }
 
+/**
+ * Dentro da transação da venda (já com as linhas dos utilizadores bloqueadas): a publicação continua 'publicado'? Terminar uma colaboração muda a colaboração E a publicação na mesma
+ * transação, que também bloqueia as linhas das duas criadoras: uma venda que leu a publicação visível ANTES do fim e a colaboração DEPOIS (por isso «normal») apanha aqui o estado novo e
+ * é recusada, em vez de vender a 100% a uma colaboração já terminada. Nas publicações normais é sempre 'publicado' (nada muda).
+ */
+export async function postAindaPublicado(tx: Tx, postId: number): Promise<boolean> {
+  const [p] = await tx.select({ estado: postsTable.estado }).from(postsTable).where(eq(postsTable.id, postId)).limit(1);
+  return !!p && p.estado === "publicado";
+}
+
 /** A parceira (ativa) da publicação é este utilizador? Usado para o acesso ao conteúdo pago e para impedir que dê gorjeta a si própria. */
 export async function eParceiraAtiva(q: Q, userId: number | undefined, postId: number): Promise<boolean> {
   if (!userId) return false;
@@ -339,6 +349,14 @@ export async function aoEliminarPost(tx: Tx, postId: number, quemApagou: number)
       await notificar(tx, c.parceiraId, quemApagou, "colab_cancelado", c.id, "O convite de colaboração foi cancelado porque a publicação foi eliminada.");
     }
   }
+}
+
+/** A moderação retirou ou repôs uma publicação EM COLABORAÇÃO ativa: as DUAS criadoras são avisadas (uma vez cada; sem ator: é a plataforma). */
+export const TEXTO_MODERACAO = { retirada: "A publicação em colaboração foi retirada pela moderação.", reposta: "A publicação em colaboração foi reposta." } as const;
+export async function avisarModeracao(tx: Tx, postId: number, acao: keyof typeof TEXTO_MODERACAO): Promise<void> {
+  const c = await colabAtivaDoPost(tx, postId);
+  if (!c) return;
+  await tx.insert(notificationsTable).values([c.autoraId, c.parceiraId].map((destinatarioId) => ({ destinatarioId, tipo: "colab_moderacao" as const, atorId: null, alvoId: c.id, mensagem: TEXTO_MODERACAO[acao] })));
 }
 
 // ── Dinheiro: o passo «creditar e registar» de uma venda numa colaboração ATIVA ───────────────────────────────────────────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ A funcionalidade nasce **DESLIGADA**: o interruptor global `platform_settings.co
 
 | Passo | Ficheiro | Como corre | O que faz |
 |---|---|---|---|
-| 1 | `01-valores-de-enum.sql` | **sem transação**, uma instrução de cada vez | 7 valores novos em `notification_tipo` (`colab_convite`, `colab_aceite`, `colab_recusado`, `colab_expirado`, `colab_cancelado`, `colab_terminado`, `colab_venda`) |
+| 1 | `01-valores-de-enum.sql` | **sem transação**, uma instrução de cada vez | 8 valores novos em `notification_tipo` (`colab_convite`, `colab_aceite`, `colab_recusado`, `colab_expirado`, `colab_cancelado`, `colab_terminado`, `colab_venda`, `colab_moderacao`) |
 | 2 | `02-colunas-e-tabela.sql` | numa transação (já tem BEGIN/COMMIT) | `users.colab_aceita_convites`, `posts.estado`, `purchases.colab_id`, `colab_parceira` e `colab_origem_id`, tabela nova `colaboracoes` (+ 4 índices na tabela vazia); CHECK e FK sobre tabelas existentes entram `NOT VALID` |
 | 3 | `03-indices.sql` | **sem transação**, instrução a instrução | 2 índices parciais em `purchases` com `CREATE INDEX CONCURRENTLY` (não bloqueia escritas) |
 | 4 | `04-validar-checks.sql` | normal | valida o CHECK de `posts.estado` e as 2 FK novas de `purchases` |
@@ -29,4 +29,6 @@ Ligar/desligar tem efeito imediato (lê-se a cada pedido). Desligado: as rotas n
 - **colaboracoes**: um convite/colaboração por linha (autora, parceira, percentagem 10 a 90 em passos de 5, estado, expiração aos 7 dias). A percentagem fixa-se na aceitação (nenhuma rota a altera).
 - **purchases.colab_id / colab_parceira / colab_origem_id**: cada venda de desbloqueio ou gorjeta numa colaboração grava DUAS linhas (a da autora e a da parceira, mesmo comprador e tipo) na mesma transação da venda. Por isso `scripts/reconciliar-saldos.mjs` (que soma todas as linhas de `purchases`) **não precisa de alteração**: ganhos = Σ(valor − comissão) por vendedora continua a bater; o saldo do comprador = Σ valor das duas linhas = o que pagou.
 - A idempotência usa o que já existe: `purchases_comprador_chave_uq` (a chave fica só na linha da autora).
+- **Acesso pago em colaboração**: SÓ por compra (a subscrição da autora não dá acesso); a autora e a parceira têm sempre acesso. As publicações normais não mudam.
+- **Moderação**: retirar ou repor uma publicação em colaboração ativa avisa a autora e a parceira (`colab_moderacao`, uma vez cada).
 - Expiração: à leitura/ação (hora da base de dados) e por varredor (`COLAB_VARREDOR_MS`, 5 min por omissão).

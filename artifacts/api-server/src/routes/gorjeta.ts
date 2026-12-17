@@ -11,7 +11,7 @@ import { postVisivel } from "../lib/takedown";
 import { getCommissionRate, CommissionNotConfiguredError } from "../lib/commission";
 import { bloquearUtilizadores, comissaoParaCobranca } from "../lib/bloqueioSaldo";
 import { bloqueadoEntre } from "../lib/permissaoMensagem";
-import { bloquearColabAtiva, colabAtivaDoPost, compraDoComprador, registarVendaColab } from "../lib/colab";
+import { bloquearColabAtiva, colabAtivaDoPost, compraDoComprador, postAindaPublicado, registarVendaColab } from "../lib/colab";
 import { ChaveReutilizadaError, chaveOpcional, compraParaResposta, foiViolacaoDaChave, hashPedidoGorjeta, lerCompraPorChave } from "../lib/idempotenciaGorjeta";
 
 const router = Router();
@@ -94,6 +94,7 @@ router.post("/posts/:postId/gorjeta", requireAuth, validate(gorjetaSchema), asyn
       // 1c. PR 23: com as linhas bloqueadas, a colaboração tem de continuar ATIVA (terminá-la bloqueia a mesma linha): nunca se dá gorjeta a meio do fim.
       const colabViva = colab ? await bloquearColabAtiva(tx, colab.id) : null;
       if (colab && !colabViva) throw new PaymentError("Post não encontrado.", 404);
+      if (!(await postAindaPublicado(tx, postId))) throw new PaymentError("Post não encontrado.", 404);
 
       // 2. Verificar saldo suficiente.
       if (Number(sender.saldo) < valor) {

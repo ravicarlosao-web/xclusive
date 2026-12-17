@@ -4051,7 +4051,7 @@ components:
           type: integer
         tipo:
           type: string
-          enum: [novo_seguidor, like_post, comentario, mencao, nova_subscricao, pagamento_recebido, colab_convite, colab_aceite, colab_recusado, colab_expirado, colab_cancelado, colab_terminado, colab_venda]
+          enum: [novo_seguidor, like_post, comentario, mencao, nova_subscricao, pagamento_recebido, colab_convite, colab_aceite, colab_recusado, colab_expirado, colab_cancelado, colab_terminado, colab_venda, colab_moderacao]
           description: Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}).
         ator:
           $ref: "#/components/schemas/UserSummary"
