@@ -3122,6 +3122,10 @@ components:
           $ref: "#/components/schemas/UserSummary"
         legenda:
           type: ["string", "null"]
+          description: Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).
+        legendaOculta:
+          type: boolean
+          description: PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.
         localizacao:
           type: ["string", "null"]
         tipo:

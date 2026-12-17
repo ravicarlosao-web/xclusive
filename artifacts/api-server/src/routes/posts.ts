@@ -297,7 +297,7 @@ router.post("/posts/:id/unlock", requireAuth, async (req: AuthRequest, res): Pro
       if (!(await postAindaPublicado(tx, id))) throw new PaymentError("Post não encontrado.", 404);
 
       // b) Verificar se já tem acesso (AGORA DENTRO DO LOCK para evitar race conditions)
-      const jaTemAcesso = await temAcessoExclusivo(userId, post.autorId, id);
+      const jaTemAcesso = await temAcessoExclusivo(userId, post);
       if (jaTemAcesso) throw new PaymentError("Já tens acesso a este post.", 400);
 
       if (Number(comprador.saldo) < precoNumber) throw new PaymentError("Saldo insuficiente. Carrega a tua carteira primeiro.", 402);
@@ -543,7 +543,7 @@ async function formatPost(post: any, userId?: number) {
   const colaboracao = (await lerColaboracoesDePosts([post.id], userId)).get(post.id);
 
   // Conteúdo exclusivo: ocultar media se utilizador não tem acesso
-  const acesso = post.exclusivo ? await temAcessoExclusivo(userId, post.autorId, post.id) : true;
+  const acesso = post.exclusivo ? await temAcessoExclusivo(userId, post) : true;
   const mediaSegura = acesso
     ? media.map(m => ({ id: m.id, url: resolveMediaUrl(m.url), tipo: m.tipo, ordem: m.ordem }))
     : media.map(m => ({ id: m.id, url: null, tipo: m.tipo, ordem: m.ordem, bloqueado: true }));
@@ -555,7 +555,9 @@ async function formatPost(post: any, userId?: number) {
       avatarUrl: urlMedia(user.avatarUrl), verificado: user.verificado, tipoConta: user.tipoConta,
       estaASeguir: false, segueVoce: false, totalSeguidores: 0,
     } : null,
-    legenda: post.legenda,
+    // PR 24: numa publicação exclusiva BLOQUEADA o servidor não envia a legenda (o texto de um post de texto é a própria legenda); `legendaOculta` diz ao site para mostrar o texto de substituição.
+    legenda: acesso ? post.legenda : null,
+    ...(acesso ? {} : { legendaOculta: true }),
     localizacao: post.localizacao,
     tipo: post.tipo,
     media: mediaSegura,

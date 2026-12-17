@@ -139,12 +139,16 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
     }
   };
 
-  // Check if user already has access
+  // Regra de acesso (a mesma do servidor, PR 24): publicação exclusiva COM preço = venda única, só o desbloqueio a abre (nenhuma subscrição);
+  // exclusiva SEM preço = só a subscrição. A decisão é do servidor (`post.bloqueado`); aqui só se antecipa o que acabou de acontecer neste cartão.
   const hasSubscription = localSubscribed || isSubscribed(post.autor.username);
   const hasUnlocked = localUnlocked || isPostUnlocked(post.id);
-  
+  const precoTxt = post.precoDesbloqueio ? `${Number(post.precoDesbloqueio).toLocaleString('pt-PT', GRUPO_KZ)} Kz` : '';
+  // O servidor não envia a legenda de uma publicação exclusiva bloqueada (legendaOculta): texto de substituição, sem desfoque sobre texto real.
+  const legendaSubstituta = post.precoDesbloqueio ? `Legenda disponível depois de desbloqueares por ${precoTxt}.` : 'Legenda disponível para subscritores.';
+
   let isLocked = post.bloqueado ?? (post.exclusivo && !isOwnPost);
-  if (post.precoDesbloqueio ? hasUnlocked : hasSubscription) {
+  if (isLocked && (post.precoDesbloqueio ? hasUnlocked : hasSubscription)) {
     isLocked = false;
   }
   const feedVideoRef = useRef<HTMLVideoElement>(null);
@@ -342,6 +346,9 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
         {post.legenda && !isTextPost && (
           <p className={cn('whitespace-pre-wrap break-words text-[15px] leading-snug text-foreground', noFeed ? 'px-4 pb-2.5' : 'px-3 pb-3 sm:px-4')} data-testid="post-legenda">{post.legenda}</p>
         )}
+        {post.legendaOculta && isLocked && !isTextPost && (
+          <p className={cn('break-words text-[15px] leading-snug text-muted-foreground', noFeed ? 'px-4 pb-2.5' : 'px-3 pb-3 sm:px-4')} data-testid="post-legenda-oculta">{legendaSubstituta}</p>
+        )}
 
         {/* Text post — rendered inline, no media container */}
         {isTextPost ? (
@@ -360,9 +367,9 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                     <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-500/30 flex items-center justify-center mb-3">
                       <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
                     </div>
-                    <p className="text-xs text-white/70 mb-3 max-w-[180px]">Conteúdo exclusivo — desbloqueia por pagamento único.</p>
+                    <p className="text-xs text-white/70 mb-3 max-w-[180px]">Conteúdo exclusivo de venda única (também para subscritores).</p>
                     <button onClick={() => setUnlockOpen(true)} className="bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-2 rounded-full text-xs transition-colors">
-                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT', GRUPO_KZ)} Kz
+                      Desbloqueia por {precoTxt}
                     </button>
                   </>
                 ) : (
@@ -377,11 +384,14 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
               </div>
             )}
 
-            <p className={cn(
-              "whitespace-pre-wrap leading-relaxed break-words",
-              (post.legenda?.length ?? 0) > 280 ? "text-base" : (post.legenda?.length ?? 0) > 140 ? "text-lg" : "text-xl font-medium",
-            )}>
-              {post.legenda}
+            <p
+              className={cn(
+                "whitespace-pre-wrap leading-relaxed break-words",
+                post.legendaOculta && isLocked ? "text-base text-muted-foreground" : (post.legenda?.length ?? 0) > 280 ? "text-base" : (post.legenda?.length ?? 0) > 140 ? "text-lg" : "text-xl font-medium",
+              )}
+              data-testid={post.legendaOculta && isLocked ? 'post-texto-oculto' : undefined}
+            >
+              {post.legendaOculta && isLocked ? legendaSubstituta : post.legenda}
             </p>
 
             {/* Exclusive badge for text */}
@@ -421,9 +431,9 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                     </div>
                     <span className="text-[10px] font-bold tracking-widest text-amber-400 uppercase mb-1">Conteúdo Premium</span>
                     <h3 className="text-lg font-bold text-white mb-1">Acesso único</h3>
-                    <p className="text-sm text-white/60 mb-5 max-w-[200px]">Desbloqueia apenas este post por um pagamento único.</p>
+                    <p className="text-sm text-white/60 mb-5 max-w-[200px]">Venda única: desbloqueia só este post, mesmo que subscrevas.</p>
                     <button onClick={() => setUnlockOpen(true)} className="bg-amber-500 hover:bg-amber-400 text-black font-bold px-6 py-2.5 rounded-full transition-colors shadow-[0_0_24px_rgba(245,158,11,0.35)] text-sm">
-                      Desbloquear · {Number(post.precoDesbloqueio).toLocaleString('pt-PT', GRUPO_KZ)} Kz
+                      Desbloqueia por {precoTxt}
                     </button>
                   </>
                 ) : (
