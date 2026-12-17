@@ -15,7 +15,7 @@ A funcionalidade nasce **DESLIGADA**: o interruptor global `platform_settings.co
 | ↩ | `90-reverter.sql` | ver o cabeçalho | reversão (só depois de retirar o código); os valores de enum ficam |
 
 Os `ALTER TYPE ... ADD VALUE` (passo 1) e o `CREATE INDEX CONCURRENTLY` (passo 3) **correm um de cada vez, FORA de transação**. O passo 1 tem de terminar antes de o código novo usar os valores; o passo 4 vem depois do 2.
-Tudo é aditivo e idempotente (`IF NOT EXISTS`): repetir um passo não faz mal (nos dois `ADD CONSTRAINT` o segundo arranque dá «já existe»: ignora). A aplicação ANTIGA continua a funcionar com estas colunas (valores por omissão).
+Tudo é aditivo e idempotente (`IF NOT EXISTS`): repetir um passo não faz mal (os `ADD CONSTRAINT` verificam se já existem). A aplicação ANTIGA continua a funcionar com estas colunas (valores por omissão).
 
 ## Ligar a funcionalidade (NÃO feito, decisão tua, depois do deploy)
 ```sql

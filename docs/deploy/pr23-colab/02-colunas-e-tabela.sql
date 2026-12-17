@@ -11,7 +11,7 @@ BEGIN;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS colab_aceita_convites boolean NOT NULL DEFAULT true;
 
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS estado text NOT NULL DEFAULT 'publicado';
-ALTER TABLE posts ADD CONSTRAINT posts_estado_chk CHECK (estado IN ('publicado', 'retido', 'rascunho', 'encerrado')) NOT VALID;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'posts_estado_chk') THEN ALTER TABLE posts ADD CONSTRAINT posts_estado_chk CHECK (estado IN ('publicado', 'retido', 'rascunho', 'encerrado')) NOT VALID; END IF; END $$;
 
 CREATE TABLE IF NOT EXISTS colaboracoes (
   id            serial PRIMARY KEY,
@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS colaboracoes_autora_estado_idx ON colaboracoes (autor
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS colab_id integer;
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS colab_parceira boolean NOT NULL DEFAULT false;
 ALTER TABLE purchases ADD COLUMN IF NOT EXISTS colab_origem_id integer;
-ALTER TABLE purchases ADD CONSTRAINT purchases_colab_id_fkey FOREIGN KEY (colab_id) REFERENCES colaboracoes(id) ON DELETE SET NULL NOT VALID;
-ALTER TABLE purchases ADD CONSTRAINT purchases_colab_origem_id_fkey FOREIGN KEY (colab_origem_id) REFERENCES purchases(id) ON DELETE SET NULL NOT VALID;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'purchases_colab_id_fkey') THEN ALTER TABLE purchases ADD CONSTRAINT purchases_colab_id_fkey FOREIGN KEY (colab_id) REFERENCES colaboracoes(id) ON DELETE SET NULL NOT VALID; END IF; END $$;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'purchases_colab_origem_id_fkey') THEN ALTER TABLE purchases ADD CONSTRAINT purchases_colab_origem_id_fkey FOREIGN KEY (colab_origem_id) REFERENCES purchases(id) ON DELETE SET NULL NOT VALID; END IF; END $$;
 
 COMMIT;

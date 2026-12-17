@@ -38,8 +38,9 @@ export async function lerCompraPorChave(q: Q, compradorId: number, chave: string
 }
 
 /** A compra sem as colunas internas da idempotência (a resposta tem sempre a mesma forma, com ou sem chave). */
-export function compraParaResposta<T extends { chaveIdempotencia?: unknown; pedidoHash?: unknown }>(c: T): Omit<T, "chaveIdempotencia" | "pedidoHash"> {
-  const { chaveIdempotencia: _k, pedidoHash: _h, ...resto } = c;
+export function compraParaResposta<T extends { chaveIdempotencia?: unknown; pedidoHash?: unknown; colabId?: unknown; colabParceira?: unknown; colabOrigemId?: unknown }>(c: T): Omit<T, "chaveIdempotencia" | "pedidoHash" | "colabId" | "colabParceira" | "colabOrigemId"> {
+  // PR 23: as colunas internas da colaboração também ficam de fora (a resposta tem sempre a mesma forma, com ou sem colaboração)
+  const { chaveIdempotencia: _k, pedidoHash: _h, colabId: _c, colabParceira: _p, colabOrigemId: _o, ...resto } = c;
   return resto;
 }
 
