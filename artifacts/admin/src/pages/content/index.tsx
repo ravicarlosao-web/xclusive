@@ -8,15 +8,18 @@ import { useToast } from '@/hooks/use-toast';
 import { Search, Trash2, Heart, MessageCircle, Play, Image as ImageIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { AcoesMais18, SeloMais18 } from '@/components/mais18/AcoesMais18';
+import { situacaoPost, ESTADOS_POST } from '@/lib/etiquetas';
+import { Link } from 'wouter';
 
 export default function Content() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('');   // PR 27: estado da publicação (posts.estado) ou «retirado» (moderação)
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const { data: posts, isLoading } = useQuery({
-    queryKey: ['posts'],
-    queryFn: () => adminApi.getPosts()
+    queryKey: ['posts', filtroEstado],
+    queryFn: () => adminApi.getPosts(filtroEstado ? { estado: filtroEstado } : undefined)
   });
 
   const deletePost = useMutation({
@@ -59,23 +62,35 @@ export default function Content() {
           <h1 className="text-3xl font-bold tracking-tight">Conteúdo</h1>
           <p className="text-muted-foreground">Monitorização do feed global de publicações.</p>
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Pesquisar conteúdo ou criador..."
-            className="pl-9 bg-card border-border"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            Estado
+            <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} data-testid="conteudo-filtro-estado" aria-label="Filtrar as publicações por estado"
+              className="h-10 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-sm text-foreground">
+              <option value="">Todos os estados</option>
+              {Object.entries(ESTADOS_POST).map(([v, e]) => <option key={v} value={v}>{e}</option>)}
+            </select>
+          </label>
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Pesquisar conteúdo ou criador..."
+              className="pl-9 bg-card border-border"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
       {isLoading ? (
         <div>A carregar publicações...</div>
+      ) : filteredPosts.length === 0 ? (
+        <p className="rounded-md border border-border bg-card p-6 text-center text-sm text-muted-foreground" data-testid="conteudo-vazio">Nenhuma publicação com estes filtros.</p>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {filteredPosts.map((post: any) => (
-            <Card key={post.id} className="border-border bg-card overflow-hidden flex flex-col">
+            <Card key={post.id} className="border-border bg-card overflow-hidden flex flex-col" data-testid="conteudo-post" data-post-id={post.id} data-estado={situacaoPost(post).chave}>
               <div className="relative aspect-square bg-muted flex items-center justify-center">
                 {post.tipo === 'video' && !post.exclusivo ? (
                   <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
@@ -107,8 +122,12 @@ export default function Content() {
               </div>
               <CardContent className="p-4 flex-1">
                 <div className="flex justify-between items-start mb-2">
-                  <span className="font-medium text-primary text-sm">@{post.autorUsername}</span>
+                  <span className="min-w-0 break-words font-medium text-primary text-sm">@{post.autorUsername}</span>
                   <span className="text-xs text-muted-foreground">{format(new Date(post.criadoEm), 'dd MMM')}</span>
+                </div>
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <span data-testid="post-estado" className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${post.visivel ? 'border-green-500/30 bg-green-500/10 text-green-400' : 'border-orange-500/30 bg-orange-500/10 text-orange-400'}`}>{situacaoPost(post).etiqueta}</span>
+                  {post.colabId ? <Link href={`/colaboracoes/${post.colabId}`} data-testid="post-colab" className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary hover:underline">Colab #{post.colabId}</Link> : null}
                 </div>
                 <p className="text-sm line-clamp-3 text-foreground/90">{post.legenda}</p>
                 <div className="mt-3 border-t border-border pt-3">
