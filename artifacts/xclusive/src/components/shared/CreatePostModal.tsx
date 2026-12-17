@@ -230,7 +230,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     const r = lerRascunho(user.id);
     if (!r) return;
     apagarRascunho();
-    setLegenda(r.legenda); setLocalizacao(r.localizacao); setAudiencia(r.audiencia === 'subscritores' ? 'subscritores' : 'todos');   // rascunho antigo com «seguidores» (ou qualquer outro valor) abre como «Todos» setMais18(r.mais18); setExclusivo(r.exclusivo); setPreco(r.preco);
+    // rascunho antigo com «seguidores» (ou qualquer outro valor) abre como «Todos»
+    setLegenda(r.legenda); setLocalizacao(r.localizacao); setAudiencia(r.audiencia === 'subscritores' ? 'subscritores' : 'todos'); setMais18(r.mais18); setExclusivo(r.exclusivo); setPreco(r.preco);
     if (r.textoConteudo) setTextoConteudo(r.textoConteudo);
     if (r.textoLocalizacao) setTextoLocalizacao(r.textoLocalizacao);
     setRascunhoRecuperado(true);
