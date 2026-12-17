@@ -8,6 +8,10 @@ Código: `artifacts/api-server/src/lib/limitesAuth.ts` (+ tetos em `app.ts`). Os
 | `POST /api/auth/login` | só tentativas FALHADAS (login certo não gasta quota e apaga as falhas da conta) | **8 por conta** / 15 min · **150 por IP** / 15 min | 15 min (429 + `Retry-After`) |
 | `POST /api/auth/register` | só pedidos VÁLIDOS que chegam à tentativa (validação 400 não conta; email já registado conta) | **100 por IP** / hora · **5 por email** / hora | até ao fim da janela |
 | `POST /api/auth/esqueci-password` | todos os pedidos do IP | **60 por IP** / hora (+ os 3/hora por email que já existiam, na BD) | até ao fim da janela |
+| `POST /api/auth/google` (entrar com o Google) | todos os pedidos do IP (Express, em memória) | **100 por IP** / 15 min (PR 30: eram 10; redes móveis partilham o IP) | até ao fim da janela |
+| `POST /api/auth/google/nonce` (um por tentativa de «entrar») | todos os pedidos do IP | **100 por IP** / 15 min (PR 30: eram 30; tem de acompanhar o «entrar») | até ao fim da janela |
+| `POST /api/auth/google/completar` (criar conta com o Google) | todos os pedidos do IP | **60 por IP** / hora (PR 30: eram 5) | até ao fim da janela |
+| `POST /api/auth/google/ligar` e `DELETE /api/auth/google` | todos os pedidos do IP (com sessão) | **10 por IP** / 15 min (inalterado) | até ao fim da janela |
 | `POST /api/auth/verificar-email/pedir` | (inalterado) 10 por IP e 5 por conta / 15 min no Express; 3 por endereço / hora e 60 s entre pedidos na BD | | |
 | tetos de inundação (memória, por IP, contam tudo) | login 600 / 15 min · registo 200 / hora · recuperação 100 / 15 min | | |
 

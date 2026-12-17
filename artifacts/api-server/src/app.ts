@@ -120,8 +120,16 @@ const tetoInundacao = (windowMs: number, max: number) => rateLimit({
 const loginLimiter = tetoInundacao(15 * 60 * 1000, 600);      // 600 pedidos de login / 15 min / IP
 const registerLimiter = tetoInundacao(60 * 60 * 1000, 200);   // 200 pedidos de registo / hora / IP (válidos ou não)
 
-// Login com o Google: entrar 10 por IP em 15 minutos (como o login); criar conta 60 por hora por IP (CGNAT: as redes móveis partilham o IP; o que protege de verdade é o email/conta do Google); nonce, ligar/desligar e leitura com limites próprios.
+// Login com o Google: entrar 100 por IP em 15 minutos (PR 30: eram 10; as redes móveis partilham o IP; o que protege de verdade é a conta/identidade do Google); ligar/desligar 10 por IP em 15 minutos; criar conta 60 por hora por IP (CGNAT: as redes móveis partilham o IP; o que protege de verdade é o email/conta do Google); nonce, ligar/desligar e leitura com limites próprios.
 const googleEntrarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  message: { error: "Demasiadas tentativas com o Google. Tenta novamente em 15 minutos." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+// Ligar e desligar o Google a uma conta (com sessão): ficam nos 10 por IP em 15 minutos de sempre (só «entrar» sobe).
+const googleLigarLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: "Demasiadas tentativas com o Google. Tenta novamente em 15 minutos." },
@@ -135,9 +143,9 @@ const googleCompletarLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
-const googleNonceLimiter = rateLimit({
+const googleNonceLimiter = rateLimit({   // cada «entrar» pede um nonce: tem de acompanhar o limite de «entrar» (PR 30: 30 → 100 por IP em 15 min)
   windowMs: 15 * 60 * 1000,
-  max: 30,
+  max: 100,
   message: { error: "Demasiados pedidos. Tenta novamente dentro de 15 minutos." },
   standardHeaders: true,
   legacyHeaders: false,
@@ -310,8 +318,8 @@ app.use("/api/auth/redefinir-password", redefinirLimiter);
 app.post("/api/auth/google", googleEntrarLimiter);
 app.post("/api/auth/google/completar", googleCompletarLimiter);
 app.post("/api/auth/google/nonce", googleNonceLimiter);
-app.post("/api/auth/google/ligar", googleEntrarLimiter);
-app.delete("/api/auth/google", googleEntrarLimiter);
+app.post("/api/auth/google/ligar", googleLigarLimiter);
+app.delete("/api/auth/google", googleLigarLimiter);
 app.get("/api/auth/google/config", googleConfigLimiter);
 app.post("/api/auth/alterar-password", alterarPasswordLimiter);
 app.post("/api/auth/verificar-email/pedir", verificarEmailPedirIpLimiter, verificarEmailPedirContaLimiter);
