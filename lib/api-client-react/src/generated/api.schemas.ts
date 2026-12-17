@@ -187,6 +187,10 @@ export type CurrentUser = UserProfile & {
   emailVerificado?: boolean;
   /** false = conta criada com o Google que ainda não definiu palavra-passe (não tem palavra-passe atual para alterar). */
   temPassword?: boolean;
+  /** Estado GLOBAL do interruptor das colaborações (platform_settings.colab_ativo). O site só mostra e só consulta o Colab com isto a true; a mesma validade (cache) que o resto desta resposta. Vem também na resposta do login, do registo e do login com Google. Ausente = desligado. */
+  colabAtivo?: boolean;
+  /** Estado GLOBAL do interruptor das mensagens prioritárias (platform_settings.mensagens_prioritarias_ativo). O site só mostra e só consulta esta funcionalidade com isto a true; mesma validade (cache) que o resto desta resposta. Vem também na resposta do login, do registo e do login com Google. Ausente = desligado. */
+  mensagensPrioritariasAtivo?: boolean;
 };
 
 export interface GoogleConfig {

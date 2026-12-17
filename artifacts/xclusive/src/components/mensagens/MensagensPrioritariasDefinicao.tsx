@@ -23,7 +23,7 @@ export function liquidoDe(valor: number, taxa: number): { comissao: number; liqu
 export function MensagensPrioritariasDefinicao() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const elegivel = user?.tipoConta === 'criador' && !!user.verificado;
+  const elegivel = user?.tipoConta === 'criador' && !!user.verificado && !!user.mensagensPrioritariasAtivo;   // PR 26: com o interruptor desligado não há pedido nenhum
   const q = useGetMyPriorityMessageSettings({ query: { queryKey: getGetMyPriorityMessageSettingsQueryKey(), enabled: elegivel, retry: false, refetchOnWindowFocus: false } });
   const stats = useGetCreatorStats({ query: { queryKey: getGetCreatorStatsQueryKey(), enabled: elegivel && q.isSuccess } });
   const taxa = (stats.data as { taxaComissao?: number | null } | undefined)?.taxaComissao;

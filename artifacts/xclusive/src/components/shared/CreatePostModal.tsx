@@ -117,7 +117,7 @@ function textoDoErroEnvio(err: unknown): string {
 const MSG_SESSAO_EXPIROU = 'A tua sessão expirou. Entra novamente para continuares; guardámos a legenda e as escolhas como rascunho.';
 const MSG_RASCUNHO = 'Recuperámos o teu rascunho. Escolhe de novo os ficheiros para continuar.';
 
-const AUDIENCIAS = [{ value: 'todos', label: 'Todos' }, { value: 'seguidores', label: 'Seguidores' }, { value: 'subscritores', label: 'Subscritores' }] as const;
+const AUDIENCIAS = [{ value: 'todos', label: 'Todos' }, { value: 'subscritores', label: 'Subscritores' }] as const;   // PR 26: «Seguidores» saiu (nunca restringiu nada: o servidor só recebe `exclusivo`)
 type Audiencia = typeof AUDIENCIAS[number]['value'];
 
 const rotulo = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
@@ -230,7 +230,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     const r = lerRascunho(user.id);
     if (!r) return;
     apagarRascunho();
-    setLegenda(r.legenda); setLocalizacao(r.localizacao); setAudiencia(r.audiencia); setMais18(r.mais18); setExclusivo(r.exclusivo); setPreco(r.preco);
+    setLegenda(r.legenda); setLocalizacao(r.localizacao); setAudiencia(r.audiencia === 'subscritores' ? 'subscritores' : 'todos');   // rascunho antigo com «seguidores» (ou qualquer outro valor) abre como «Todos» setMais18(r.mais18); setExclusivo(r.exclusivo); setPreco(r.preco);
     if (r.textoConteudo) setTextoConteudo(r.textoConteudo);
     if (r.textoLocalizacao) setTextoLocalizacao(r.textoLocalizacao);
     setRascunhoRecuperado(true);
@@ -538,7 +538,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
   // ── Peças reutilizadas ──
   const botaoAudiencia = (atual: Audiencia, escolher: (v: Audiencia) => void) => (
-    <div role="radiogroup" aria-label="Audiência" className="grid grid-cols-3 gap-2">
+    <div role="radiogroup" aria-label="Audiência" className="grid grid-cols-2 gap-2">
       {AUDIENCIAS.map(opt => (
         <button key={opt.value} type="button" role="radio" aria-checked={atual === opt.value} onClick={() => escolher(opt.value)}
           className={cn('min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', atual === opt.value ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-secondary/50 text-muted-foreground hover:border-primary/40')}>
@@ -739,7 +739,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     <div className="flex flex-col gap-4 p-4">
       <div className="flex flex-col gap-2">
         <p className={rotulo} id="rotulo-audiencia">Audiência</p>
-        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda">Quem pode ver esta publicação no feed</p>
+        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda">Quem pode abrir esta publicação</p>
         {botaoAudiencia(audiencia, v => { setAudiencia(v); setExclusivo(v === 'subscritores'); })}
       </div>
       <div id="escolha-mais18" data-testid="escolha-mais18">
@@ -776,7 +776,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       </div>
       <div className="flex flex-col gap-2">
         <p className={rotulo}>Audiência</p>
-        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda-texto">Quem pode ver esta publicação no feed</p>
+        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda-texto">Quem pode abrir esta publicação</p>
         {botaoAudiencia(textoAudiencia, v => { setTextoAudiencia(v); setTextoExclusivo(v === 'subscritores'); })}
       </div>
       {linhaExclusivo('linha-exclusivo-texto', textoExclusivo, v => { setTextoExclusivo(v); setTextoAudiencia(v ? 'subscritores' : 'todos'); })}
