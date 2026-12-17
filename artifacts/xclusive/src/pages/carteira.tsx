@@ -51,6 +51,7 @@ const TX_META: Record<string, { icon: React.FC<any>; color: string; label: strin
   subscricao:   { icon: Sparkles,      color: 'text-primary',    label: 'Subscrição'    },
   levantamento: { icon: TrendingDown,  color: 'text-muted-foreground', label: 'Levantamento'  },
   ajuste:       { icon: RefreshCw,     color: 'text-muted-foreground',                label: 'Ajuste de saldo' },
+  mensagem_prioritaria: { icon: MoneyIcon, color: 'text-foreground', label: 'Mensagem prioritária' },   // PR 22: débito do fã; a criadora recebe «Mensagem prioritária recebida» (crédito líquido)
 };
 
 // ─── Hook para transações reais ───────────────────────────────────────────────
@@ -92,6 +93,7 @@ const ROTULO_ESTADO = { pendente: 'PENDENTE', revisao: 'EM REVISÃO', nao_conclu
 function TxRow({ tx }: { tx: DisplayTx }) {
   const meta = TX_META[tx.tipo] ?? { icon: MoneyIcon, color: 'text-foreground', label: tx.tipo };
   const Icon = meta.icon;
+  const rotulo = tx.tipo === 'mensagem_prioritaria' && tx.credit ? 'Mensagem prioritária recebida' : meta.label;
   const estado = estadoCarregamento(tx);
   const semSinal = estado === 'pendente' || estado === 'revisao' || estado === 'nao_concluido';
 
@@ -111,7 +113,7 @@ function TxRow({ tx }: { tx: DisplayTx }) {
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <p className="text-sm font-semibold truncate">{meta.label}</p>
+            <p className="text-sm font-semibold truncate">{rotulo}</p>
             {tx.pendente && (
               <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-full shrink-0">
                 PENDENTE
@@ -123,7 +125,7 @@ function TxRow({ tx }: { tx: DisplayTx }) {
               </span>
             )}
           </div>
-          {tx.descricao && (
+          {tx.descricao && tx.descricao !== rotulo && (
             <p className="text-xs text-muted-foreground truncate">{tx.descricao}</p>
           )}
           <p className="text-[10px] text-muted-foreground">

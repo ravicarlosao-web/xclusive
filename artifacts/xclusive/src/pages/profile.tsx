@@ -30,6 +30,8 @@ import { usePedidoCriadoraEmAnalise } from '@/hooks/usePedidoCriadoraEmAnalise';
 import { TerminarSessaoMovel } from '@/components/perfil/AcessosMoveis';
 import { BloqueioDialog, textoErroServidor } from '@/components/mensagens/bloqueio';
 import { MensagemRestritaDialog } from '@/components/mensagens/MensagemRestritaDialog';
+import { PrioritariaDialog } from '@/components/mensagens/PrioritariaDialog';
+import { useOfertaPrioritaria } from '@/lib/mensagensPrioritarias';
 import { useDesktop } from '@/hooks/useDesktop';
 import { useColunaParada } from '@/hooks/useColunaParada';
 import { useAjusteColuna } from '@/hooks/useAjusteColuna';
@@ -101,6 +103,9 @@ export default function Profile() {
   const bloqueado = !!bloqueados?.users?.some((u) => u.username === username);
   const [dialogoBloqueio, setDialogoBloqueio] = useState<'bloquear' | 'desbloquear' | null>(null);
   const [mensagemRestrita, setMensagemRestrita] = useState<string | null>(null);
+  // PR 22: mensagem prioritária (paga). A oferta só se pede quando a janela «não podes enviar mensagem» abre (com o interruptor desligado não existe e nada muda)
+  const [prioritariaAberta, setPrioritariaAberta] = useState(false);
+  const ofertaPrior = useOfertaPrioritaria(username, mensagemRestrita !== null && !isMe);
 
   const [isFollowingLocally, setIsFollowingLocally] = useState<boolean | undefined>(undefined);
   const [reportOpen, setReportOpen] = useState(false);
@@ -346,7 +351,14 @@ export default function Profile() {
             podeSeguir={!isFollowing} temSubscricao={ehCriadorVisto}
             onSeguir={() => { setMensagemRestrita(null); handleFollowToggle(); }}
             onSubscrever={() => { setMensagemRestrita(null); setTimeout(() => document.getElementById('perfil-assinatura-titulo')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }}
+            prioritaria={ofertaPrior.oferecer && ofertaPrior.preco !== null ? { preco: ofertaPrior.preco } : null}
+            prioritariaPendente={ofertaPrior.ativa && ofertaPrior.pendente}
+            onPrioritaria={() => { setMensagemRestrita(null); setPrioritariaAberta(true); }}
             onFechar={() => setMensagemRestrita(null)} />
+        )}
+        {!isMe && ofertaPrior.preco !== null && (
+          <PrioritariaDialog aberto={prioritariaAberta} onFechar={() => setPrioritariaAberta(false)} username={profile.username} nome={profile.nomeExibicao} preco={ofertaPrior.preco}
+            aoEnviada={(conversationId) => setLocation(`/mensagens/${conversationId}`)} />
         )}
 
         {/* Assinatura: o que antes era a aba "Exclusivo" (mesmo componente, mesma lógica e condições) */}

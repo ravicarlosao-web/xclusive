@@ -9,6 +9,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import { ConversaPainel } from './ConversaPainel';
 import { NovaMensagemDialog } from './NovaMensagemDialog';
+import { SeccaoPrioritarias, usePendentesPrioritarias } from './SeccaoPrioritarias';
 import { BotaoTornarCriadorMovel } from '@/components/shared/BotaoTornarCriadorMovel';
 import { CONSULTA_COMPACTO, marcarVeioDaLista } from './camadasHistorico';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -42,6 +43,7 @@ export function MensagensShell({ convId }: { convId: number }) {
   const { user } = useAuth();
   // Cabeça (20 mais recentes, com poll de 30 s) + páginas extra de «Carregar mais» (que o poll não apaga nem faz saltar)
   const { conversas: conversations, isLoading, isError, erro, refazer, podeMais, aCarregarMais, erroMais, carregarMais, chegouAoFim } = useConversas({ poll: true });
+  const pendentesPrior = usePendentesPrioritarias((conversations ?? []).slice(0, 5).map((c) => `${c.id}:${c.ultimaMensagem?.id ?? ''}`).join(','));   // PR 22
   const [aviso, setAviso] = useState('');
   const [focarId, setFocarId] = useState<number | null>(null);
   const [novaAberta, setNovaAberta] = useState(false);
@@ -138,7 +140,9 @@ export function MensagensShell({ convId }: { convId: number }) {
             </div>
           )}
           {!isLoading && !isError && (conversations?.length ?? 0) === 0 && <div className="p-6 text-center text-sm text-muted-foreground">Ainda não tens conversas.</div>}
-          {conversations?.map((conv) => {
+          {/* PR 22: prioritárias por responder, primeiro (só criadora verificada, com o interruptor ligado e com pendentes) */}
+          <SeccaoPrioritarias pendentes={pendentesPrior.pendentes} convAberta={convId} aoAbrir={marcarVeioDaLista} />
+          {conversations?.filter((c) => !pendentesPrior.ids.has(c.id)).map((conv) => {
             const partner = conv.participantes.find((p) => p.username !== user?.username) ?? conv.participantes[0];
             const lastMsg = conv.ultimaMensagem;
             const unread = conv.totalNaoLidas ?? 0;

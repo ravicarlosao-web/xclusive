@@ -16,7 +16,7 @@ import { getGetNotificationsQueryKey } from '@workspace/api-client-react';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { textoErroCarregar } from '@/lib/textoErro';
-type NotifTipo = 'novo_seguidor' | 'like_post' | 'comentario' | 'nova_subscricao' | 'pagamento_recebido' | 'mencao' | 'sistema' | 'gorjeta_recebida';
+type NotifTipo = 'novo_seguidor' | 'like_post' | 'comentario' | 'nova_subscricao' | 'pagamento_recebido' | 'mencao' | 'sistema' | 'gorjeta_recebida' | 'mensagem_prioritaria';
 
 type FilterType = 'tudo' | 'mencoes';
 
@@ -24,7 +24,7 @@ const MENCAO_TYPES: NotifTipo[] = ['mencao', 'comentario'];
 const FILTROS: { id: FilterType; rotulo: string }[] = [{ id: 'tudo', rotulo: 'Tudo' }, { id: 'mencoes', rotulo: 'Menções' }];
 
 // Notificações de dinheiro: o ícone já traz o círculo, por isso não vai dentro de outro círculo (mantém o tamanho exterior e a cor de antes).
-const COR_DINHEIRO: Record<string, string> = { pagamento_recebido: 'text-emerald-600 dark:text-emerald-500', gorjeta_recebida: 'text-yellow-600 dark:text-yellow-500' };
+const COR_DINHEIRO: Record<string, string> = { pagamento_recebido: 'text-emerald-600 dark:text-emerald-500', gorjeta_recebida: 'text-yellow-600 dark:text-yellow-500', mensagem_prioritaria: 'text-yellow-600 dark:text-yellow-500' };
 
 function renderIcon(tipo: NotifTipo) {
   switch (tipo) {
@@ -36,6 +36,7 @@ function renderIcon(tipo: NotifTipo) {
     case 'pagamento_recebido': return <MoneyIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-500" />;
     case 'sistema':            return <Bell className="w-4 h-4 text-purple-500 fill-purple-500" />;
     case 'gorjeta_recebida':   return <MoneyIcon className="w-4 h-4 text-yellow-600 dark:text-yellow-500" />;
+    case 'mensagem_prioritaria': return <MoneyIcon className="w-4 h-4 text-yellow-600 dark:text-yellow-500" />;
     default:                   return null;
   }
 }
@@ -50,6 +51,7 @@ function renderText(tipo: NotifTipo) {
     case 'pagamento_recebido': return 'pagou por conteúdo PPV.';
     case 'sistema':            return 'Notificação de Sistema';
     case 'gorjeta_recebida':   return 'enviou-te uma gorjeta.';
+    case 'mensagem_prioritaria': return 'Mensagem prioritária recebida.';
     // Tipo desconhecido ou removido (p. ex. linhas antigas): texto genérico, nunca parte a página
     default:                   return 'Tens uma nova notificação.';
   }
@@ -144,6 +146,7 @@ export default function Notifications() {
                 // Notificações de sistema trazem a mensagem do servidor (ex.: subscrição expirada, levantamento rejeitado).
                 const mensagem = (notif as { mensagem?: string | null }).mensagem ?? null;
                 const sistema = tipo === 'sistema';
+                const prioritaria = tipo === 'mensagem_prioritaria';   // PR 22: o texto do servidor já diz «Mensagem prioritária de @utilizador»; leva à conversa (o id vem em postId)
                 const temAtor = !!notif.ator;
 
                 return (
@@ -179,7 +182,11 @@ export default function Notifications() {
                     )}
 
                     <div className="flex-1 min-w-0">
-                      {sistema ? (
+                      {prioritaria ? (
+                        <p className="break-words text-sm">
+                          <Link href={notif.postId ? `/mensagens/${notif.postId}` : `/perfil/${username}`} data-testid="notif-prioritaria" className="font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{mensagem || `Mensagem prioritária de @${username}`}</Link>
+                        </p>
+                      ) : sistema ? (
                         <p className="text-sm" data-testid="notif-mensagem">{mensagem || renderText(tipo)}</p>
                       ) : (
                         <p className="text-sm">
