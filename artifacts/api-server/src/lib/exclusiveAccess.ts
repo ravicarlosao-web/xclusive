@@ -1,5 +1,6 @@
 import { db, purchasesTable, subscriptionsTable } from "@workspace/db";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { eParceiraAtiva } from "./colab";
 
 /**
  * Condição SQL única de "subscrição com acesso" (usada por posts, stories e estatísticas):
@@ -59,5 +60,7 @@ export async function temAcessoExclusivo(
     )
     .limit(1);
 
-  return !!ppv;
+  if (ppv) return true;
+  // PR 23 (Colab): a parceira de uma colaboração ATIVA tem acesso à publicação que partilha.
+  return eParceiraAtiva(db, userId, postId);
 }

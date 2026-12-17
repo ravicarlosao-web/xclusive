@@ -11,6 +11,7 @@ import { postVisivel } from "../lib/takedown";
 import { getCommissionRate, CommissionNotConfiguredError } from "../lib/commission";
 import { bloquearUtilizadores, comissaoParaCobranca } from "../lib/bloqueioSaldo";
 import { bloqueadoEntre } from "../lib/permissaoMensagem";
+import { bloquearColabAtiva, colabAtivaDoPost, compraDoComprador, registarVendaColab } from "../lib/colab";
 import { ChaveReutilizadaError, chaveOpcional, compraParaResposta, foiViolacaoDaChave, hashPedidoGorjeta, lerCompraPorChave } from "../lib/idempotenciaGorjeta";
 
 const router = Router();
@@ -51,7 +52,7 @@ router.post("/posts/:postId/gorjeta", requireAuth, validate(gorjetaSchema), asyn
     // Repetição com a mesma chave (a gorjeta já foi feita): devolve a original ANTES das validações de estado, sem cobrar.
     if (chave && pedidoHash) {
       const anterior = await lerCompraPorChave(db, senderId, chave, pedidoHash);
-      if (anterior) { res.status(201).json({ purchase: compraParaResposta(anterior) }); return; }
+      if (anterior) { res.status(201).json({ purchase: compraParaResposta(await compraDoComprador(db, anterior)) }); return; }
     }
 
     // Leitura do post fora da transação — não precisa de lock (só leitura).
@@ -70,11 +71,17 @@ router.post("/posts/:postId/gorjeta", requireAuth, validate(gorjetaSchema), asyn
     if (post.autorId === senderId) { res.status(400).json({ error: "Não podes dar gorjeta ao teu próprio post." }); return; }
     // Par bloqueado (em qualquer dos sentidos): a mesma resposta de um post que não existe, ANTES de qualquer cobrança.
     if (await bloqueadoEntre(senderId, post.autorId)) { res.status(404).json({ error: "Post não encontrado." }); return; }
+    // PR 23 (Colab): numa colaboração ATIVA a gorjeta divide-se entre a autora e a parceira; a parceira não dá gorjeta à própria publicação; um bloqueio com a parceira também esconde o post.
+    const colab = await colabAtivaDoPost(db, postId);
+    if (colab) {
+      if (colab.parceiraId === senderId) { res.status(400).json({ error: "Não podes dar gorjeta ao teu próprio post." }); return; }
+      if (await bloqueadoEntre(senderId, colab.parceiraId)) { res.status(404).json({ error: "Post não encontrado." }); return; }
+    }
 
     const purchase = await db.transaction(async (tx) => {
       // 1. Bloquear as linhas do remetente e do criador (FOR UPDATE, por id crescente) para serializar pedidos concorrentes
       //    sem deadlock A→B / B→A.
-      const sender = (await bloquearUtilizadores(tx, [senderId, post.autorId])).get(senderId);
+      const sender = (await bloquearUtilizadores(tx, [senderId, post.autorId, colab?.parceiraId])).get(senderId);
 
       if (!sender) throw new PaymentError("Utilizador não encontrado.", 404);
 
@@ -83,6 +90,10 @@ router.post("/posts/:postId/gorjeta", requireAuth, validate(gorjetaSchema), asyn
         const anterior = await lerCompraPorChave(tx, senderId, chave, pedidoHash);
         if (anterior) return anterior;
       }
+
+      // 1c. PR 23: com as linhas bloqueadas, a colaboração tem de continuar ATIVA (terminá-la bloqueia a mesma linha): nunca se dá gorjeta a meio do fim.
+      const colabViva = colab ? await bloquearColabAtiva(tx, colab.id) : null;
+      if (colab && !colabViva) throw new PaymentError("Post não encontrado.", 404);
 
       // 2. Verificar saldo suficiente.
       if (Number(sender.saldo) < valor) {
@@ -99,45 +110,53 @@ router.post("/posts/:postId/gorjeta", requireAuth, validate(gorjetaSchema), asyn
         .set({ saldo: sql`${usersTable.saldo} - ${valor}` })
         .where(eq(usersTable.id, senderId));
 
-      // 4. Creditar ganhos do criador (apenas a sua parte líquida após comissão).
-      await tx
-        .update(usersTable)
-        .set({ ganhos: sql`${usersTable.ganhos} + ${valorCriador}::numeric` })
-        .where(eq(usersTable.id, post.autorId));
+      let p: typeof purchasesTable.$inferSelect;
+      if (colabViva) {
+        // 4+5. PR 23: creditar a autora e a parceira (o líquido divide-se) e registar as duas linhas, no serviço único da colaboração; a chave de idempotência fica na linha da autora.
+        p = await registarVendaColab(tx, { colab: colabViva, compradorId: senderId, tipo: "gorjeta", postId, valor, comissao, taxaComissao: commissionRate, descricao: `Gorjeta ao post #${postId}`, ...(chave ? { chave, pedidoHash } : {}) });
+      } else {
+        // 4. Creditar ganhos do criador (apenas a sua parte líquida após comissão).
+        await tx
+          .update(usersTable)
+          .set({ ganhos: sql`${usersTable.ganhos} + ${valorCriador}::numeric` })
+          .where(eq(usersTable.id, post.autorId));
 
-      // 5. Registar transação com comissão da plataforma gravada.
-      const [p] = await tx
-        .insert(purchasesTable)
-        .values({
-          compradorId: senderId,
-          vendedorId: post.autorId,
-          tipo: "gorjeta",
-          valor: String(valor),
-          comissao,
-          taxaComissao: String(commissionRate),
-          conteudoId: postId,
-          descricao: `Gorjeta ao post #${postId}`,
-          ...(chave ? { chaveIdempotencia: chave, pedidoHash } : {}),
-        })
-        .returning();
+        // 5. Registar transação com comissão da plataforma gravada.
+        [p] = await tx
+          .insert(purchasesTable)
+          .values({
+            compradorId: senderId,
+            vendedorId: post.autorId,
+            tipo: "gorjeta",
+            valor: String(valor),
+            comissao,
+            taxaComissao: String(commissionRate),
+            conteudoId: postId,
+            descricao: `Gorjeta ao post #${postId}`,
+            ...(chave ? { chaveIdempotencia: chave, pedidoHash } : {}),
+          })
+          .returning();
+      }
 
       // 6. Notificação ao criador, NA MESMA transação do pagamento (só existe se a gorjeta se concretizou; a repetição idempotente
       //    devolveu antes e não chega aqui). Sem alvo: o front só trata alvo de «gorjeta_recebida» como conversa.
       await tx.insert(notificationsTable).values({
         destinatarioId: post.autorId, tipo: "gorjeta_recebida", atorId: senderId, alvoId: null,
-        mensagem: `enviou-te uma gorjeta de ${formatarKz(valor)} Kz no teu post`,
+        mensagem: colabViva
+          ? `enviou-te uma gorjeta de ${formatarKz(Math.round((Number(p.valor) - Number(p.comissao)) * 100) / 100)} Kz (a tua parte) numa publicação em colaboração`
+          : `enviou-te uma gorjeta de ${formatarKz(valor)} Kz no teu post`,
       });
 
       return p;
     });
 
-    res.status(201).json({ purchase: compraParaResposta(purchase) });
+    res.status(201).json({ purchase: compraParaResposta(await compraDoComprador(db, purchase)) });
   } catch (err) {
     // Corrida que escapou à leitura: o índice único recusou o segundo insert; repete-se a leitura e devolve-se a original.
     if (chave && pedidoHash && foiViolacaoDaChave(err)) {
       try {
         const anterior = await lerCompraPorChave(db, senderId, chave, pedidoHash);
-        if (anterior) { res.status(201).json({ purchase: compraParaResposta(anterior) }); return; }
+        if (anterior) { res.status(201).json({ purchase: compraParaResposta(await compraDoComprador(db, anterior)) }); return; }
       } catch (e2) { err = e2; }
     }
     if (err instanceof ChaveReutilizadaError) {

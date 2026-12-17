@@ -91,6 +91,8 @@ export const usersTable = pgTable("users", {
    */
   mensagensPrioritariasAtivo: boolean("mensagens_prioritarias_ativo").notNull().default(false),
   precoMensagemPrioritaria: numeric("preco_mensagem_prioritaria", { precision: 10, scale: 2 }),
+  /** PR 23 (Colab): a criadora aceita receber convites de colaboração (ligado por omissão). Só conta com platform_settings.colab_ativo ligado. */
+  colabAceitaConvites: boolean("colab_aceita_convites").notNull().default(true),
 }, (table) => [
   check("users_msg_prioritaria_preco_chk", sql`${table.precoMensagemPrioritaria} IS NULL OR ${table.precoMensagemPrioritaria} > 0`),
   check("users_msg_prioritaria_ativo_preco_chk", sql`${table.mensagensPrioritariasAtivo} = false OR ${table.precoMensagemPrioritaria} IS NOT NULL`),

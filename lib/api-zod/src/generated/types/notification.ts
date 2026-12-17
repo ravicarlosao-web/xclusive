@@ -10,6 +10,7 @@ import type { UserSummary } from './userSummary';
 
 export interface Notification {
   id: number;
+  /** Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}). */
   tipo: NotificationTipo;
   ator?: UserSummary;
   lida: boolean;

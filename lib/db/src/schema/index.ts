@@ -19,3 +19,4 @@ export * from "./kursipay";
 export * from "./pagamentos";
 export * from "./boasVindas";
 export * from "./destaques";
+export * from "./colab";

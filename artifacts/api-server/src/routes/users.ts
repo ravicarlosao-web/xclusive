@@ -19,6 +19,7 @@ import { utilizadorAtivo } from "../lib/encerramento";
 import { erroSeguro } from "../lib/erroSeguro";
 import { bloqueadoEntre } from "../lib/permissaoMensagem";
 import { lerPostsDoAutor } from "../lib/feed";
+import { postsDoPerfilSql } from "../lib/colab";
 import { identificadorBloqueado, MSG_PEDIDO_RECUSADO } from "../lib/banimento";
 import { seguirUtilizador } from "../lib/seguir";
 import { validarRedes, aplicarAlteracoes, redesPublicas } from "../lib/redesSociais";
@@ -302,7 +303,7 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
 
   const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, userId), utilizadorAtivo(followsTable.seguidorId)));
   const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, userId), utilizadorAtivo(followsTable.seguidoId)));
-  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(eq(postsTable.autorId, userId));
+  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(and(postsDoPerfilSql(userId), eq(postsTable.estado, "publicado")));   // PR 23: as próprias E as partilhadas como parceira; só as publicadas
 
   res.json({
     id: user.id,
@@ -714,7 +715,7 @@ router.get("/users/:username", requireAuth, async (req: AuthRequest, res): Promi
 
   const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, user.id), utilizadorAtivo(followsTable.seguidorId)));
   const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, user.id), utilizadorAtivo(followsTable.seguidoId)));
-  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(and(eq(postsTable.autorId, user.id), postVisivelPara(await lerVisualizador(viewerId))));
+  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(and(postsDoPerfilSql(user.id), postVisivelPara(await lerVisualizador(viewerId))));   // PR 23: inclui as publicações em colaboração
 
   let estaASeguir = false;
   let segueVoce = false;

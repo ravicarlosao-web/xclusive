@@ -14,4 +14,5 @@ export const TransactionTipo = {
   ppv: 'ppv',
   gorjeta: 'gorjeta',
   mensagem_prioritaria: 'mensagem_prioritaria',
+  colab_venda: 'colab_venda',
 } as const;

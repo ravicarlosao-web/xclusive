@@ -70,7 +70,7 @@ router.get("/creator/stats", requireAuth, requireCreator, async (req: AuthReques
     .where(and(eq(subscriptionsTable.criadorId, userId), sql`${subscriptionsTable.criadoEm} >= ${startOfMonth}`));
 
   // Visualizações totais (posts)
-  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(eq(postsTable.autorId, userId));
+  const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(postsTable).where(and(eq(postsTable.autorId, userId), eq(postsTable.estado, "publicado")));
 
   // Taxa de retenção real: subscritores ativos / total histórico de subscritores
   const [{ totalHistorico }] = await db.select({ totalHistorico: sql<number>`count(*)::int` })

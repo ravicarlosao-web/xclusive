@@ -1,4 +1,5 @@
-import { pgTable, serial, integer, text, boolean, timestamp, pgEnum, numeric, unique } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, boolean, timestamp, pgEnum, numeric, unique, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 
 export const postTipoEnum = pgEnum("post_tipo", ["imagem", "video", "carrossel", "texto"]);
@@ -19,7 +20,14 @@ export const postsTable = pgTable("posts", {
   retiradoEm: timestamp("retirado_em"),
   retiradoMotivo: text("retirado_motivo"),
   retiradoPor: integer("retirado_por").references(() => usersTable.id, { onDelete: "set null" }),
-});
+  /**
+   * PR 23 (Colab): 'publicado' (por omissão: tudo o que já existe), 'retido' (à espera de a parceira aceitar), 'rascunho' (devolvido à autora: recusa, expiração ou cancelamento)
+   * ou 'encerrado' (colaboração terminada). Só 'publicado' é público: ver postVisivel() em lib/takedown.ts.
+   */
+  estado: text("estado").notNull().default("publicado"),
+}, (t) => [
+  check("posts_estado_chk", sql`${t.estado} IN ('publicado', 'retido', 'rascunho', 'encerrado')`),
+]);
 
 export const postMediaTable = pgTable("post_media", {
   id: serial("id").primaryKey(),

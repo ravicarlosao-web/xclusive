@@ -44,7 +44,8 @@ export type Q = Tx | typeof db;
 
 // ── Condições de leitura: TODAS as queries que servem conteúdo usam estas (excluem retirados e autores suspensos) ──
 const autorAtivo = (col: unknown): SQL => sql`${col} IN (SELECT id FROM users WHERE ativo)`;
-export const postVisivel = (): SQL => and(isNull(postsTable.retiradoEm), autorAtivo(postsTable.autorId))!;
+// PR 23: só as publicações 'publicado' são públicas (as retidas à espera da parceira, os rascunhos devolvidos e as colaborações terminadas ficam fora de TODAS as leituras).
+export const postVisivel = (): SQL => and(isNull(postsTable.retiradoEm), autorAtivo(postsTable.autorId), eq(postsTable.estado, "publicado"))!;
 export const storyVisivel = (): SQL => and(isNull(storiesTable.retiradoEm), autorAtivo(storiesTable.autorId))!;
 export const commentVisivel = (): SQL => and(isNull(commentsTable.retiradoEm), autorAtivo(commentsTable.autorId))!;
 export const liveVisivel = (): SQL => and(isNull(liveStreamsTable.retiradoEm), autorAtivo(liveStreamsTable.criadorId))!;

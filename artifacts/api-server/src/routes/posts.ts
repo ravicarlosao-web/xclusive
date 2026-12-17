@@ -19,6 +19,10 @@ import { lerFeed, lerFiltro, lerCursor } from "../lib/feed";
 import { bloqueadoEntre } from "../lib/permissaoMensagem";
 import { erroSeguro } from "../lib/erroSeguro";
 import { criarEnquete, validarNovaEnquete, lerEnquetesEmLote, votar, EnqueteErro, MSG_ENQUETE } from "../lib/enquetes";
+import {
+  COLAB, ColabErro, ERRO_DESLIGADA as ERRO_COLAB_DESLIGADA, bloquearAutora, MSG_PERCENTAGEM, bloquearColabAtiva, colabAtivo, colabAtivaDoPost, criarConvite, eParceiraAtiva, erroDeTipoDeAcesso,
+  lerColaboracoesDePosts, percentagemValida, registarVendaColab, resumoCriadora, verificarParceira,
+} from "../lib/colab";
 
 const createPostSchema = z.object({
   legenda: z.string().max(2200).optional(),
@@ -34,6 +38,8 @@ const createPostSchema = z.object({
   mais18: z.boolean({ error: "O campo mais18 é obrigatório e tem de ser verdadeiro ou falso." }).optional(),
   // Enquete (post de texto com pergunta e 2 a 4 opções): validada em lib/enquetes.ts.
   enquete: z.unknown().optional(),
+  // PR 23 (Colab): convida outra criadora a dividir esta publicação (fica retida até ela aceitar). Só com platform_settings.colab_ativo ligado; a percentagem é a da PARCEIRA (10 a 90, passos de 5; 50 por omissão).
+  colab: z.object({ parceira: z.string().min(1).max(60), percentagem: z.number().optional() }).strict().optional(),
 }).refine(
   data => data.tipo === 'texto' ? (data.legenda && data.legenda.trim().length > 0) : true,
   { message: 'Posts de texto precisam de conteúdo na legenda.' }
@@ -88,6 +94,27 @@ router.post("/posts", requireAuth, validate(createPostSchema), async (req: AuthR
   }
 
   const { legenda, localizacao, tipo, media, exclusivo, precoDesbloqueio } = req.body;
+
+  // PR 23 (Colab): as validações do convite correm ANTES de qualquer escrita (interruptor, percentagem, tipo de acesso, parceira). Sem `colab` nada disto corre.
+  const pedidoColab = req.body.colab as { parceira: string; percentagem?: number } | undefined;
+  const pctColab = pedidoColab?.percentagem ?? COLAB.PCT_OMISSAO;
+  let parceiraColab: Awaited<ReturnType<typeof verificarParceira>>["parceira"];
+  const responderColab = (e: unknown): boolean => {
+    if (!(e instanceof ColabErro)) return false;
+    res.status(e.httpStatus).json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}), ...(e.extra ?? {}) });
+    return true;
+  };
+  if (pedidoColab) {
+    try {
+      if (!(await colabAtivo())) throw ERRO_COLAB_DESLIGADA();
+      if (!percentagemValida(pctColab)) throw new ColabErro(MSG_PERCENTAGEM, 400, "percentagem_invalida");
+      const eTipo = erroDeTipoDeAcesso({ exclusivo, precoDesbloqueio, enquete: req.body.enquete !== undefined });
+      if (eTipo) throw eTipo;
+      const el = await verificarParceira(db, userId, pedidoColab.parceira);
+      if (!el.ok) throw el.erro;
+      parceiraColab = el.parceira;
+    } catch (e) { if (responderColab(e)) return; throw e; }
+  }
   // Enquete: sempre texto, gratuita e sem ficheiros; sem pergunta +18 (grava false).
   let novaEnquete: ReturnType<typeof validarNovaEnquete> | null = null;
   if (req.body.enquete !== undefined) {
@@ -145,7 +172,28 @@ router.post("/posts", requireAuth, validate(createPostSchema), async (req: AuthR
   }
 
   let post: typeof postsTable.$inferSelect;
-  if (novaEnquete && novaEnquete.ok) {
+  let colabCriada: Awaited<ReturnType<typeof criarConvite>> | null = null;
+  if (pedidoColab && parceiraColab) {
+    // Publicação RETIDA + média + convite + notificação à parceira, tudo numa transação: nunca fica uma publicação retida sem convite (nem um convite sem publicação).
+    try {
+      const r = await db.transaction(async (tx) => {
+        await bloquearAutora(tx, userId);   // ANTES de inserir a publicação (ver colab.ts)
+        const [p] = await tx.insert(postsTable).values({
+          autorId: userId, legenda: legenda || null, localizacao: localizacao || null, tipo: tipo || "imagem", exclusivo: exclusivo || false, mais18: marcacao.mais18,
+          precoDesbloqueio: precoDesbloqueio ? String(precoDesbloqueio) : null, estado: "retido",
+        }).returning();
+        for (let i = 0; i < mediaToStore.length; i++) await tx.insert(postMediaTable).values({ postId: p.id, url: mediaToStore[i].url, tipo: mediaToStore[i].tipo || "imagem", ordem: i });
+        const c = await criarConvite(tx, { postId: p.id, autoraId: userId, parceiraId: parceiraColab!.id, percentagem: pctColab });
+        return { p, c };
+      });
+      post = r.p; colabCriada = r.c;
+    } catch (e) {
+      if (responderColab(e)) return;
+      req.log?.error(erroSeguro(e), "Erro ao criar a publicação em colaboração");
+      res.status(500).json({ error: "Erro interno." });
+      return;
+    }
+  } else if (novaEnquete && novaEnquete.ok) {
     const valor = novaEnquete.valor;
     try {
       post = await db.transaction(async (tx) => {
@@ -170,7 +218,7 @@ router.post("/posts", requireAuth, validate(createPostSchema), async (req: AuthR
     }).returning();
   }
 
-  {
+  if (!colabCriada) {
     for (let i = 0; i < mediaToStore.length; i++) {
       await db.insert(postMediaTable).values({
         postId: post.id,
@@ -182,7 +230,11 @@ router.post("/posts", requireAuth, validate(createPostSchema), async (req: AuthR
   }
 
   const formatted = await formatPost(post, userId);
-  res.status(201).json(formatted);
+  // PR 23: a publicação retida devolve o convite (a parceira, a percentagem e a data de expiração) só à autora.
+  res.status(201).json(colabCriada && parceiraColab ? {
+    ...formatted, estado: post.estado,
+    colaboracao: { id: colabCriada.id, estado: colabCriada.estado, parceira: resumoCriadora(parceiraColab), percentagemParceira: colabCriada.percentagem, expiraEm: colabCriada.expiraEm.toISOString() },
+  } : formatted);
 });
 
 // Editar a marcação +18 de um post PRÓPRIO (só muda mais18; nunca o de outra pessoa).
@@ -225,13 +277,23 @@ router.post("/posts/:id/unlock", requireAuth, async (req: AuthRequest, res): Pro
     if (!post.exclusivo || !post.precoDesbloqueio) { res.status(400).json({ error: "Este post não precisa de ser desbloqueado por PPV." }); return; }
     if (post.autorId === userId) { res.status(400).json({ error: "Não podes desbloquear o teu próprio post." }); return; }
 
+    // PR 23 (Colab): numa colaboração ATIVA a receita divide-se entre a autora e a parceira; a parceira não compra a sua própria publicação; um bloqueio com a parceira também esconde o post.
+    const colab = await colabAtivaDoPost(db, id);
+    if (colab) {
+      if (colab.parceiraId === userId) { res.status(400).json({ error: "Não podes desbloquear o teu próprio post." }); return; }
+      if (await bloqueadoEntre(userId, colab.parceiraId)) { res.status(404).json({ error: "Post não encontrado." }); return; }
+    }
+
     const precoNumber = Number(post.precoDesbloqueio);
 
     // 2. Transacção atómica de compra
     await db.transaction(async (tx) => {
       // a) Bloquear o comprador e o criador (por id crescente: sem deadlock A→B / B→A)
-      const comprador = (await bloquearUtilizadores(tx, [userId, post.autorId])).get(userId);
+      const comprador = (await bloquearUtilizadores(tx, [userId, post.autorId, colab?.parceiraId])).get(userId);
       if (!comprador) throw new PaymentError("Utilizador não encontrado.", 404);
+      // PR 23: com as linhas dos utilizadores já bloqueadas, confirma que a colaboração continua ATIVA (terminá-la bloqueia a mesma linha): nunca se vende a meio do fim.
+      const colabViva = colab ? await bloquearColabAtiva(tx, colab.id) : null;
+      if (colab && !colabViva) throw new PaymentError("Post não encontrado.", 404);
 
       // b) Verificar se já tem acesso (AGORA DENTRO DO LOCK para evitar race conditions)
       const jaTemAcesso = await temAcessoExclusivo(userId, post.autorId, id);
@@ -246,20 +308,25 @@ router.post("/posts/:id/unlock", requireAuth, async (req: AuthRequest, res): Pro
       // c) Debitar o comprador
       await tx.update(usersTable).set({ saldo: sql`${usersTable.saldo} - ${precoNumber}` }).where(eq(usersTable.id, userId));
 
-      // d) Creditar o criador
-      await tx.update(usersTable).set({ ganhos: sql`${usersTable.ganhos} + ${valorCriador}::numeric` }).where(eq(usersTable.id, post.autorId));
+      if (colabViva) {
+        // d+e) PR 23: creditar a autora e a parceira (o líquido divide-se) e registar as duas linhas, no serviço único da colaboração; o débito e a comissão são os de sempre.
+        await registarVendaColab(tx, { colab: colabViva, compradorId: userId, tipo: "ppv", postId: id, valor: precoNumber, comissao, taxaComissao: commissionRate, descricao: `Desbloqueio PPV do post #${id}` });
+      } else {
+        // d) Creditar o criador
+        await tx.update(usersTable).set({ ganhos: sql`${usersTable.ganhos} + ${valorCriador}::numeric` }).where(eq(usersTable.id, post.autorId));
 
-      // e) Registar a compra (PPV)
-      await tx.insert(purchasesTable).values({
-        compradorId: userId,
-        vendedorId: post.autorId,
-        tipo: "ppv",
-        valor: String(precoNumber),
-        comissao,
-        taxaComissao: String(commissionRate),
-        conteudoId: id,
-        descricao: `Desbloqueio PPV do post #${id}`,
-      });
+        // e) Registar a compra (PPV)
+        await tx.insert(purchasesTable).values({
+          compradorId: userId,
+          vendedorId: post.autorId,
+          tipo: "ppv",
+          valor: String(precoNumber),
+          comissao,
+          taxaComissao: String(commissionRate),
+          conteudoId: id,
+          descricao: `Desbloqueio PPV do post #${id}`,
+        });
+      }
     });
 
     res.status(200).json({ ok: true });
@@ -472,6 +539,7 @@ async function formatPost(post: any, userId?: number) {
   }
 
   const enquete = (await lerEnquetesEmLote([post], userId ?? 0)).get(post.id);
+  const colaboracao = (await lerColaboracoesDePosts([post.id], userId)).get(post.id);
 
   // Conteúdo exclusivo: ocultar media se utilizador não tem acesso
   const acesso = post.exclusivo ? await temAcessoExclusivo(userId, post.autorId, post.id) : true;
@@ -502,6 +570,7 @@ async function formatPost(post: any, userId?: number) {
     guardado,
     criadoEm: post.criadoEm.toISOString(),
     ...(enquete ? { enquete } : {}),
+    ...(colaboracao ? { colaboracao } : {}),
   };
 }
 

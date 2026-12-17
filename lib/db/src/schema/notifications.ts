@@ -12,6 +12,13 @@ export const notificationTipoEnum = pgEnum("notification_tipo", [
   "sistema",
   "gorjeta_recebida",
   "mensagem_prioritaria",
+  "colab_convite",
+  "colab_aceite",
+  "colab_recusado",
+  "colab_expirado",
+  "colab_cancelado",
+  "colab_terminado",
+  "colab_venda",
 ]);
 
 export const notificationsTable = pgTable("notifications", {

@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}).
+ */
 export type NotificationTipo = typeof NotificationTipo[keyof typeof NotificationTipo];
 
 
@@ -16,4 +19,11 @@ export const NotificationTipo = {
   mencao: 'mencao',
   nova_subscricao: 'nova_subscricao',
   pagamento_recebido: 'pagamento_recebido',
+  colab_convite: 'colab_convite',
+  colab_aceite: 'colab_aceite',
+  colab_recusado: 'colab_recusado',
+  colab_expirado: 'colab_expirado',
+  colab_cancelado: 'colab_cancelado',
+  colab_terminado: 'colab_terminado',
+  colab_venda: 'colab_venda',
 } as const;
