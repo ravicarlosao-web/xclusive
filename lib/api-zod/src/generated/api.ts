@@ -833,7 +833,36 @@ export const GetUserPostsResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 })),
   "total": zod.int(),
   "page": zod.int(),
@@ -907,7 +936,36 @@ export const GetFeedResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 })),
   "total": zod.int().optional().describe('Só nos pedidos sem cursor.'),
   "page": zod.int(),
@@ -939,6 +997,10 @@ export const CreatePostBody = zod.object({
   "exclusivo": zod.boolean().default(createPostBodyExclusivoDefault),
   "precoDesbloqueio": zod.number().optional(),
   "mais18": zod.boolean().optional().describe('Marcação +18 feita pela criadora (Sim = true, Não = false). Obrigatória quando o post tem media (sem ela, 400); num post só de texto pode ser omitida e fica false. Se vier e não for boolean, 400.'),
+  "colab": zod.object({
+  "parceira": zod.string().describe('Username da criadora convidada.'),
+  "percentagem": zod.int().optional().describe('Percentagem da PARCEIRA sobre o líquido, de 10 a 90 em passos de 5 (50 por omissão); fica fixa quando ela aceita.')
+}).optional().describe('PR 23 (Colab): convida outra criadora verificada a dividir esta publicação. A publicação fica RETIDA (ninguém a vê) até a parceira aceitar. Só com o interruptor global colab_ativo ligado (403 funcionalidade_desligada). Só publicações gratuitas ou de desbloqueio pago (codigo tipo_acesso_invalido).'),
   "enquete": zod.object({
   "opcoes": zod.array(zod.string().max(createPostBodyEnqueteOpcoesItemMax)).min(createPostBodyEnqueteOpcoesMin).max(createPostBodyEnqueteOpcoesMax),
   "duracaoDias": zod.union([zod.literal(1),zod.literal(3),zod.literal(7)]).default(createPostBodyEnqueteDuracaoDiasDefault),
@@ -994,7 +1056,36 @@ export const CreatePostResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 })
 
 
@@ -1053,7 +1144,36 @@ export const GetPostResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 })
 
 
@@ -1489,7 +1609,36 @@ export const GetExploreResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 })),
   "total": zod.int(),
   "page": zod.int(),
@@ -1917,6 +2066,607 @@ export const ListPendingPriorityMessagesResponse = zod.object({
 
 
 /**
+ * @summary A criadora verificada lê a definição «Receber convites de colaboração»
+ */
+export const GetMyColabSettingsResponse = zod.object({
+  "aceitaConvites": zod.boolean(),
+  "limites": zod.object({
+  "percentagemMin": zod.int(),
+  "percentagemMax": zod.int(),
+  "passo": zod.int(),
+  "omissao": zod.int(),
+  "validadeDias": zod.int()
+})
+})
+
+
+/**
+ * @summary Liga ou desliga a receção de convites de colaboração
+ */
+export const UpdateMyColabSettingsBody = zod.object({
+  "aceitaConvites": zod.boolean()
+})
+
+export const UpdateMyColabSettingsResponse = zod.object({
+  "aceitaConvites": zod.boolean()
+})
+
+
+/**
+ * @summary As minhas colaborações (convites recebidos, enviados, ativas e rascunhos devolvidos)
+ */
+export const ListColabsQueryParams = zod.object({
+  "papel": zod.enum(['autora', 'parceira', 'todas']).optional(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']).optional(),
+  "limite": zod.coerce.number().int().optional()
+})
+
+export const ListColabsResponse = zod.object({
+  "colaboracoes": zod.array(zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}))
+})
+
+
+/**
+ * @summary Detalhe de uma colaboração; a parceira convidada pré-visualiza o conteúdo antes de aceitar
+ */
+export const GetColabParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetColabResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}).and(zod.object({
+  "previa": zod.boolean().describe('true enquanto o convite está pendente (a parceira ainda não aceitou).'),
+  "postCompleto": zod.union([zod.object({
+  "id": zod.int(),
+  "autor": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}),
+  "legenda": zod.string().nullish(),
+  "localizacao": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
+  "media": zod.array(zod.object({
+  "id": zod.int(),
+  "url": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video']),
+  "ordem": zod.int(),
+  "bloqueado": zod.boolean().optional()
+})).optional(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional().describe('Conteúdo +18 (marcado pela criadora). Só quem escolheu \"ver\" nas definições o vê; a autora vê sempre o seu.'),
+  "mais18Bloqueado": zod.boolean().optional().describe('Só para a autora - a equipa marcou o post como +18 (infração ativa) e ela não o pode desmarcar.'),
+  "bloqueado": zod.boolean().optional(),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalCurtidas": zod.int(),
+  "totalComentarios": zod.int(),
+  "curtido": zod.boolean(),
+  "guardado": zod.boolean(),
+  "criadoEm": zod.coerce.date(),
+  "enquete": zod.object({
+  "id": zod.int(),
+  "audiencia": zod.enum(['todos', 'seguidores']),
+  "terminaEm": zod.coerce.date(),
+  "encerrada": zod.boolean(),
+  "totalVotos": zod.int(),
+  "opcoes": zod.array(zod.object({
+  "id": zod.int(),
+  "texto": zod.string(),
+  "votos": zod.int().nullable(),
+  "percentagem": zod.int().nullable()
+})),
+  "meuVoto": zod.int().nullable(),
+  "podeVotar": zod.boolean(),
+  "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
+}),zod.null()]).optional()
+}))
+
+
+/**
+ * @summary A parceira convidada aceita (atómico; repetir devolve a mesma colaboração com repetida=true)
+ */
+export const AcceptColabParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const AcceptColabResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}).and(zod.object({
+  "repetida": zod.boolean().optional()
+}))
+
+
+/**
+ * @summary A parceira convidada recusa (a publicação volta à autora como rascunho)
+ */
+export const DeclineColabParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeclineColabResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}).and(zod.object({
+  "repetida": zod.boolean().optional()
+}))
+
+
+/**
+ * @summary A autora cancela o convite antes da aceitação (a publicação volta a rascunho)
+ */
+export const CancelColabParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const CancelColabResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}).and(zod.object({
+  "repetida": zod.boolean().optional()
+}))
+
+
+/**
+ * @summary Qualquer das duas termina a colaboração ativa (a publicação sai dos dois perfis; o que já foi recebido fica)
+ */
+export const EndColabParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const EndColabResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+}).and(zod.object({
+  "repetida": zod.boolean().optional()
+}))
+
+
+/**
+ * @summary A autora publica sozinha (100% para si) um rascunho devolvido por recusa, expiração ou cancelamento
+ */
+export const PublishColabDraftParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const PublishColabDraftResponse = zod.object({
+  "post": zod.object({
+  "id": zod.int(),
+  "autor": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}),
+  "legenda": zod.string().nullish(),
+  "localizacao": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
+  "media": zod.array(zod.object({
+  "id": zod.int(),
+  "url": zod.string().nullish(),
+  "tipo": zod.enum(['imagem', 'video']),
+  "ordem": zod.int(),
+  "bloqueado": zod.boolean().optional()
+})).optional(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional().describe('Conteúdo +18 (marcado pela criadora). Só quem escolheu \"ver\" nas definições o vê; a autora vê sempre o seu.'),
+  "mais18Bloqueado": zod.boolean().optional().describe('Só para a autora - a equipa marcou o post como +18 (infração ativa) e ela não o pode desmarcar.'),
+  "bloqueado": zod.boolean().optional(),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalCurtidas": zod.int(),
+  "totalComentarios": zod.int(),
+  "curtido": zod.boolean(),
+  "guardado": zod.boolean(),
+  "criadoEm": zod.coerce.date(),
+  "enquete": zod.object({
+  "id": zod.int(),
+  "audiencia": zod.enum(['todos', 'seguidores']),
+  "terminaEm": zod.coerce.date(),
+  "encerrada": zod.boolean(),
+  "totalVotos": zod.int(),
+  "opcoes": zod.array(zod.object({
+  "id": zod.int(),
+  "texto": zod.string(),
+  "votos": zod.int().nullable(),
+  "percentagem": zod.int().nullable()
+})),
+  "meuVoto": zod.int().nullable(),
+  "podeVotar": zod.boolean(),
+  "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
+}),
+  "repetida": zod.boolean()
+})
+
+
+/**
+ * @summary A autora reenvia o convite de um rascunho devolvido (mesmas regras e limites do convite inicial)
+ */
+export const ResendColabInviteParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const ResendColabInviteBody = zod.object({
+  "parceira": zod.string(),
+  "percentagem": zod.int().optional()
+})
+
+export const ResendColabInviteResponse = zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa', 'recusada', 'expirada', 'cancelada', 'terminada']),
+  "papel": zod.enum(['autora', 'parceira']),
+  "percentagemParceira": zod.int(),
+  "convidadoEm": zod.coerce.date(),
+  "expiraEm": zod.coerce.date(),
+  "aceiteEm": zod.coerce.date().nullish(),
+  "terminadaEm": zod.coerce.date().nullish(),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "post": zod.union([zod.object({
+  "id": zod.int(),
+  "legenda": zod.string().nullish(),
+  "tipo": zod.string(),
+  "exclusivo": zod.boolean(),
+  "mais18": zod.boolean().optional(),
+  "estado": zod.enum(['publicado', 'retido', 'rascunho', 'encerrado']),
+  "precoDesbloqueio": zod.number().nullish(),
+  "totalMedia": zod.int(),
+  "miniatura": zod.object({
+  "url": zod.string().optional(),
+  "tipo": zod.string().optional()
+}).nullish()
+}),zod.null()]).optional()
+})
+
+
+/**
  * Sem parâmetros devolve as últimas `limite` mensagens (50 por omissão, máximo 100), por ordem crescente de id. Com `antes=<id>` devolve as `limite` anteriores a essa mensagem (cursor em `proximoCursor`). Com `depois=<id>` (poll da conversa aberta) devolve só as mais novas, por ordem crescente, e uma resposta sem novidades traz apenas `messages`, `page` e `hasMore`. `antes` e `depois` não se combinam (400).
  * @summary Mensagens de uma conversa
  */
@@ -2043,7 +2793,7 @@ export const GetNotificationsQueryParams = zod.object({
 export const GetNotificationsResponse = zod.object({
   "notifications": zod.array(zod.object({
   "id": zod.int(),
-  "tipo": zod.enum(['novo_seguidor', 'like_post', 'comentario', 'mencao', 'nova_subscricao', 'pagamento_recebido']),
+  "tipo": zod.enum(['novo_seguidor', 'like_post', 'comentario', 'mencao', 'nova_subscricao', 'pagamento_recebido', 'colab_convite', 'colab_aceite', 'colab_recusado', 'colab_expirado', 'colab_cancelado', 'colab_terminado', 'colab_venda', 'colab_moderacao']).describe('Nos tipos colab_\*, `postId` é o id da COLABORAÇÃO (abre GET \/colab\/{id}).'),
   "ator": zod.object({
   "id": zod.int(),
   "username": zod.string(),
@@ -2403,7 +3153,36 @@ export const GetDestaqueResponse = zod.object({
   "meuVoto": zod.int().nullable(),
   "podeVotar": zod.boolean(),
   "motivo": zod.union([zod.literal('autor'),zod.literal('seguidores'),zod.literal('encerrada'),zod.literal('ja_votou'),zod.literal(null)]).nullable()
-}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.')
+}).optional().describe('Só existe nos posts que são enquetes. Os votos por opção só vêm a quem já votou, ao autor, ou quando a enquete terminou.'),
+  "colaboracao": zod.object({
+  "id": zod.int(),
+  "estado": zod.enum(['pendente', 'ativa']),
+  "autora": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "parceira": zod.object({
+  "id": zod.int(),
+  "username": zod.string(),
+  "nomeExibicao": zod.string(),
+  "avatarUrl": zod.string().nullish(),
+  "verificado": zod.boolean(),
+  "tipoConta": zod.string().optional(),
+  "estaASeguir": zod.boolean().optional(),
+  "segueVoce": zod.boolean().optional(),
+  "totalSeguidores": zod.int().optional()
+}).optional(),
+  "percentagemParceira": zod.int().optional(),
+  "expiraEm": zod.coerce.date().optional()
+}).optional().describe('Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.'),
+  "estado": zod.string().optional().describe('Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).')
 }))
 })
 
@@ -2633,7 +3412,7 @@ export const GetCreatorTransactionsQueryParams = zod.object({
 export const GetCreatorTransactionsResponse = zod.object({
   "transactions": zod.array(zod.object({
   "id": zod.int(),
-  "tipo": zod.enum(['subscricao', 'ppv', 'gorjeta', 'mensagem_prioritaria']),
+  "tipo": zod.enum(['subscricao', 'ppv', 'gorjeta', 'mensagem_prioritaria', 'colab_venda']),
   "valor": zod.number(),
   "utilizador": zod.object({
   "id": zod.int(),

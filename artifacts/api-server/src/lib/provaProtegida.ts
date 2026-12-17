@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { aoEliminarPost } from "./colab";
 import {
   db, postsTable, storiesTable, commentsTable, liveStreamsTable, postMediaTable, likesTable, messagesTable,
   reportsTable, auditLogTable, usersTable, highlightsTable,
@@ -208,6 +209,7 @@ export async function eliminarPost(o: { postId: number; userId: number; ator: At
       adminId: o.userId, action: o.ator === "admin" ? "post_delete" : "conteudo_eliminado_autor", targetType: "post", targetId: o.postId,
       details: { ...(o.ator === "admin" ? { motivo: o.motivo } : {}), autorId: post.autorId, ficheiros: media.length }, ipAddress: o.ip,
     });
+    await aoEliminarPost(tx, o.postId, o.userId);   // PR 23 (Colab): fecha a colaboração viva (convite pendente → cancelado; ativa → terminada) antes de a publicação desaparecer
     await tx.delete(likesTable).where(and(eq(likesTable.alvoTipo, "post"), eq(likesTable.alvoId, o.postId)));
     await tx.delete(postsTable).where(eq(postsTable.id, o.postId));
     return media.map((m) => m.url);

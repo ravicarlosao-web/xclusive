@@ -1,5 +1,6 @@
 import { db, purchasesTable, subscriptionsTable } from "@workspace/db";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { colabAtivaDoPost } from "./colab";
 
 /**
  * Condição SQL única de "subscrição com acesso" (usada por posts, stories e estatísticas):
@@ -44,7 +45,10 @@ export async function temAcessoExclusivo(
   if (userId === autorId) return true;
   if (!userId) return false;
 
-  if (await temSubscricaoAtiva(userId, autorId)) return true;
+  // PR 23 (Colab): numa publicação em COLABORAÇÃO ativa o acesso pago é SÓ por compra (a subscrição da autora não vale); a parceira tem sempre acesso.
+  const colab = await colabAtivaDoPost(db, postId);
+  if (colab?.parceiraId === userId) return true;
+  if (!colab && await temSubscricaoAtiva(userId, autorId)) return true;
 
   const [ppv] = await db
     .select({ id: purchasesTable.id })

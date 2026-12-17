@@ -26,6 +26,13 @@ import type {
   BoasVindasConfig,
   BoasVindasInput,
   ChangePasswordInput,
+  ColabDetail,
+  ColabItem,
+  ColabItemResult,
+  ColabList,
+  ColabResendInput,
+  ColabSettings,
+  ColabSettingsInput,
   ColecoesResumo,
   Comment,
   CommentInput,
@@ -75,6 +82,7 @@ import type {
   Highlight,
   HighlightInput,
   LegalConfig,
+  ListColabsParams,
   LiveTipInput,
   LiveTipResponse,
   LoginInput,
@@ -105,6 +113,7 @@ import type {
   PriorityMessageSettings,
   PriorityMessageSettingsInput,
   ProfileUpdate,
+  PublishColabDraft200,
   RegisterInput,
   ResetPasswordInput,
   SearchParams,
@@ -121,6 +130,7 @@ import type {
   TipKeyConflict,
   TopupConfig,
   UnreadCount,
+  UpdateMyColabSettings200,
   UserProfile,
   UserSummary,
   VerificacaoEmailPedido,
@@ -5086,6 +5096,742 @@ export function useListPendingPriorityMessages<TData = Awaited<ReturnType<typeof
 
 
 
+
+export const getGetMyColabSettingsUrl = () => {
+
+
+
+
+  return `/api/users/me/colab`
+}
+
+/**
+ * @summary A criadora verificada lê a definição «Receber convites de colaboração»
+ */
+export const getMyColabSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<ColabSettings> => {
+
+  return customFetch<ColabSettings>(getGetMyColabSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyColabSettingsQueryKey = () => {
+    return [
+    `/api/users/me/colab`
+    ] as const;
+    }
+
+
+export const getGetMyColabSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getMyColabSettings>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyColabSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyColabSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyColabSettings>>> = ({ signal }) => getMyColabSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyColabSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyColabSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getMyColabSettings>>>
+export type GetMyColabSettingsQueryError = ErrorType<void>
+
+
+/**
+ * @summary A criadora verificada lê a definição «Receber convites de colaboração»
+ */
+
+export function useGetMyColabSettings<TData = Awaited<ReturnType<typeof getMyColabSettings>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyColabSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyColabSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateMyColabSettingsUrl = () => {
+
+
+
+
+  return `/api/users/me/colab`
+}
+
+/**
+ * @summary Liga ou desliga a receção de convites de colaboração
+ */
+export const updateMyColabSettings = async (colabSettingsInput: ColabSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<UpdateMyColabSettings200> => {
+
+  return customFetch<UpdateMyColabSettings200>(getUpdateMyColabSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(colabSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateMyColabSettingsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMyColabSettings>>, TError,{data: BodyType<ColabSettingsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateMyColabSettings>>, TError,{data: BodyType<ColabSettingsInput>}, TContext> => {
+
+const mutationKey = ['updateMyColabSettings'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateMyColabSettings>>, {data: BodyType<ColabSettingsInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateMyColabSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateMyColabSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updateMyColabSettings>>>
+    export type UpdateMyColabSettingsMutationBody = BodyType<ColabSettingsInput>
+    export type UpdateMyColabSettingsMutationError = ErrorType<void>
+
+    /**
+ * @summary Liga ou desliga a receção de convites de colaboração
+ */
+export const useUpdateMyColabSettings = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMyColabSettings>>, TError,{data: BodyType<ColabSettingsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateMyColabSettings>>,
+        TError,
+        {data: BodyType<ColabSettingsInput>},
+        TContext
+      > => {
+      return useMutation(getUpdateMyColabSettingsMutationOptions(options));
+    }
+
+export const getListColabsUrl = (params?: ListColabsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/colab?${stringifiedParams}` : `/api/colab`
+}
+
+/**
+ * @summary As minhas colaborações (convites recebidos, enviados, ativas e rascunhos devolvidos)
+ */
+export const listColabs = async (params?: ListColabsParams, options?: Parameters<typeof customFetch>[1]): Promise<ColabList> => {
+
+  return customFetch<ColabList>(getListColabsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListColabsQueryKey = (params?: ListColabsParams,) => {
+    return [
+    `/api/colab`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListColabsQueryOptions = <TData = Awaited<ReturnType<typeof listColabs>>, TError = ErrorType<void>>(params?: ListColabsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listColabs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListColabsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listColabs>>> = ({ signal }) => listColabs(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listColabs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListColabsQueryResult = NonNullable<Awaited<ReturnType<typeof listColabs>>>
+export type ListColabsQueryError = ErrorType<void>
+
+
+/**
+ * @summary As minhas colaborações (convites recebidos, enviados, ativas e rascunhos devolvidos)
+ */
+
+export function useListColabs<TData = Awaited<ReturnType<typeof listColabs>>, TError = ErrorType<void>>(
+ params?: ListColabsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listColabs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListColabsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetColabUrl = (id: number,) => {
+
+
+
+
+  return `/api/colab/${id}`
+}
+
+/**
+ * @summary Detalhe de uma colaboração; a parceira convidada pré-visualiza o conteúdo antes de aceitar
+ */
+export const getColab = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ColabDetail> => {
+
+  return customFetch<ColabDetail>(getGetColabUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetColabQueryKey = (id: number,) => {
+    return [
+    `/api/colab/${id}`
+    ] as const;
+    }
+
+
+export const getGetColabQueryOptions = <TData = Awaited<ReturnType<typeof getColab>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getColab>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetColabQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getColab>>> = ({ signal }) => getColab(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getColab>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetColabQueryResult = NonNullable<Awaited<ReturnType<typeof getColab>>>
+export type GetColabQueryError = ErrorType<void>
+
+
+/**
+ * @summary Detalhe de uma colaboração; a parceira convidada pré-visualiza o conteúdo antes de aceitar
+ */
+
+export function useGetColab<TData = Awaited<ReturnType<typeof getColab>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getColab>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetColabQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcceptColabUrl = (id: number,) => {
+
+
+
+
+  return `/api/colab/${id}/aceitar`
+}
+
+/**
+ * @summary A parceira convidada aceita (atómico; repetir devolve a mesma colaboração com repetida=true)
+ */
+export const acceptColab = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ColabItemResult> => {
+
+  return customFetch<ColabItemResult>(getAcceptColabUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAcceptColabMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acceptColab>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acceptColab'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acceptColab>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acceptColab(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcceptColabMutationResult = NonNullable<Awaited<ReturnType<typeof acceptColab>>>
+
+    export type AcceptColabMutationError = ErrorType<void>
+
+    /**
+ * @summary A parceira convidada aceita (atómico; repetir devolve a mesma colaboração com repetida=true)
+ */
+export const useAcceptColab = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acceptColab>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcceptColabMutationOptions(options));
+    }
+
+export const getDeclineColabUrl = (id: number,) => {
+
+
+
+
+  return `/api/colab/${id}/recusar`
+}
+
+/**
+ * @summary A parceira convidada recusa (a publicação volta à autora como rascunho)
+ */
+export const declineColab = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ColabItemResult> => {
+
+  return customFetch<ColabItemResult>(getDeclineColabUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeclineColabMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof declineColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof declineColab>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['declineColab'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof declineColab>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  declineColab(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeclineColabMutationResult = NonNullable<Awaited<ReturnType<typeof declineColab>>>
+
+    export type DeclineColabMutationError = ErrorType<void>
+
+    /**
+ * @summary A parceira convidada recusa (a publicação volta à autora como rascunho)
+ */
+export const useDeclineColab = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof declineColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof declineColab>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeclineColabMutationOptions(options));
+    }
+
+export const getCancelColabUrl = (id: number,) => {
+
+
+
+
+  return `/api/colab/${id}/cancelar`
+}
+
+/**
+ * @summary A autora cancela o convite antes da aceitação (a publicação volta a rascunho)
+ */
+export const cancelColab = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ColabItemResult> => {
+
+  return customFetch<ColabItemResult>(getCancelColabUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelColabMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelColab>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['cancelColab'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelColab>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelColab(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelColabMutationResult = NonNullable<Awaited<ReturnType<typeof cancelColab>>>
+
+    export type CancelColabMutationError = ErrorType<void>
+
+    /**
+ * @summary A autora cancela o convite antes da aceitação (a publicação volta a rascunho)
+ */
+export const useCancelColab = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelColab>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCancelColabMutationOptions(options));
+    }
+
+export const getEndColabUrl = (id: number,) => {
+
+
+
+
+  return `/api/colab/${id}/terminar`
+}
+
+/**
+ * @summary Qualquer das duas termina a colaboração ativa (a publicação sai dos dois perfis; o que já foi recebido fica)
+ */
+export const endColab = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ColabItemResult> => {
+
+  return customFetch<ColabItemResult>(getEndColabUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getEndColabMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof endColab>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['endColab'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof endColab>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  endColab(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EndColabMutationResult = NonNullable<Awaited<ReturnType<typeof endColab>>>
+
+    export type EndColabMutationError = ErrorType<void>
+
+    /**
+ * @summary Qualquer das duas termina a colaboração ativa (a publicação sai dos dois perfis; o que já foi recebido fica)
+ */
+export const useEndColab = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endColab>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof endColab>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getEndColabMutationOptions(options));
+    }
+
+export const getPublishColabDraftUrl = (id: number,) => {
+
+
+
+
+  return `/api/posts/${id}/publicar`
+}
+
+/**
+ * @summary A autora publica sozinha (100% para si) um rascunho devolvido por recusa, expiração ou cancelamento
+ */
+export const publishColabDraft = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<PublishColabDraft200> => {
+
+  return customFetch<PublishColabDraft200>(getPublishColabDraftUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPublishColabDraftMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishColabDraft>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof publishColabDraft>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['publishColabDraft'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof publishColabDraft>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  publishColabDraft(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PublishColabDraftMutationResult = NonNullable<Awaited<ReturnType<typeof publishColabDraft>>>
+
+    export type PublishColabDraftMutationError = ErrorType<void>
+
+    /**
+ * @summary A autora publica sozinha (100% para si) um rascunho devolvido por recusa, expiração ou cancelamento
+ */
+export const usePublishColabDraft = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishColabDraft>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof publishColabDraft>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getPublishColabDraftMutationOptions(options));
+    }
+
+export const getResendColabInviteUrl = (id: number,) => {
+
+
+
+
+  return `/api/posts/${id}/colab`
+}
+
+/**
+ * @summary A autora reenvia o convite de um rascunho devolvido (mesmas regras e limites do convite inicial)
+ */
+export const resendColabInvite = async (id: number,
+    colabResendInput: ColabResendInput, options?: Parameters<typeof customFetch>[1]): Promise<ColabItem> => {
+
+  return customFetch<ColabItem>(getResendColabInviteUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(colabResendInput)
+  }
+);}
+
+
+
+
+
+export const getResendColabInviteMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendColabInvite>>, TError,{id: number;data: BodyType<ColabResendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resendColabInvite>>, TError,{id: number;data: BodyType<ColabResendInput>}, TContext> => {
+
+const mutationKey = ['resendColabInvite'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resendColabInvite>>, {id: number;data: BodyType<ColabResendInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  resendColabInvite(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResendColabInviteMutationResult = NonNullable<Awaited<ReturnType<typeof resendColabInvite>>>
+    export type ResendColabInviteMutationBody = BodyType<ColabResendInput>
+    export type ResendColabInviteMutationError = ErrorType<void>
+
+    /**
+ * @summary A autora reenvia o convite de um rascunho devolvido (mesmas regras e limites do convite inicial)
+ */
+export const useResendColabInvite = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendColabInvite>>, TError,{id: number;data: BodyType<ColabResendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resendColabInvite>>,
+        TError,
+        {id: number;data: BodyType<ColabResendInput>},
+        TContext
+      > => {
+      return useMutation(getResendColabInviteMutationOptions(options));
+    }
 
 export const getGetMessagesUrl = (id: number,
     params?: GetMessagesParams,) => {

@@ -10,6 +10,11 @@ import { commentVisivel } from "./takedown";
 import { lerVisualizador, postVisivelPara } from "./conteudoMais18";
 import { postsComInfracaoAtiva } from "./infracoesMais18";
 import { lerEnquetesEmLote } from "./enquetes";
+import { lerColaboracoesDePosts, postsDoPerfilSql } from "./colab";
+
+/** PR 23: publicações cuja PARCEIRA (colaboração ativa) é alguém que o visualizador segue: aparecem em «Seguindo» e «Para ti» (a mesma linha, nunca duplicada). */
+const postsDeParceiraSeguida = (seguidos: unknown) =>
+  sql`${postsTable.id} IN (SELECT c.post_id FROM colaboracoes c WHERE c.estado = 'ativa' AND c.post_id IS NOT NULL AND c.parceira_id IN (${seguidos}))`;
 
 /**
  * Feed por separadores: Tudo | Seguindo | Para ti | Em alta.
@@ -86,7 +91,7 @@ async function paginaDoFeed(o: { userId: number; filtro: FiltroFeed; limit: numb
 
   if (o.filtro === "seguindo") {
     const rows = await db.select({ p: postsTable, total, c: criadoTxt }).from(postsTable)
-      .where(and(visivel, inArray(postsTable.autorId, seguidos), depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+      .where(and(visivel, or(inArray(postsTable.autorId, seguidos), postsDeParceiraSeguida(seguidos)), depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
     return fim(rows);
   }
 
@@ -108,17 +113,17 @@ async function paginaDoFeed(o: { userId: number; filtro: FiltroFeed; limit: numb
   }
 
   // "Para ti": posts de quem sigo e os que estão em alta (mais recentes primeiro). Sem algoritmo novo.
-  const rows = await base.where(and(visivel, sql`(${postsTable.autorId} IN (${seguidos}) OR ${pontos} > 0)`, depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
+  const rows = await base.where(and(visivel, sql`(${postsTable.autorId} IN (${seguidos}) OR ${postsDeParceiraSeguida(seguidos)} OR ${pontos} > 0)`, depoisDoCursor)).orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(lote).offset(offset);
   return fim(rows);
 }
 
 /** Mesma forma que `formatPost` (routes/posts.ts), calculada em lote para a página inteira. */
-export async function formatarPostsEmLote(posts: Linha[], userId: number) {
+export async function formatarPostsEmLote(posts: Linha[], userId: number, opcoes: { acessoTotal?: ReadonlySet<number> } = {}) {
   if (posts.length === 0) return [];
   const ids = posts.map((p) => p.id);
   const autorIds = [...new Set(posts.map((p) => p.autorId))];
 
-  const [autores, medias, gostos, comentarios, meusGostos, meusGuardados, enquetes] = await Promise.all([
+  const [autores, medias, gostos, comentarios, meusGostos, meusGuardados, enquetes, colaboracoes] = await Promise.all([
     db.select().from(usersTable).where(inArray(usersTable.id, autorIds)),
     db.select().from(postMediaTable).where(inArray(postMediaTable.postId, ids)).orderBy(postMediaTable.ordem),
     db.select({ id: likesTable.alvoId, n: sql<number>`count(*)::int` }).from(likesTable).where(and(eq(likesTable.alvoTipo, "post"), inArray(likesTable.alvoId, ids))).groupBy(likesTable.alvoId),
@@ -127,12 +132,15 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number) {
     db.select({ id: savedPostsTable.postId }).from(savedPostsTable).where(and(eq(savedPostsTable.utilizadorId, userId), inArray(savedPostsTable.postId, ids))),
     // Enquetes (posts de texto): no máximo 2 consultas, em paralelo; a 0 se a página não tiver posts de texto.
     lerEnquetesEmLote(posts, userId),
+    // PR 23: informação da colaboração (uma consulta para a página; vazia quando não há colaborações ativas).
+    lerColaboracoesDePosts(ids, userId),
   ]);
 
   // Conteúdo exclusivo: acesso do próprio autor, por subscrição com acesso ou por compra PPV (uma consulta cada, em lote).
   const exclusivos = posts.filter((p) => p.exclusivo && p.autorId !== userId);
   const comSubscricao = new Set<number>();
   const comCompra = new Set<string>();
+  const comoParceira = new Set<number>();
   if (exclusivos.length > 0) {
     const subs = await db.select({ criadorId: subscriptionsTable.criadorId }).from(subscriptionsTable)
       .where(and(eq(subscriptionsTable.subscriitorId, userId), inArray(subscriptionsTable.criadorId, [...new Set(exclusivos.map((p) => p.autorId))]), subscricaoComAcesso()));
@@ -140,6 +148,8 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number) {
     const compras = await db.select({ conteudoId: purchasesTable.conteudoId, vendedorId: purchasesTable.vendedorId }).from(purchasesTable)
       .where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv"), inArray(purchasesTable.conteudoId, exclusivos.map((p) => p.id))));
     for (const c of compras) if (c.conteudoId !== null) comCompra.add(`${c.vendedorId}:${c.conteudoId}`);
+    // PR 23: a parceira de uma colaboração ativa tem acesso à publicação que partilha.
+    for (const e of exclusivos) { const col = colaboracoes.get(e.id); if (col && (col["parceira"] as { id: number }).id === userId) comoParceira.add(e.id); }
   }
 
   // Infração +18 ativa: só importa nos posts da própria pessoa (esconde "Tirar +18").
@@ -156,7 +166,7 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number) {
 
   return posts.map((post) => {
     const user = autorPor.get(post.autorId);
-    const acesso = !post.exclusivo || post.autorId === userId || comSubscricao.has(post.autorId) || comCompra.has(`${post.autorId}:${post.id}`);
+    const acesso = !post.exclusivo || post.autorId === userId || (comSubscricao.has(post.autorId) && !colaboracoes.has(post.id)) || comCompra.has(`${post.autorId}:${post.id}`) || comoParceira.has(post.id) || !!opcoes.acessoTotal?.has(post.id);
     const media = mediaPor.get(post.id) ?? [];
     const mediaSegura = acesso
       ? media.map((m) => ({ id: m.id, url: resolveMediaUrl(m.url), tipo: m.tipo, ordem: m.ordem }))
@@ -183,6 +193,7 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number) {
       guardado: guardados.has(post.id),
       criadoEm: post.criadoEm.toISOString(),
       ...(enquetes.has(post.id) ? { enquete: enquetes.get(post.id) } : {}),
+      ...(colaboracoes.has(post.id) ? { colaboracao: colaboracoes.get(post.id) } : {}),
     };
   });
 }
@@ -207,7 +218,7 @@ export async function lerPostsDoAutor(o: { viewerId: number; autorId: number; pa
   const visualizador = await lerVisualizador(o.viewerId);
   const total = sql<number>`count(*) over()::int`;
   const rows = await db.select({ p: postsTable, total }).from(postsTable)
-    .where(and(eq(postsTable.autorId, o.autorId), postVisivelPara(visualizador)))
+    .where(and(postsDoPerfilSql(o.autorId), postVisivelPara(visualizador)))
     .orderBy(desc(postsTable.criadoEm), desc(postsTable.id)).limit(o.limit).offset(offset);
   const posts = await formatarPostsEmLote(rows.map((r) => r.p), o.viewerId);
   // Fora do fim da lista a janela vem vazia e o `count(*) over()` não existe: o total só é exato dentro do intervalo.
@@ -216,6 +227,6 @@ export async function lerPostsDoAutor(o: { viewerId: number; autorId: number; pa
 }
 
 async function totalDoAutor(_viewerId: number, autorId: number, visualizador: Awaited<ReturnType<typeof lerVisualizador>>): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(postsTable).where(and(eq(postsTable.autorId, autorId), postVisivelPara(visualizador)));
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(postsTable).where(and(postsDoPerfilSql(autorId), postVisivelPara(visualizador)));
   return r?.n ?? 0;
 }

@@ -20,6 +20,7 @@ tags:
   - name: creator
   - name: wallet
   - name: colecoes
+  - name: colab
 
 paths:
   /healthz:
@@ -1605,6 +1606,268 @@ paths:
         "403":
           description: Funcionalidade desligada ou conta que não é criadora verificada
 
+  # COLAB (PR 23): desligado por defeito (platform_settings.colab_ativo); com o interruptor desligado TODAS respondem 403 funcionalidade_desligada
+  /users/me/colab:
+    get:
+      operationId: getMyColabSettings
+      tags: [colab]
+      summary: A criadora verificada lê a definição «Receber convites de colaboração»
+      responses:
+        "200":
+          description: Definição e limites
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabSettings"
+        "403":
+          description: Funcionalidade desligada (funcionalidade_desligada) ou conta que não é criadora verificada (so_criadoras_verificadas)
+    put:
+      operationId: updateMyColabSettings
+      tags: [colab]
+      summary: Liga ou desliga a receção de convites de colaboração
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColabSettingsInput"
+      responses:
+        "200":
+          description: Definição guardada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [aceitaConvites]
+                properties:
+                  aceitaConvites:
+                    type: boolean
+        "403":
+          description: Funcionalidade desligada ou conta que não é criadora verificada
+
+  /colab:
+    get:
+      operationId: listColabs
+      tags: [colab]
+      summary: As minhas colaborações (convites recebidos, enviados, ativas e rascunhos devolvidos)
+      parameters:
+        - name: papel
+          in: query
+          schema:
+            type: string
+            enum: [autora, parceira, todas]
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [pendente, ativa, recusada, expirada, cancelada, terminada]
+        - name: limite
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Colaborações (mais recentes primeiro, máximo 50)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabList"
+        "403":
+          description: Funcionalidade desligada
+
+  /colab/{id}:
+    get:
+      operationId: getColab
+      tags: [colab]
+      summary: Detalhe de uma colaboração; a parceira convidada pré-visualiza o conteúdo antes de aceitar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Colaboração com a pré-visualização (`postCompleto`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabDetail"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Não existe ou não é uma das duas criadoras
+
+  /colab/{id}/aceitar:
+    post:
+      operationId: acceptColab
+      tags: [colab]
+      summary: A parceira convidada aceita (atómico; repetir devolve a mesma colaboração com repetida=true)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Colaboração ativa; a publicação já está nos dois perfis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabItemResult"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Convite inexistente ou de outra criadora (convite_nao_encontrado)
+        "409":
+          description: Convite já não disponível (convite_indisponivel)
+        "410":
+          description: Convite expirado (convite_expirado)
+
+  /colab/{id}/recusar:
+    post:
+      operationId: declineColab
+      tags: [colab]
+      summary: A parceira convidada recusa (a publicação volta à autora como rascunho)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Convite recusado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabItemResult"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Convite inexistente ou de outra criadora
+        "409":
+          description: Convite já não disponível
+        "410":
+          description: Convite expirado
+
+  /colab/{id}/cancelar:
+    post:
+      operationId: cancelColab
+      tags: [colab]
+      summary: A autora cancela o convite antes da aceitação (a publicação volta a rascunho)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Convite cancelado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabItemResult"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Convite inexistente ou de outra criadora
+        "409":
+          description: Já aceite (ja_aceite) ou já não pendente
+        "410":
+          description: Convite expirado
+
+  /colab/{id}/terminar:
+    post:
+      operationId: endColab
+      tags: [colab]
+      summary: Qualquer das duas termina a colaboração ativa (a publicação sai dos dois perfis; o que já foi recebido fica)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Colaboração terminada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabItemResult"
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Colaboração inexistente ou de outras criadoras
+        "409":
+          description: A colaboração não está ativa (colab_nao_ativa)
+
+  /posts/{id}/publicar:
+    post:
+      operationId: publishColabDraft
+      tags: [colab]
+      summary: A autora publica sozinha (100% para si) um rascunho devolvido por recusa, expiração ou cancelamento
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Publicação publicada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [post, repetida]
+                properties:
+                  post:
+                    $ref: "#/components/schemas/Post"
+                  repetida:
+                    type: boolean
+        "403":
+          description: Funcionalidade desligada ou conta sem verificação
+        "404":
+          description: Não existe ou é de outra criadora
+        "409":
+          description: Não é um rascunho (nao_e_rascunho) ou tem um convite em curso (convite_em_curso)
+
+  /posts/{id}/colab:
+    post:
+      operationId: resendColabInvite
+      tags: [colab]
+      summary: A autora reenvia o convite de um rascunho devolvido (mesmas regras e limites do convite inicial)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColabResendInput"
+      responses:
+        "201":
+          description: Novo convite pendente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColabItem"
+        "400":
+          description: percentagem_invalida, tipo_acesso_invalido ou propria_conta
+        "403":
+          description: Funcionalidade desligada
+        "404":
+          description: Publicação inexistente ou parceira indisponível (parceira_indisponivel)
+        "409":
+          description: nao_e_rascunho, limite_convites, convite_pendente_par ou convites_desligados
+
   /conversations/{id}/messages:
     get:
       operationId: getMessages
@@ -2893,6 +3156,32 @@ components:
           format: date-time
         enquete:
           $ref: "#/components/schemas/Enquete"
+        colaboracao:
+          $ref: "#/components/schemas/PostColaboracao"
+        estado:
+          type: string
+          description: Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`).
+
+    PostColaboracao:
+      type: object
+      description: >-
+        Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.
+      required: [id, estado]
+      properties:
+        id:
+          type: integer
+        estado:
+          type: string
+          enum: [pendente, ativa]
+        autora:
+          $ref: "#/components/schemas/UserSummary"
+        parceira:
+          $ref: "#/components/schemas/UserSummary"
+        percentagemParceira:
+          type: integer
+        expiraEm:
+          type: string
+          format: date-time
 
     VotoEnqueteInput:
       type: object
@@ -2986,6 +3275,19 @@ components:
         mais18:
           type: boolean
           description: Marcação +18 feita pela criadora (Sim = true, Não = false). Obrigatória quando o post tem media (sem ela, 400); num post só de texto pode ser omitida e fica false. Se vier e não for boolean, 400.
+        colab:
+          type: object
+          description: >-
+            PR 23 (Colab): convida outra criadora verificada a dividir esta publicação. A publicação fica RETIDA (ninguém a vê) até a parceira aceitar. Só com o
+            interruptor global colab_ativo ligado (403 funcionalidade_desligada). Só publicações gratuitas ou de desbloqueio pago (codigo tipo_acesso_invalido).
+          required: [parceira]
+          properties:
+            parceira:
+              type: string
+              description: Username da criadora convidada.
+            percentagem:
+              type: integer
+              description: Percentagem da PARCEIRA sobre o líquido, de 10 a 90 em passos de 5 (50 por omissão); fica fixa quando ela aceita.
         enquete:
           type: object
           description: Cria uma enquete (post de texto, gratuito e sem ficheiros; a legenda é a pergunta; mais18 fica false).
@@ -3435,6 +3737,138 @@ components:
           minLength: 16
           maxLength: 64
 
+    ColabSettings:
+      type: object
+      required: [aceitaConvites, limites]
+      properties:
+        aceitaConvites:
+          type: boolean
+        limites:
+          type: object
+          required: [percentagemMin, percentagemMax, passo, omissao, validadeDias]
+          properties:
+            percentagemMin:
+              type: integer
+            percentagemMax:
+              type: integer
+            passo:
+              type: integer
+            omissao:
+              type: integer
+            validadeDias:
+              type: integer
+
+    ColabSettingsInput:
+      type: object
+      required: [aceitaConvites]
+      properties:
+        aceitaConvites:
+          type: boolean
+
+    ColabResendInput:
+      type: object
+      required: [parceira]
+      properties:
+        parceira:
+          type: string
+        percentagem:
+          type: integer
+
+    ColabPostResumo:
+      type: object
+      required: [id, tipo, exclusivo, estado, totalMedia]
+      properties:
+        id:
+          type: integer
+        legenda:
+          type: ["string", "null"]
+        tipo:
+          type: string
+        exclusivo:
+          type: boolean
+        mais18:
+          type: boolean
+        estado:
+          type: string
+          enum: [publicado, retido, rascunho, encerrado]
+        precoDesbloqueio:
+          type: ["number", "null"]
+        totalMedia:
+          type: integer
+        miniatura:
+          type: ["object", "null"]
+          properties:
+            url:
+              type: string
+            tipo:
+              type: string
+
+    ColabItem:
+      type: object
+      required: [id, estado, papel, percentagemParceira, convidadoEm, expiraEm]
+      properties:
+        id:
+          type: integer
+        estado:
+          type: string
+          enum: [pendente, ativa, recusada, expirada, cancelada, terminada]
+        papel:
+          type: string
+          enum: [autora, parceira]
+        percentagemParceira:
+          type: integer
+        convidadoEm:
+          type: string
+          format: date-time
+        expiraEm:
+          type: string
+          format: date-time
+        aceiteEm:
+          type: ["string", "null"]
+          format: date-time
+        terminadaEm:
+          type: ["string", "null"]
+          format: date-time
+        autora:
+          $ref: "#/components/schemas/UserSummary"
+        parceira:
+          $ref: "#/components/schemas/UserSummary"
+        post:
+          oneOf:
+            - $ref: "#/components/schemas/ColabPostResumo"
+            - type: "null"
+
+    ColabItemResult:
+      allOf:
+        - $ref: "#/components/schemas/ColabItem"
+        - type: object
+          properties:
+            repetida:
+              type: boolean
+
+    ColabDetail:
+      allOf:
+        - $ref: "#/components/schemas/ColabItem"
+        - type: object
+          required: [previa]
+          properties:
+            previa:
+              type: boolean
+              description: true enquanto o convite está pendente (a parceira ainda não aceitou).
+            postCompleto:
+              oneOf:
+                - $ref: "#/components/schemas/Post"
+                - type: "null"
+
+    ColabList:
+      type: object
+      required: [colaboracoes]
+      properties:
+        colaboracoes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ColabItem"
+
     PriorityMessageSettings:
       type: object
       required: [ativo, preco, minimo, maximo, textoMax]
@@ -3617,7 +4051,8 @@ components:
           type: integer
         tipo:
           type: string
-          enum: [novo_seguidor, like_post, comentario, mencao, nova_subscricao, pagamento_recebido]
+          enum: [novo_seguidor, like_post, comentario, mencao, nova_subscricao, pagamento_recebido, colab_convite, colab_aceite, colab_recusado, colab_expirado, colab_cancelado, colab_terminado, colab_venda, colab_moderacao]
+          description: Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}).
         ator:
           $ref: "#/components/schemas/UserSummary"
         lida:
@@ -3965,7 +4400,7 @@ components:
           type: integer
         tipo:
           type: string
-          enum: [subscricao, ppv, gorjeta, mensagem_prioritaria]
+          enum: [subscricao, ppv, gorjeta, mensagem_prioritaria, colab_venda]
         valor:
           type: number
         utilizador:

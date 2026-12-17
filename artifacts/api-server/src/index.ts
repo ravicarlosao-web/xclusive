@@ -17,6 +17,7 @@ import { avisoConfigKursipay } from "./lib/kursipay";
 import { avisoConfigSellorapay } from "./lib/sellorapay";
 import { iniciarVarredorPagamentos } from "./lib/pagamentos/varredor";
 import { iniciarVarredorKursipay } from "./lib/kursipayVarredor";
+import { iniciarVarredorColab } from "./lib/colab";
 import { garantirAmbienteArranque } from "./lib/ambienteArranque";
 import { verificarLimitesAuthArranque } from "./lib/limitesAuth";
 
@@ -95,6 +96,8 @@ startBoasVindasJob();
 iniciarVarredorPagamentos();
 // Varredor da kursiPay (PR 12): resolve os pedidos «em verificação», apanha o pagamento tardio e fecha localmente os pendentes antigos; sem kursiPay configurada não faz nada.
 iniciarVarredorKursipay();
+// Varredor dos convites de colaboração vencidos (PR 23): devolve a publicação à autora como rascunho; corre mesmo com a funcionalidade desligada (não deixa convites presos).
+iniciarVarredorColab();
 
 // Aumentar os limites de tempo do servidor Node.js para suportar uploads de ficheiros até 500MB (40 minutos / 2400s):
 server.requestTimeout = 40 * 60 * 1000; // 2.400.000 ms (alinhado com o Nginx a 2400s)

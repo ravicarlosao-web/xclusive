@@ -3,7 +3,8 @@ import {
   db, usersTable, purchasesTable, topupRequestsTable, ajustesSaldoTable,
   withdrawalRequestsTable, creatorPayoutAccountsTable, platformSettingsTable, auditLogTable,
 } from "@workspace/db";
-import { eq, desc, and, sql, inArray } from "drizzle-orm";
+import { eq, desc, and, sql, inArray, isNotNull } from "drizzle-orm";
+import { valorPagoSql } from "../lib/colab";
 import type { InferSelectModel } from "drizzle-orm";
 import { z } from "zod/v4";
 import { lerConfigTopup, formatarNib, MSG_METODO_INDISPONIVEL } from "../lib/topupConfig.js";
@@ -64,12 +65,13 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       .select({
         id: purchasesTable.id,
         tipo: purchasesTable.tipo,
-        valor: purchasesTable.valor,
+        valor: valorPagoSql(),   // PR 23: numa venda de colaboração, o que o comprador pagou (as duas linhas)
         descricao: purchasesTable.descricao,
         criadoEm: purchasesTable.criadoEm,
       })
       .from(purchasesTable)
-      .where(eq(purchasesTable.compradorId, userId))
+      // PR 23: a linha da PARCEIRA de uma venda em colaboração é a parte dela (mesmo comprador): o comprador vê UM só débito, o que pagou.
+      .where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.colabParceira, false)))
       .orderBy(desc(purchasesTable.criadoEm))
       .limit(limit + offset);
 
@@ -78,6 +80,14 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       .select({ id: purchasesTable.id, valor: purchasesTable.valor, comissao: purchasesTable.comissao, criadoEm: purchasesTable.criadoEm })
       .from(purchasesTable)
       .where(and(eq(purchasesTable.vendedorId, userId), eq(purchasesTable.tipo, "mensagem_prioritaria")))
+      .orderBy(desc(purchasesTable.criadoEm))
+      .limit(limit + offset);
+
+    // PR 23: vendas numa colaboração (desbloqueios e gorjetas): cada uma das duas criadoras vê a SUA parte líquida como crédito, com rótulo próprio.
+    const vendasColab = await db
+      .select({ id: purchasesTable.id, valor: purchasesTable.valor, comissao: purchasesTable.comissao, criadoEm: purchasesTable.criadoEm })
+      .from(purchasesTable)
+      .where(and(eq(purchasesTable.vendedorId, userId), isNotNull(purchasesTable.colabId)))
       .orderBy(desc(purchasesTable.criadoEm))
       .limit(limit + offset);
 
@@ -145,7 +155,16 @@ router.get("/wallet/transactions", requireAuth, async (req: AuthRequest, res): P
       credit: true,
     }));
 
-    const all = [...purchaseTxs, ...topupTxs, ...ajusteTxs, ...prioritariaTxs]
+    const colabTxs = vendasColab.map((p) => ({
+      id: `c-${p.id}`,
+      tipo: "colab_venda" as const,
+      amount: Math.round((parseFloat(p.valor as string) - parseFloat(p.comissao as string)) * 100) / 100,
+      descricao: "Venda numa colaboração",
+      criadoEm: p.criadoEm.toISOString(),
+      credit: true,
+    }));
+
+    const all = [...purchaseTxs, ...topupTxs, ...ajusteTxs, ...prioritariaTxs, ...colabTxs]
       .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime())
       .slice(offset, offset + limit);
 

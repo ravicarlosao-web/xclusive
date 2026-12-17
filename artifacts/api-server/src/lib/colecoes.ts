@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { valorPagoSql } from "./colab";
 import { db, usersTable, userBlocksTable, subscriptionsTable, subscriptionPlansTable, purchasesTable, postsTable } from "@workspace/db";
 import { lerVisualizador, postVisivelPara } from "./conteudoMais18";
 import { formatarPostsEmLote } from "./feed";
@@ -89,9 +90,9 @@ export async function minhasAssinaturas(userId: number, filtro: FiltroAssinatura
 }
 
 export async function meuComprado(userId: number, cursor: number | null) {
-  const compras = await db.select({ id: purchasesTable.id, vendedorId: purchasesTable.vendedorId, conteudoId: purchasesTable.conteudoId, valor: purchasesTable.valor, criadoEm: purchasesTable.criadoEm })
+  const compras = await db.select({ id: purchasesTable.id, vendedorId: purchasesTable.vendedorId, conteudoId: purchasesTable.conteudoId, valor: valorPagoSql(), criadoEm: purchasesTable.criadoEm })
     .from(purchasesTable)
-    .where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv"), cursor === null ? undefined : lt(purchasesTable.id, cursor)))
+    .where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv"), eq(purchasesTable.colabParceira, false), cursor === null ? undefined : lt(purchasesTable.id, cursor)))
     .orderBy(desc(purchasesTable.id)).limit(COLECOES.PAGINA + 1);
   const pagina = compras.slice(0, COLECOES.PAGINA);
   const proximoCursor = compras.length > COLECOES.PAGINA ? pagina[pagina.length - 1].id : null;
@@ -125,7 +126,7 @@ export async function resumoColecoes(userId: number) {
   const a = await minhasAssinaturas(userId, "todos", null);
   const c = await meuComprado(userId, null);
   const avatares = (urls: Array<string | null | undefined>): string[] => [...new Set(urls.filter((u): u is string => !!u))].slice(0, 3);
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(purchasesTable).where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv")));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(purchasesTable).where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv"), eq(purchasesTable.colabParceira, false)));
   return {
     assinaturas: { total: a.contagens.todos, avatares: avatares(a.itens.filter((i) => i.disponivel).map((i) => i.criadora?.avatarUrl)) },
     comprado: { total: n, avatares: avatares(c.itens.filter((i) => i.disponivel).map((i) => i.criadora?.avatarUrl)) },

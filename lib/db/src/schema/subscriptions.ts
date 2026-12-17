@@ -1,6 +1,7 @@
-import { pgTable, serial, integer, text, boolean, timestamp, numeric, pgEnum, index, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, boolean, timestamp, numeric, pgEnum, index, uniqueIndex, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
+import { colaboracoesTable } from "./colab";
 
 export const subscriptionEstadoEnum = pgEnum("subscription_estado", ["ativa", "cancelada", "expirada"]);
 export const purchaseTipoEnum = pgEnum("purchase_tipo", ["subscricao", "ppv", "gorjeta", "bilhete_live", "mensagem_prioritaria"]);
@@ -59,10 +60,19 @@ export const purchasesTable = pgTable("purchases", {
   chaveIdempotencia: varchar("chave_idempotencia", { length: 64 }),
   /** SHA-256 do pedido que gravou a chave (tipo da gorjeta, alvo, valor, mensagem): a mesma chave com outro pedido é um conflito (409). */
   pedidoHash: varchar("pedido_hash", { length: 64 }),
+  /** PR 23 (Colab): a colaboração a que esta venda pertence (as duas linhas da venda, a da autora e a da parceira). NULL nas vendas normais. */
+  colabId: integer("colab_id").references(() => colaboracoesTable.id, { onDelete: "set null" }),
+  /** PR 23: true na linha da PARCEIRA (a parte dela, mesmo comprador). Nunca aparece como compra do comprador (carteira e «Comprado» ignoram-na). */
+  colabParceira: boolean("colab_parceira").notNull().default(false),
+  /** PR 23: na linha da PARCEIRA, o id da linha da AUTORA da mesma venda (o comprador paga o total = a soma das duas; a carteira dele mostra um só débito). NULL nas restantes. */
+  colabOrigemId: integer("colab_origem_id").references((): AnyPgColumn => purchasesTable.id, { onDelete: "set null" }),
 }, (t) => [
   // Suporta GET /users/:username/gorjetas com ORDER BY criado_em DESC e LIMIT/OFFSET
   index("purchases_vendedor_tipo_criado_em_idx").on(t.vendedorId, t.tipo, t.criadoEm),
   // A chave é do comprador: a mesma chave em contas diferentes é permitida
+  // PR 23: as vendas de uma colaboração (as duas linhas de cada venda)
+  index("purchases_colab_idx").on(t.colabId).where(sql`${t.colabId} IS NOT NULL`),
+  index("purchases_colab_origem_idx").on(t.colabOrigemId).where(sql`${t.colabOrigemId} IS NOT NULL`),
   uniqueIndex("purchases_comprador_chave_uq").on(t.compradorId, t.chaveIdempotencia).where(sql`${t.chaveIdempotencia} IS NOT NULL`),
 ]);
 

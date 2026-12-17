@@ -614,6 +614,26 @@ export interface Enquete {
   motivo: EnqueteMotivo;
 }
 
+export type PostColaboracaoEstado = typeof PostColaboracaoEstado[keyof typeof PostColaboracaoEstado];
+
+
+export const PostColaboracaoEstado = {
+  pendente: 'pendente',
+  ativa: 'ativa',
+} as const;
+
+/**
+ * Presente só nas publicações com colaboração (ativa nas leituras; pendente na resposta à criação, só para a autora). Mostra as duas criadoras; a percentagem só a veem as duas.
+ */
+export interface PostColaboracao {
+  id: number;
+  estado: PostColaboracaoEstado;
+  autora?: UserSummary;
+  parceira?: UserSummary;
+  percentagemParceira?: number;
+  expiraEm?: string;
+}
+
 export interface Post {
   id: number;
   autor: UserSummary;
@@ -637,6 +657,9 @@ export interface Post {
   guardado: boolean;
   criadoEm: string;
   enquete?: Enquete;
+  colaboracao?: PostColaboracao;
+  /** Só na resposta à CRIAÇÃO de uma publicação em colaboração (`retido`). */
+  estado?: string;
 }
 
 export interface VotoEnqueteInput {
@@ -664,6 +687,16 @@ export const PostInputMediaItemTipo = {
 export type PostInputMediaItem = {
   url: string;
   tipo: PostInputMediaItemTipo;
+};
+
+/**
+ * PR 23 (Colab): convida outra criadora verificada a dividir esta publicação. A publicação fica RETIDA (ninguém a vê) até a parceira aceitar. Só com o interruptor global colab_ativo ligado (403 funcionalidade_desligada). Só publicações gratuitas ou de desbloqueio pago (codigo tipo_acesso_invalido).
+ */
+export type PostInputColab = {
+  /** Username da criadora convidada. */
+  parceira: string;
+  /** Percentagem da PARCEIRA sobre o líquido, de 10 a 90 em passos de 5 (50 por omissão); fica fixa quando ela aceita. */
+  percentagem?: number;
 };
 
 export type PostInputEnqueteDuracaoDias = typeof PostInputEnqueteDuracaoDias[keyof typeof PostInputEnqueteDuracaoDias];
@@ -706,6 +739,8 @@ export interface PostInput {
   precoDesbloqueio?: number;
   /** Marcação +18 feita pela criadora (Sim = true, Não = false). Obrigatória quando o post tem media (sem ela, 400); num post só de texto pode ser omitida e fica false. Se vier e não for boolean, 400. */
   mais18?: boolean;
+  /** PR 23 (Colab): convida outra criadora verificada a dividir esta publicação. A publicação fica RETIDA (ninguém a vê) até a parceira aceitar. Só com o interruptor global colab_ativo ligado (403 funcionalidade_desligada). Só publicações gratuitas ou de desbloqueio pago (codigo tipo_acesso_invalido). */
+  colab?: PostInputColab;
   /** Cria uma enquete (post de texto, gratuito e sem ficheiros; a legenda é a pergunta; mais18 fica false). */
   enquete?: PostInputEnquete;
 }
@@ -1063,6 +1098,111 @@ export interface GorjetaMensagemInput {
   chave: string;
 }
 
+export type ColabSettingsLimites = {
+  percentagemMin: number;
+  percentagemMax: number;
+  passo: number;
+  omissao: number;
+  validadeDias: number;
+};
+
+export interface ColabSettings {
+  aceitaConvites: boolean;
+  limites: ColabSettingsLimites;
+}
+
+export interface ColabSettingsInput {
+  aceitaConvites: boolean;
+}
+
+export interface ColabResendInput {
+  parceira: string;
+  percentagem?: number;
+}
+
+export type ColabPostResumoEstado = typeof ColabPostResumoEstado[keyof typeof ColabPostResumoEstado];
+
+
+export const ColabPostResumoEstado = {
+  publicado: 'publicado',
+  retido: 'retido',
+  rascunho: 'rascunho',
+  encerrado: 'encerrado',
+} as const;
+
+/**
+ * @nullable
+ */
+export type ColabPostResumoMiniatura = {
+  url?: string;
+  tipo?: string;
+} | null;
+
+export interface ColabPostResumo {
+  id: number;
+  /** @nullable */
+  legenda?: string | null;
+  tipo: string;
+  exclusivo: boolean;
+  mais18?: boolean;
+  estado: ColabPostResumoEstado;
+  /** @nullable */
+  precoDesbloqueio?: number | null;
+  totalMedia: number;
+  /** @nullable */
+  miniatura?: ColabPostResumoMiniatura;
+}
+
+export type ColabItemEstado = typeof ColabItemEstado[keyof typeof ColabItemEstado];
+
+
+export const ColabItemEstado = {
+  pendente: 'pendente',
+  ativa: 'ativa',
+  recusada: 'recusada',
+  expirada: 'expirada',
+  cancelada: 'cancelada',
+  terminada: 'terminada',
+} as const;
+
+export type ColabItemPapel = typeof ColabItemPapel[keyof typeof ColabItemPapel];
+
+
+export const ColabItemPapel = {
+  autora: 'autora',
+  parceira: 'parceira',
+} as const;
+
+export interface ColabItem {
+  id: number;
+  estado: ColabItemEstado;
+  papel: ColabItemPapel;
+  percentagemParceira: number;
+  convidadoEm: string;
+  expiraEm: string;
+  /** @nullable */
+  aceiteEm?: string | null;
+  /** @nullable */
+  terminadaEm?: string | null;
+  autora?: UserSummary;
+  parceira?: UserSummary;
+  post?: ColabPostResumo | null;
+}
+
+export type ColabItemResult = ColabItem & {
+  repetida?: boolean;
+};
+
+export type ColabDetail = ColabItem & ({
+  /** true enquanto o convite está pendente (a parceira ainda não aceitou). */
+  previa: boolean;
+  postCompleto?: Post | null;
+});
+
+export interface ColabList {
+  colaboracoes: ColabItem[];
+}
+
 export interface PriorityMessageSettings {
   ativo: boolean;
   /**
@@ -1181,6 +1321,9 @@ export interface PaginatedMessages {
   proximoCursor?: number | null;
 }
 
+/**
+ * Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}).
+ */
 export type NotificationTipo = typeof NotificationTipo[keyof typeof NotificationTipo];
 
 
@@ -1191,10 +1334,19 @@ export const NotificationTipo = {
   mencao: 'mencao',
   nova_subscricao: 'nova_subscricao',
   pagamento_recebido: 'pagamento_recebido',
+  colab_convite: 'colab_convite',
+  colab_aceite: 'colab_aceite',
+  colab_recusado: 'colab_recusado',
+  colab_expirado: 'colab_expirado',
+  colab_cancelado: 'colab_cancelado',
+  colab_terminado: 'colab_terminado',
+  colab_venda: 'colab_venda',
+  colab_moderacao: 'colab_moderacao',
 } as const;
 
 export interface Notification {
   id: number;
+  /** Nos tipos colab_*, `postId` é o id da COLABORAÇÃO (abre GET /colab/{id}). */
   tipo: NotificationTipo;
   ator?: UserSummary;
   lida: boolean;
@@ -1439,6 +1591,7 @@ export const TransactionTipo = {
   ppv: 'ppv',
   gorjeta: 'gorjeta',
   mensagem_prioritaria: 'mensagem_prioritaria',
+  colab_venda: 'colab_venda',
 } as const;
 
 export interface Transaction {
@@ -1580,6 +1733,42 @@ page?: number;
  * @maximum 50
  */
 limit?: number;
+};
+
+export type UpdateMyColabSettings200 = {
+  aceitaConvites: boolean;
+};
+
+export type ListColabsParams = {
+papel?: ListColabsPapel;
+estado?: ListColabsEstado;
+limite?: number;
+};
+
+export type ListColabsPapel = typeof ListColabsPapel[keyof typeof ListColabsPapel];
+
+
+export const ListColabsPapel = {
+  autora: 'autora',
+  parceira: 'parceira',
+  todas: 'todas',
+} as const;
+
+export type ListColabsEstado = typeof ListColabsEstado[keyof typeof ListColabsEstado];
+
+
+export const ListColabsEstado = {
+  pendente: 'pendente',
+  ativa: 'ativa',
+  recusada: 'recusada',
+  expirada: 'expirada',
+  cancelada: 'cancelada',
+  terminada: 'terminada',
+} as const;
+
+export type PublishColabDraft200 = {
+  post: Post;
+  repetida: boolean;
 };
 
 export type GetMessagesParams = {
