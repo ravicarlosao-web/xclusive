@@ -24,6 +24,7 @@ import { VerificarEmail } from '@/components/settings/VerificarEmail';
 import { useEmailVerificado } from '@/hooks/useEmailVerificado';
 import { MostrarOnline } from '@/components/settings/MostrarOnline';
 import { QuemPodeEscrever, ContasBloqueadas } from '@/components/mensagens/PrivacidadeMensagens';
+import { MensagensPrioritariasDefinicao } from '@/components/mensagens/MensagensPrioritariasDefinicao';
 import { useTema } from '@/hooks/useTema';
 import { cn } from '@/lib/utils';
 import { Link } from 'wouter';
@@ -249,6 +250,7 @@ export default function Settings() {
             {!isMockMode && user && (
               <div className="space-y-8 pt-4 border-t border-border" data-testid="privacidade-mensagens">
                 {user.tipoConta === 'criador' && <QuemPodeEscrever atual={user.quemPodeEscrever} />}
+                {user.tipoConta === 'criador' && <MensagensPrioritariasDefinicao />}   {/* PR 22: só criadora verificada e com o interruptor global ligado */}
                 {user.tipoConta === 'criador' && <MostrarOnline atual={user.mostrarOnline} />}
                 <ContasBloqueadas />
               </div>

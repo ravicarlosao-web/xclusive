@@ -6,6 +6,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { BloqueioDialog, textoErroServidor } from './bloqueio';
 import { GorjetaCartao } from './GorjetaCartao';
 import { GorjetaDialog } from './GorjetaDialog';
+import { PrioritariaDialog } from './PrioritariaDialog';
+import { EtiquetaPrioritaria } from './EtiquetaPrioritaria';
+import { kzPrior, useOfertaPrioritaria } from '@/lib/mensagensPrioritarias';
 import { ACCEPT_IMAGEM, enviarImagemMensagem, textoErro, validarImagem } from './imagemMensagem';
 import { ImagemBolha } from './ImagemBolha';
 import { MensagemRemovida, OpcoesMensagem } from './OpcoesMensagem';
@@ -73,6 +76,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const abriuDialogoDoMenu = useRef(false);
   const [avisoEnvio, setAvisoEnvio] = useState<string | null>(null);
   const [gorjetaAberta, setGorjetaAberta] = useState(false);
+  const [prioritariaAberta, setPrioritariaAberta] = useState(false);
   // Denúncia de mensagem: id da mensagem em causa + botão que abriu o menu (recebe o foco ao fechar)
   const [denunciarId, setDenunciarId] = useState<number | null>(null);
   const gatilhoDenuncia = useRef<HTMLElement | null>(null);
@@ -192,6 +196,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
   const { data: perfilParceiro } = useGetUserProfile(partner?.username ?? '', {
     query: { queryKey: getGetUserProfileQueryKey(partner?.username ?? ''), enabled: restricao === 'regra' && !!partner },
   });
+
+  // PR 22: mensagem prioritária (paga). Só se pergunta ao servidor quando a conversa está restrita pela regra da criadora; com o interruptor desligado a oferta não existe e nada aparece.
+  const oferta = useOfertaPrioritaria(partner?.username ?? '', restrito && restricao === 'regra' && !!partner && partner.tipoConta === 'criador');
 
   const { mutate: markConversationRead } = useMarkConversationRead({
     mutation: {
@@ -425,19 +432,19 @@ export function ConversaPainel({ convId }: { convId: number }) {
     <section aria-label="Conversa" data-testid="conversa-painel" className="h-full min-w-0 flex flex-col bg-background relative">
       {/* Header */}
       <div data-testid="conversa-cabecalho" className="h-16 border-b border-border flex items-center justify-between px-4 bg-card/80 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-4">
-          <Link href="/mensagens" aria-label="Voltar às conversas" data-testid="conversa-voltar" onClick={(e) => { if (compacto && listaPorBaixo()) { e.preventDefault(); history.back(); } }} className={`${compacto ? '' : 'md:hidden'} -ml-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
+        <div className="flex min-w-0 items-center gap-4">
+          <Link href="/mensagens" aria-label="Voltar às conversas" data-testid="conversa-voltar" onClick={(e) => { if (compacto && listaPorBaixo()) { e.preventDefault(); history.back(); } }} className={`${compacto ? '' : 'md:hidden'} -ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
             <ArrowLeft className="w-6 h-6" aria-hidden="true" />
           </Link>
           {partner ? (
-            <Link href={`/perfil/${partner.username}`} className="flex items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Avatar className="w-10 h-10 border border-border">
+            <Link href={`/perfil/${partner.username}`} className="flex min-h-11 min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Avatar className="h-10 w-10 shrink-0 border border-border">
                 <AvatarImage src={partner.avatarUrl ?? ''} />
                 <AvatarFallback>{(partner.nomeExibicao ?? partner.username ?? '?')[0].toUpperCase()}</AvatarFallback>
               </Avatar>
               <div className="flex min-w-0 flex-col">
                 <span className="truncate font-bold text-sm leading-tight">{partner.nomeExibicao ?? partner.username}</span>
-                <span className="text-xs text-muted-foreground">@{partner.username}</span>
+                <span className="truncate text-xs text-muted-foreground">@{partner.username}</span>
               </div>
             </Link>
           ) : isLoading || conversations === undefined ? (
@@ -449,7 +456,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
             <span className="font-bold text-sm" data-testid="conversa-titulo-generico">Conversa</span>
           )}
         </div>
-        <div className="flex items-center">
+        <div className="flex shrink-0 items-center">
           {partner && !indisponivel && (
             // ENCAIXE-PR-GORJETA: o atalho de gorjeta no cabeçalho/menu da conversa entra aqui (hoje a gorjeta está no campo de escrever).
             <DropdownMenu open={menuAberto} onOpenChange={setMenuAberto}>
@@ -570,6 +577,7 @@ export function ConversaPainel({ convId }: { convId: number }) {
             const comOpcoes = !isMe && !msg.retirada;
             const bolha = (
                 <div className={`group relative flex min-w-0 flex-col ${comOpcoes ? 'max-w-full' : 'max-w-[75%]'} ${isMe ? 'items-end' : 'items-start'}`}>
+                  {msg.prioritaria && !msg.retirada && <EtiquetaPrioritaria valor={msg.prioritaria.valor} estado={msg.prioritaria.estado} minha={isMe} />}
                   {msg.retirada ? (
                     <MensagemRemovida />
                   ) : msg.tipo === 'gorjeta' && msg.gorjeta ? (
@@ -696,6 +704,16 @@ export function ConversaPainel({ convId }: { convId: number }) {
                 Desbloquear
               </button>
             )}
+            {/* PR 22: quem não pode escrever de graça e a criadora tem as mensagens prioritárias ligadas */}
+            {restricao === 'regra' && partner && oferta.oferecer && oferta.preco !== null && (
+              <button type="button" data-testid="conversa-prioritaria-abrir" onClick={() => setPrioritariaAberta(true)}
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center rounded-full border border-primary px-5 text-center text-sm font-bold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto">
+                Enviar mensagem prioritária · {kzPrior(oferta.preco)} Kz
+              </button>
+            )}
+            {restricao === 'regra' && partner && oferta.ativa && oferta.pendente && (
+              <p data-testid="conversa-prioritaria-pendente" className="text-muted-foreground">A tua mensagem prioritária está a aguardar resposta.</p>
+            )}
           </div>
         ) : (
         <div className="flex items-end gap-1 rounded-3xl border border-transparent bg-secondary px-1.5 py-1 focus-within:border-border">
@@ -745,6 +763,9 @@ export function ConversaPainel({ convId }: { convId: number }) {
       {/* Fica montado enquanto aberto: um erro 403/404 (que recarrega o estado e esconde o botão) continua visível no diálogo */}
       {partner && (mostraGorjeta || gorjetaAberta) && (
         <GorjetaDialog aberto={gorjetaAberta} onFechar={() => setGorjetaAberta(false)} convId={convId} criador={{ username: partner.username, nomeExibicao: partner.nomeExibicao }} />
+      )}
+      {partner && oferta.preco !== null && (oferta.oferecer || prioritariaAberta) && (
+        <PrioritariaDialog aberto={prioritariaAberta} onFechar={() => setPrioritariaAberta(false)} username={partner.username} nome={partner.nomeExibicao} preco={oferta.preco} />
       )}
       {partner && dialogoBloqueio && (
         <BloqueioDialog aberto modo={dialogoBloqueio} username={partner.username} onFechar={() => setDialogoBloqueio(null)}

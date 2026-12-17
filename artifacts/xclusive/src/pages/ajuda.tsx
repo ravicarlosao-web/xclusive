@@ -5,7 +5,8 @@ import { RodapeLegal } from '@/components/shared/RodapeLegal';
 import { BlocoContacto } from '@/components/ajuda/BlocoContacto';
 import { useAuth } from '@/contexts/AuthContext';
 import { TEMAS_AJUDA, mailtoAjuda, type TemaAjuda } from '@/lib/ajuda';
-import { normalizar, PERGUNTAS, textoSemLigacoes, type Pergunta } from './ajuda/conteudo';
+import { normalizar, PERGUNTAS, PERGUNTAS_PRIORITARIAS, textoSemLigacoes, type Pergunta } from './ajuda/conteudo';
+import { useFuncionalidadePrioritarias } from '@/lib/mensagensPrioritarias';
 import { cn } from '@/lib/utils';
 
 const DESCRICAO = 'Respostas sobre a tua conta, a verificação de identidade, pagamentos e carteira, subscrições, publicar, mensagens, privacidade e denúncias no Xclusive.';
@@ -64,8 +65,11 @@ export default function Ajuda() {
   }, []);
 
   const palavras = useMemo(() => normalizar(consulta).split(/\s+/).filter(Boolean), [consulta]);
-  const indice = useMemo(() => PERGUNTAS.map((p) => ({ p, texto: normalizar(`${p.pergunta} ${p.resposta.map(textoSemLigacoes).join(' ')}`) })), []);
-  const visiveis = useMemo(() => (palavras.length === 0 ? PERGUNTAS : indice.filter((x) => palavras.every((w) => x.texto.includes(w))).map((x) => x.p)), [palavras, indice]);
+  // PR 22: as respostas das mensagens prioritárias só entram com a funcionalidade ligada na plataforma (desligada: a ajuda é a de sempre)
+  const comPrioritarias = useFuncionalidadePrioritarias();
+  const todas = useMemo(() => (comPrioritarias ? [...PERGUNTAS, ...PERGUNTAS_PRIORITARIAS] : PERGUNTAS), [comPrioritarias]);
+  const indice = useMemo(() => todas.map((p) => ({ p, texto: normalizar(`${p.pergunta} ${p.resposta.map(textoSemLigacoes).join(' ')}`) })), [todas]);
+  const visiveis = useMemo(() => (palavras.length === 0 ? todas : indice.filter((x) => palavras.every((w) => x.texto.includes(w))).map((x) => x.p)), [palavras, indice, todas]);
   const alternar = (id: string) => setAbertos((a) => { const n = new Set(a); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const aPesquisar = palavras.length > 0;
 
@@ -73,7 +77,7 @@ export default function Ajuda() {
     <div className="min-h-[100dvh] bg-background text-foreground" data-testid="ajuda-pagina">
       <header className="border-b border-border/50">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
-          <Link href={isAuthenticated ? '/home' : '/login'} aria-label="Xclusive" className={cn('rounded-md', FOCO)}>
+          <Link href={isAuthenticated ? '/home' : '/login'} aria-label="Xclusive" className={cn('inline-flex min-h-[44px] items-center rounded-md', FOCO)}>
             <img src="/logo.png" alt="Xclusive" className="hidden h-6 w-auto dark:block" />
             <img src="/logo-claro.png" alt="Xclusive" className="h-6 w-auto dark:hidden" />
           </Link>

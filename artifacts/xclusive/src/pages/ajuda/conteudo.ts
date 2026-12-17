@@ -119,6 +119,21 @@ export const PERGUNTAS: Pergunta[] = [
     'Quando a equipa conclui a análise, pode enviar-te uma notificação na app a dizer se tomou medidas ou se, naquele caso, não foi necessária qualquer ação. Analisamos todas as denúncias, mas nem sempre respondemos individualmente. Essa notificação não é garantida nem tem prazo, e não identifica o conteúdo. O autor não é informado de quem denunciou.'] },
 ];
 
+/**
+ * PR 22 — respostas sobre as mensagens prioritárias. FICAM FORA de PERGUNTAS de propósito: só aparecem na Central de Ajuda quando as mensagens prioritárias estão ligadas
+ * na plataforma (interruptor global); desligado, a ajuda é exatamente a de sempre (ver pages/ajuda.tsx).
+ */
+export const PERGUNTAS_PRIORITARIAS: Pergunta[] = [
+  { id: 'prioritarias-fas', tema: 'conversas', pergunta: 'O que são mensagens prioritárias? (para fãs)', resposta: [
+    'Há criadoras que só deixam escrever quem as segue ou subscreve. Quando uma criadora liga as mensagens prioritárias, quem não lhe pode escrever de graça pode pagar para lhe enviar UMA mensagem de texto (até 500 caracteres). Vês «Enviar mensagem prioritária» com o preço no perfil dela e na conversa.',
+    'Pagas o valor ao enviar. O valor não é devolvido, mesmo que a criadora não responda: quem decide responder é a criadora. Enquanto ela não responder não podes enviar outra mensagem prioritária a essa criadora.',
+    'A mensagem aparece na conversa com a etiqueta «Prioritária» e o estado «A aguardar resposta», e depois «Respondida». Quando a criadora responde pela primeira vez, a conversa abre e podes escrever-lhe de graça. O valor sai da tua [Carteira](/carteira).'] },
+  { id: 'prioritarias-criadoras', tema: 'conversas', pergunta: 'O que são mensagens prioritárias? (para criadoras)', resposta: [
+    'Se a tua conta de criadora está verificada, em Definições → Privacidade podes ligar as mensagens prioritárias e escolher o preço (de 50 a 100 000 Kz). Quem não te pode escrever de graça, segundo a regra «Quem pode enviar-te mensagens», pode pagar para te enviar uma mensagem de texto.',
+    'Tu decides se respondes. O valor pago não é devolvido ao fã, mesmo que não respondas. Recebes o valor menos a comissão da plataforma, que vês nas Definições ao escolher o preço, e o valor recebido aparece na [Carteira](/carteira) como «Mensagem prioritária recebida».',
+    'As mensagens prioritárias por responder aparecem primeiro, na secção «Prioritárias» das Mensagens. Quando respondes pela primeira vez, a conversa abre e o fã passa a poder escrever-te de graça.'] },
+];
+
 /** Normaliza para pesquisar: minúsculas e sem acentos. */
 export const normalizar = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export const textoSemLigacoes = (s: string): string => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
