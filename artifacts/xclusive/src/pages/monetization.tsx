@@ -25,6 +25,7 @@ import { AvisoVerificarEmail } from '@/components/settings/AvisoVerificarEmail';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { ColabAtalho } from '@/components/colab/ColabAtalho';
+import { VendasRecentes } from '@/components/monetization/VendasRecentes';
 import { GRUPO_KZ } from '@/lib/formatarKz';
 type Period = '7d' | '30d' | '1y';
 
@@ -504,6 +505,9 @@ export default function Monetization() {
         </Card>
         )}
       </div>
+
+      {/* PR 28: vendas recentes, com a etiqueta nas vendas em colaboração */}
+      {user?.tipoConta === 'criador' && <div className="mb-8"><VendasRecentes /></div>}
 
       {/* Plan Dialogs */}
       <PlanDialog

@@ -1610,6 +1610,13 @@ export interface Transaction {
   utilizador?: UserSummary;
   /** @nullable */
   descricao?: string | null;
+  /**
+     * PR 28 (aditivo, opcional): id da colaboração quando a linha é uma venda numa colaboração (cada venda tem duas linhas, uma por criadora, e cada criadora vê só a dela, com a sua parte). Ausente ou null = venda normal.
+     * @nullable
+     */
+  colabId?: number | null;
+  /** PR 28 (aditivo, opcional): true se a linha é de uma venda numa colaboração; o ecrã mostra a etiqueta «Venda numa colaboração». Não altera valores nem somas. */
+  colab?: boolean;
   criadoEm: string;
 }
 
@@ -1709,6 +1716,10 @@ page?: number;
 export type SearchParams = {
 q: string;
 type?: SearchType;
+/**
+ * PR 28 (aditivo): `true` = pesquisa para convidar uma parceira de colaboração. As contas só devolvem criadoras verificadas que aceitam convites de colaboração (colab_aceita_convites) e nunca a própria conta. Sem o parâmetro, a pesquisa é a de sempre.
+ */
+paraColab?: boolean;
 };
 
 export type SearchType = typeof SearchType[keyof typeof SearchType];

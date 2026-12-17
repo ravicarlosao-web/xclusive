@@ -95,11 +95,11 @@ export function Mais18Opcoes({ atual, onGuardado }: { atual: PreferenciaMais18 |
 
   return (
     <div className="flex flex-col gap-2" data-testid="mais18-opcoes">
-      <Button type="button" size="lg" disabled={aGuardar || atual === 'filtrar'} onClick={() => executar('filtrar')} data-testid="mais18-filtrar">
+      <Button type="button" size="lg" className="h-auto min-h-11 whitespace-normal py-2 text-center" disabled={aGuardar || atual === 'filtrar'} onClick={() => executar('filtrar')} data-testid="mais18-filtrar">
         {aGuardar && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
         Filtrar conteúdo +18 (recomendado){atual === 'filtrar' ? ' — atual' : ''}
       </Button>
-      <Button type="button" variant="outline" disabled={aGuardar || atual === 'ver'} onClick={() => setPasso('confirmar')} data-testid="mais18-ver">
+      <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal py-2 text-center" disabled={aGuardar || atual === 'ver'} onClick={() => setPasso('confirmar')} data-testid="mais18-ver">
         Tenho 18+ e quero ver{atual === 'ver' ? ' — atual' : ''}
       </Button>
     </div>

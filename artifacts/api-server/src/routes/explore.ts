@@ -52,13 +52,16 @@ router.get("/search", requireAuth, async (req: AuthRequest, res): Promise<void> 
   }
 
   const pattern = `%${q.toLowerCase()}%`;
+  // PR 28: `paraColab=true` (assistente de publicação, convite de colaboração) só devolve criadoras que ACEITAM convites (colab_aceita_convites) e nunca a própria conta. Sem o parâmetro nada muda.
+  const paraColab = ["true", "1"].includes(String(req.query.paraColab ?? "").toLowerCase());
 
   let accounts: any[] = [];
   let hashtags: any[] = [];
 
   if (type === "all" || type === "accounts") {
     const users = await db.select().from(usersTable)
-      .where(and(criadoresPublicos(), sql`(lower(${usersTable.username}) like ${pattern} OR lower(${usersTable.nomeExibicao}) like ${pattern})`))   // pesquisa: REGRA ÚNICA
+      .where(and(criadoresPublicos(), sql`(lower(${usersTable.username}) like ${pattern} OR lower(${usersTable.nomeExibicao}) like ${pattern})`,   // pesquisa: REGRA ÚNICA
+        ...(paraColab ? [eq(usersTable.colabAceitaConvites, true), sql`${usersTable.id} <> ${req.userId!}`] : [])))
       .limit(10);
 
     accounts = users.map(u => ({

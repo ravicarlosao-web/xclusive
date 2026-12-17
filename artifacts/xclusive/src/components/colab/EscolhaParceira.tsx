@@ -8,15 +8,14 @@ import { useAuth } from '@/contexts/AuthContext';
 export interface ParceiraEscolhida { id: number; username: string; nomeExibicao: string; avatarUrl: string | null }
 
 /**
- * Procura de criadoras verificadas para convidar. A pesquisa do site só devolve criadoras verificadas e ativas (e nunca a própria conta aqui); se alguma tiver os convites
- * desligados o servidor diz-o ao enviar (LACUNA: a pesquisa não traz essa definição). Mostra a escolhida com «Trocar».
+ * Procura de criadoras verificadas para convidar. A pesquisa do site só devolve criadoras verificadas e ativas (e nunca a própria conta aqui). Mostra a escolhida com «Trocar».
  */
 export function EscolhaParceira({ escolhida, onEscolher, disabled = false }: { escolhida: ParceiraEscolhida | null; onEscolher: (p: ParceiraEscolhida | null) => void; disabled?: boolean }) {
   const { user } = useAuth();
   const [texto, setTexto] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => { const t = setTimeout(() => setQ(texto.trim().replace(/^@/, '')), 300); return () => clearTimeout(t); }, [texto]);
-  const r = useSearch({ q, type: 'accounts' }, { query: { enabled: q.length >= 2 && !escolhida, retry: false, staleTime: 30_000 } as never });
+  const r = useSearch({ q, type: 'accounts', paraColab: true }, { query: { enabled: q.length >= 2 && !escolhida, retry: false, staleTime: 30_000 } as never });
   const contas = (r.data?.accounts ?? []).filter((a) => a.tipoConta === 'criador' && a.verificado && a.username !== user?.username);
 
   if (escolhida) {
@@ -37,7 +36,7 @@ export function EscolhaParceira({ escolhida, onEscolher, disabled = false }: { e
           autoComplete="off" className="min-h-11 rounded-xl bg-secondary/50 pl-9 text-base" />
       </div>
       {q.length >= 2 && r.isLoading && <p className="text-xs text-muted-foreground" role="status">A procurar…</p>}
-      {q.length >= 2 && r.isSuccess && contas.length === 0 && <p className="text-xs text-muted-foreground" data-testid="colab-procura-vazia">Não encontrámos nenhuma criadora verificada com esse nome.</p>}
+      {q.length >= 2 && r.isSuccess && contas.length === 0 && <p className="text-xs text-muted-foreground" data-testid="colab-procura-vazia">Não encontrámos nenhuma criadora verificada que aceite convites de colaboração com esse nome.</p>}
       {contas.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border" data-testid="colab-resultados">
           {contas.map((a) => (

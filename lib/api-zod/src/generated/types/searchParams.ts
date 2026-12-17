@@ -10,4 +10,8 @@ import type { SearchType } from './searchType';
 export type SearchParams = {
 q: string;
 type?: SearchType;
+/**
+ * PR 28 (aditivo): `true` = pesquisa para convidar uma parceira de colaboração. As contas só devolvem criadoras verificadas que aceitam convites de colaboração (colab_aceita_convites) e nunca a própria conta. Sem o parâmetro, a pesquisa é a de sempre.
+ */
+paraColab?: boolean;
 };

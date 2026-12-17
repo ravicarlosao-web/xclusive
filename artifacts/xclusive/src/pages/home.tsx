@@ -375,15 +375,15 @@ export default function Home() {
               )}
             </>
           ) : (
-            <div className="mx-4 my-6 text-center p-12 bg-card border border-border rounded-xl" data-testid="feed-vazio">
+            <div className="mx-4 my-6 text-center p-6 sm:p-12 bg-card border border-border rounded-xl" data-testid="feed-vazio">
               <h3 className="text-xl font-bold mb-2">{vazio.titulo}</h3>
               <p className="text-muted-foreground mb-6">{vazio.texto}</p>
               {vazio.acao === 'explorar' ? (
                 <Link href="/explorar">
-                  <Button variant="outline" className="min-h-[44px]">Explorar criadores</Button>
+                  <Button variant="outline" className="h-auto min-h-[44px] whitespace-normal py-2">Explorar criadores</Button>
                 </Link>
               ) : (
-                <Button variant="outline" className="min-h-[44px]" onClick={() => setFiltro('tudo')} data-testid="feed-vazio-voltar-tudo">Ver tudo</Button>
+                <Button variant="outline" className="h-auto min-h-[44px] whitespace-normal py-2" onClick={() => setFiltro('tudo')} data-testid="feed-vazio-voltar-tudo">Ver tudo</Button>
               )}
             </div>
           )}
