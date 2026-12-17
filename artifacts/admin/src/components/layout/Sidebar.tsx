@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'wouter';
-import { LayoutDashboard, Users, Star, ShieldCheck, Image as ImageIcon, Flag, TrendingUp, Bell, Settings, ClipboardList, PanelLeftClose, PanelLeftOpen, ArrowDownToLine, Percent, ShieldAlert, UserCog, Smartphone, Landmark } from 'lucide-react';
+import { LayoutDashboard, Users, Star, ShieldCheck, Image as ImageIcon, Flag, TrendingUp, Bell, Settings, ClipboardList, PanelLeftClose, PanelLeftOpen, ArrowDownToLine, Percent, ShieldAlert, UserCog, Smartphone, Landmark, Users as UsersColab } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useQuery } from '@tanstack/react-query';
@@ -36,6 +36,7 @@ export function Sidebar({ collapsed, onToggle, isMobile = false }: SidebarProps)
     { href: '/reports', label: 'Denúncias', icon: Flag, badge: kpis?.denunciasPendentes || undefined, urgent: kpis?.denunciasUrgentes || undefined },
     { href: '/menores', label: 'Menores', icon: ShieldAlert },
     { href: '/finance', label: 'Financeiro', icon: TrendingUp },
+    { href: '/colaboracoes', label: 'Colaborações', icon: UsersColab },
     { href: '/commissions', label: 'Comissões', icon: Percent },
     { href: '/topups', label: 'Carregamentos', icon: ArrowDownToLine },
     { href: '/pagamentos', label: 'Pagamentos', icon: Landmark },

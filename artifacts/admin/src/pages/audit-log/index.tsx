@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { adminApi } from '@/lib/api';
 import { DataTable, Column } from '@/components/tables/DataTable';
 import { format } from 'date-fns';
+import { etiquetaAcaoAuditoria } from '@/lib/etiquetas';
 
 export default function AuditLog() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -15,7 +16,7 @@ export default function AuditLog() {
   const logList: any[] = logs?.data ?? logs ?? [];
   const filteredLogs = logList.filter((l: any) => 
     l.adminUsername?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    l.action?.toLowerCase().includes(searchTerm.toLowerCase())
+    l.action?.toLowerCase().includes(searchTerm.toLowerCase()) || (etiquetaAcaoAuditoria(l.action) ?? '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const columns: Column<any>[] = [
@@ -27,7 +28,8 @@ export default function AuditLog() {
     { header: 'Administrador', cell: (item) => (<span className="font-mono text-sm">{item.adminUsername}{item.utilizador ? <span className="block text-xs text-muted-foreground" data-testid={`audit-utilizador-${item.id}`}>utilizador @{item.utilizador}</span> : null}</span>) },
     { 
       header: 'Ação', 
-      cell: (item) => <span className="uppercase text-xs tracking-wider bg-muted px-2 py-1 rounded text-primary">{item.action}</span>
+      // PR 27: as ações das colaborações e das mensagens prioritárias aparecem em português; as restantes ficam como estavam
+      cell: (item) => { const e = etiquetaAcaoAuditoria(item.action); return <span className={`${e ? '' : 'uppercase '}text-xs tracking-wider bg-muted px-2 py-1 rounded text-primary`} data-acao={item.action}>{e ?? item.action}</span>; }
     },
     { header: 'Detalhes', accessorKey: 'details', className: 'text-sm text-muted-foreground' }
   ];

@@ -83,6 +83,8 @@ import { REGISTOS_KEY, registosAbertosDe } from "../lib/registos.js";
 import { lerSeguirOficial, SEGUIR_OFICIAL } from "../lib/seguirOficial.js";
 import { lerConfigBoasVindas, boasVindasLigadas } from "../lib/boasVindas.js";
 import { COMMISSION_KEY, lerTaxaGlobal, taxaValida, taxaComDuasCasas } from "../lib/commission.js";
+import { listarColaboracoes, detalheColaboracao, ESTADOS_COLAB_ADMIN } from "../lib/adminColab.js";
+import { postVisivel } from "../lib/takedown.js";
 
 // ── Audit log helper ─────────────────────────────────────────────────────────
 
@@ -605,8 +607,9 @@ router.get("/admin/dashboard/kpis", async (req, res) => {
         .where(and(eq(usersTable.tipoConta, "criador"), notInArray(usersTable.role, ['admin', 'superadmin']))),
       db.select({ novosHoje: count() }).from(usersTable)
         .where(and(gte(usersTable.criadoEm, hoje), notInArray(usersTable.role, ['admin', 'superadmin']))),
+      // PR 27: só as publicações PUBLICADAS contam (as retidas à espera da parceira, os rascunhos devolvidos e as encerradas não são posts do dia)
       db.select({ postsHoje: count() }).from(postsTable)
-        .where(gte(postsTable.criadoEm, hoje)),
+        .where(and(gte(postsTable.criadoEm, hoje), eq(postsTable.estado, "publicado"))),
       db.select({ denunciasPendentes: count() }).from(reportsTable)
         .where(eq(reportsTable.status, "pendente")),
       db.select({ denunciasUrgentes: count(), urgenteMaisAntigaEm: sql<Date | null>`min(${reportsTable.criadoEm})` }).from(reportsTable)
@@ -664,7 +667,8 @@ router.get("/admin/dashboard/charts", async (req, res) => {
           SUM(valor) FILTER (WHERE tipo = 'subscricao') AS subscricoes,
           SUM(valor) FILTER (WHERE tipo = 'ppv') AS ppv,
           SUM(valor) FILTER (WHERE tipo = 'bilhete_live') AS bilhetes,
-          SUM(valor) FILTER (WHERE tipo = 'mensagem_prioritaria') AS prioritarias
+          SUM(valor) FILTER (WHERE tipo = 'mensagem_prioritaria') AS prioritarias,
+          COUNT(*) FILTER (WHERE tipo = 'mensagem_prioritaria')::int AS "prioritariasN"
         FROM purchases WHERE criado_em >= (NOW() - INTERVAL '30 days')::date GROUP BY 1
       )
       SELECT g::date::text AS data,
@@ -673,7 +677,8 @@ router.get("/admin/dashboard/charts", async (req, res) => {
         COALESCE(compras.subscricoes, 0)::numeric AS subscricoes,
         COALESCE(compras.ppv, 0)::numeric AS ppv,
         COALESCE(compras.bilhetes, 0)::numeric AS bilhetes,
-        COALESCE(compras.prioritarias, 0)::numeric AS prioritarias
+        COALESCE(compras.prioritarias, 0)::numeric AS prioritarias,
+        COALESCE(compras."prioritariasN", 0)::int AS "prioritariasN"
       FROM generate_series((NOW() - INTERVAL '30 days')::date, NOW()::date, INTERVAL '1 day') AS g
       LEFT JOIN novos ON novos.d = g::date
       LEFT JOIN compras ON compras.d = g::date
@@ -686,7 +691,8 @@ router.get("/admin/dashboard/charts", async (req, res) => {
       subscricoes: Number(d.subscricoes),
       ppv: Number(d.ppv),
       bilhetes: Number(d.bilhetes),
-      prioritarias: Number(d.prioritarias),   // PR 21 (campo novo; o painel atual ignora-o)
+      prioritarias: Number(d.prioritarias),   // PR 21: valor (Kz) por dia; PR 27: o painel passa a mostrá-lo
+      prioritariasN: Number(d.prioritariasN),   // PR 27: número de mensagens prioritárias por dia
     }));
 
     // Top 10 criadores por ganhos
@@ -809,6 +815,14 @@ function formatAuditMessage(action: string, admin: string, targetType: string | 
     case "settings_update": return `${admin} actualizou definições da plataforma`;
     case "broadcast_send": return `${admin} enviou comunicado: ${details?.titulo ?? ""}`;
     case "balance_adjustment": return `${admin} ajustou saldo do criador${target}`;
+    // PR 27: ações das colaborações (feitas pelas criadoras; o «admin» aqui é a conta que agiu)
+    case "colab_convite": return `${admin} convidou outra criadora para a colaboração${target}`;
+    case "colab_aceite": return `${admin} aceitou o convite da colaboração${target}`;
+    case "colab_recusa": return `${admin} recusou o convite da colaboração${target}`;
+    case "colab_cancelamento": return `${admin} cancelou o convite da colaboração${target}`;
+    case "colab_expirou": return `O convite da colaboração${target} expirou sem resposta`;
+    case "colab_terminada": return `${admin} terminou a colaboração${target}`;
+    case "colab_venda": return `Venda na colaboração${target}`;
     default: return `${admin} executou ${action}${target}`;
   }
 }
@@ -998,7 +1012,7 @@ router.get("/admin/users/:id", async (req: AdminRequest, res): Promise<void> => 
     if (!user) return void res.status(404).json({ error: "Utilizador não encontrado" });
 
     const [[{ totalPosts }], [{ totalSeguidores }], [{ totalSeguindo }]] = await Promise.all([
-      db.select({ totalPosts: count() }).from(postsTable).where(eq(postsTable.autorId, id)),
+      db.select({ totalPosts: count() }).from(postsTable).where(and(eq(postsTable.autorId, id), eq(postsTable.estado, "publicado"))),   // PR 27: só as publicadas
       db.select({ totalSeguidores: count() }).from(followsTable).where(eq(followsTable.seguidoId, id)),
       db.select({ totalSeguindo: count() }).from(followsTable).where(eq(followsTable.seguidorId, id)),
     ]);
@@ -1723,13 +1737,19 @@ router.get("/admin/users/:id/ajustes-saldo", requireAdmin, async (req: AdminRequ
 
 router.get("/admin/posts", async (req, res) => {
   try {
-    const { page = "1", limit = "10", search } = req.query as Record<string, string>;
+    const { page = "1", limit = "10", search, estado } = req.query as Record<string, string>;
     const pg = paginacaoDe(page, limit, 100); if (!pg) return void res.status(400).json({ error: MSG_PAGINACAO_INVALIDA });
     const pageNum = pg.page, limitNum = pg.limit;
     const offset = (pageNum - 1) * limitNum;
 
     const conditions: any[] = [];
     if (search) conditions.push(ilike(postsTable.legenda, `%${search}%`));
+    // PR 27: ?estado=publicado|retido|rascunho|encerrado (posts.estado) ou «retirado» (retirada pela moderação: retirado_em preenchido, seja qual for o estado)
+    if (estado) {
+      if (estado === "retirado") conditions.push(isNotNull(postsTable.retiradoEm));
+      else if (["publicado", "retido", "rascunho", "encerrado"].includes(estado)) conditions.push(eq(postsTable.estado, estado));
+      else return void res.status(400).json({ error: "Estado inválido." });
+    }
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
     const [rows, [{ total }]] = await Promise.all([
@@ -1743,6 +1763,13 @@ router.get("/admin/posts", async (req, res) => {
         exclusivo: postsTable.exclusivo,
         mais18: postsTable.mais18,
         criadoEm: postsTable.criadoEm,
+        // PR 27: o estado da publicação e se está VISÍVEL para o público (a mesma condição de postVisivel(): publicado, não retirado e autor ativo)
+        estado: postsTable.estado,
+        retiradoEm: postsTable.retiradoEm,
+        autorAtivo: usersTable.ativo,
+        visivel: sql<boolean>`(${postVisivel()})`,
+        colabId: sql<number | null>`(SELECT c.id FROM colaboracoes c WHERE c.post_id = posts.id ORDER BY c.id DESC LIMIT 1)`,
+        colabEstado: sql<string | null>`(SELECT c.estado FROM colaboracoes c WHERE c.post_id = posts.id ORDER BY c.id DESC LIMIT 1)`,
       })
         .from(postsTable)
         .leftJoin(usersTable, eq(postsTable.autorId, usersTable.id))
@@ -2270,7 +2297,8 @@ router.get("/admin/finance/kpis", async (req, res) => {
       }).from(purchasesTable),
       db.select({ receitaMes: sum(purchasesTable.valor) }).from(purchasesTable)
         .where(gte(purchasesTable.criadoEm, inicioMes)),
-      db.select({ totalTransacoes: count() }).from(purchasesTable),
+      // PR 27: o que conta é o nº de PAGAMENTOS do comprador (uma venda de colaboração = duas linhas em purchases, mas um só pagamento: só se contam as linhas que não são da parceira)
+      db.select({ totalTransacoes: count() }).from(purchasesTable).where(eq(purchasesTable.colabParceira, false)),
     ]);
 
     const total = Number(receitaTotal ?? 0);
@@ -2286,10 +2314,24 @@ router.get("/admin/finance/kpis", async (req, res) => {
     const somaLev = (...estados: string[]) => lev.filter((l) => estados.includes(l.status)).reduce((a, l) => a + Number(l.total ?? 0), 0);
     const payouts = { concluidos: somaLev("pago"), pendentes: somaLev("pendente", "aprovado", "retido") };
 
+    // PR 27 (só leitura): por tipo (nº de pagamentos, valor e comissão; as mensagens prioritárias têm o seu próprio tipo) e a parte das colaborações. Cada linha de purchases guarda a PARTE dela: somar as linhas
+    // dá o que o comprador pagou e a comissão da plataforma UMA vez cada.
+    const porTipo = (((await db.execute(sql`SELECT tipo::text AS tipo, count(*) FILTER (WHERE NOT colab_parceira)::int AS pagamentos, coalesce(sum(valor),0)::numeric(14,2) AS valor, coalesce(sum(comissao),0)::numeric(14,2) AS comissao
+      FROM purchases GROUP BY tipo ORDER BY tipo`)) as any).rows as any[]).map((r) => ({ tipo: r.tipo as string, pagamentos: Number(r.pagamentos), valor: Number(r.valor), comissao: Number(r.comissao) }));
+    const [colabRow] = ((await db.execute(sql`SELECT count(*) FILTER (WHERE NOT colab_parceira)::int AS vendas, coalesce(sum(valor),0)::numeric(14,2) AS valor, coalesce(sum(comissao),0)::numeric(14,2) AS comissao,
+      coalesce(sum(valor - comissao) FILTER (WHERE NOT colab_parceira),0)::numeric(14,2) AS autoras, coalesce(sum(valor - comissao) FILTER (WHERE colab_parceira),0)::numeric(14,2) AS parceiras
+      FROM purchases WHERE colab_id IS NOT NULL`)) as any).rows as any[];
+    const colab = { vendas: Number(colabRow?.vendas ?? 0), valor: Number(colabRow?.valor ?? 0), comissao: Number(colabRow?.comissao ?? 0), ganhoAutoras: Number(colabRow?.autoras ?? 0), ganhoParceiras: Number(colabRow?.parceiras ?? 0) };
+
     res.json({
       receitaTotal: total,
+      volumeBruto: total,   // PR 27: o que os compradores pagaram, UMA vez (soma das linhas: numa colaboração a soma das duas partes é o pago)
       comissaoRetida: comissao,
       pagoCriadores: total - comissao,
+      ganhosCriadoras: total - comissao,   // PR 27: o mesmo valor, com o nome que o ecrã usa
+      pagamentos: txCount,
+      porTipo,
+      colab,
       ticketMedio: txCount > 0 ? Math.round(total / txCount) : 0,
       receitaMes: mes,
       carregamentos,
@@ -2304,7 +2346,7 @@ router.get("/admin/finance/kpis", async (req, res) => {
 
 router.get("/admin/finance/transactions", async (req, res) => {
   try {
-    const { page = "1", limit = "10", tipo } = req.query as Record<string, string>;
+    const { page = "1", limit = "10", tipo, colab } = req.query as Record<string, string>;
     const pg = paginacaoDe(page, limit, 100); if (!pg) return void res.status(400).json({ error: MSG_PAGINACAO_INVALIDA });
     const pageNum = pg.page, limitNum = pg.limit;
     const offset = (pageNum - 1) * limitNum;
@@ -2314,6 +2356,8 @@ router.get("/admin/finance/transactions", async (req, res) => {
       if (!(purchasesTable.tipo.enumValues as readonly string[]).includes(tipo)) return void res.status(400).json({ error: "Tipo inválido." });
       conditions.push(eq(purchasesTable.tipo, tipo as any));
     }
+    // PR 27: ?colab=1 → só as linhas de vendas em colaboração (as duas de cada venda)
+    if (colab !== undefined) { if (colab !== "1") return void res.status(400).json({ error: "Filtro de colaboração inválido." }); conditions.push(isNotNull(purchasesTable.colabId)); }
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
     const compradorAlias = sql`pagador`;
@@ -2332,17 +2376,24 @@ router.get("/admin/finance/transactions", async (req, res) => {
         // Nomes de utilizador (nunca emails) para o ecrã mostrar quem pagou e quem recebeu; só leitura.
         pagadorUsername: sql<string | null>`(select u.username from users u where u.id = ${purchasesTable.compradorId})`,
         recetorUsername: sql<string | null>`(select u.username from users u where u.id = ${purchasesTable.vendedorId})`,
+        // PR 27 (só leitura): a venda em colaboração aparece nas DUAS linhas, ligadas. Colunas qualificadas à mão: o drizzle omite o nome da tabela em consultas de uma só tabela.
+        colabId: purchasesTable.colabId,
+        colabParceira: purchasesTable.colabParceira,
+        linhaLigadaId: sql<number | null>`(CASE WHEN purchases.colab_id IS NULL THEN NULL WHEN purchases.colab_parceira THEN purchases.colab_origem_id ELSE (SELECT p2.id FROM purchases p2 WHERE p2.colab_origem_id = purchases.id LIMIT 1) END)`,
+        // O que o COMPRADOR pagou nesta venda e a comissão total dela (as duas linhas somadas); nas vendas normais é o valor e a comissão da própria linha.
+        valorPago: sql<string>`(CASE WHEN purchases.colab_id IS NULL THEN purchases.valor WHEN purchases.colab_parceira THEN purchases.valor + coalesce((SELECT o.valor FROM purchases o WHERE o.id = purchases.colab_origem_id), 0) ELSE purchases.valor + coalesce((SELECT sum(p2.valor) FROM purchases p2 WHERE p2.colab_origem_id = purchases.id), 0) END)::numeric(14,2)`,
+        comissaoVenda: sql<string>`(CASE WHEN purchases.colab_id IS NULL THEN purchases.comissao WHEN purchases.colab_parceira THEN purchases.comissao + coalesce((SELECT o.comissao FROM purchases o WHERE o.id = purchases.colab_origem_id), 0) ELSE purchases.comissao + coalesce((SELECT sum(p2.comissao) FROM purchases p2 WHERE p2.colab_origem_id = purchases.id), 0) END)::numeric(14,2)`,
       })
         .from(purchasesTable)
         .where(where)
-        .orderBy(desc(purchasesTable.criadoEm))
+        .orderBy(desc(purchasesTable.criadoEm), desc(purchasesTable.id))
         .limit(limitNum)
         .offset(offset),
       db.select({ total: count() }).from(purchasesTable).where(where),
     ]);
 
     res.json(paginate(
-      rows.map(r => ({ ...r, valor: Number(r.valor), comissao: Number(r.comissao ?? 0) })),
+      rows.map(r => ({ ...r, valor: Number(r.valor), comissao: Number(r.comissao ?? 0), valorPago: Number(r.valorPago), comissaoVenda: Number(r.comissaoVenda) })),
       Number(total), pageNum, limitNum
     ));
   } catch (err) {
@@ -2373,15 +2424,44 @@ router.get("/admin/finance/transactions/export", async (req: AdminRequest, res) 
       if (/^[=+\-@\t]/.test(t)) t = `'${t}`;
       return /[",]/.test(t) || t !== String(v ?? "") ? `"${t.replace(/"/g, '""')}"` : t;
     };
-    const headers = ["id", "tipo", "valor", "compradorId", "vendedorId", "descricao", "criadoEm"];
+    // PR 27: colunas acrescentadas NO FIM (as anteriores não mudam): comissão da linha, colaboração e a linha ligada (a outra metade da venda)
+    const headers = ["id", "tipo", "valor", "compradorId", "vendedorId", "descricao", "criadoEm", "comissao", "colabId", "linhaLigadaId"];
+    const ligada = new Map<number, number>();
+    for (const r of rows) if (r.colabParceira && r.colabOrigemId !== null) { ligada.set(r.colabOrigemId, r.id); ligada.set(r.id, r.colabOrigemId); }
     const csvRows = rows.map(r =>
-      [r.id, csvTexto(r.tipo), r.valor, r.compradorId, r.vendedorId, csvTexto(r.descricao), r.criadoEm.toISOString()].join(",")
+      [r.id, csvTexto(r.tipo), r.valor, r.compradorId, r.vendedorId, csvTexto(r.descricao), r.criadoEm.toISOString(), r.comissao ?? "", r.colabId ?? "", ligada.get(r.id) ?? ""].join(",")
     );
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=transacoes.csv");
     res.send([headers.join(","), ...csvRows].join("\n"));
   } catch (err) {
     (req as any).log?.error({ err }, "Erro ao exportar transacções");
+    res.status(500).json({ error: "Erro interno." });
+  }
+});
+
+// ── PR 27: painel «Colaborações» (SÓ LEITURA; funciona com o interruptor desligado: lê o que já existe) ─────────────────────────────────────────────
+router.get("/admin/colaboracoes", async (req, res) => {
+  try {
+    const { page = "1", limit = "20", estado, q } = req.query as Record<string, string>;
+    const pg = paginacaoDe(page, limit, 100); if (!pg) return void res.status(400).json({ error: MSG_PAGINACAO_INVALIDA });
+    if (estado !== undefined && !(ESTADOS_COLAB_ADMIN as readonly string[]).includes(estado)) return void res.status(400).json({ error: "Estado inválido." });
+    const r = await listarColaboracoes({ estado, q, limite: pg.limit, deslocamento: (pg.page - 1) * pg.limit });
+    res.json({ ...paginate(r.itens, r.total, pg.page, pg.limit), porEstado: r.porEstado });
+  } catch (err) {
+    (req as any).log?.error({ err }, "Erro ao listar colaborações");
+    res.status(500).json({ error: "Erro interno." });
+  }
+});
+
+router.get("/admin/colaboracoes/:id", async (req, res) => {
+  try {
+    const id = idDe(req.params.id); if (id === null) return void res.status(400).json({ error: "ID inválido." });
+    const d = await detalheColaboracao(id);
+    if (!d) return void res.status(404).json({ error: "Colaboração não encontrada." });
+    res.json(d);
+  } catch (err) {
+    (req as any).log?.error({ err }, "Erro ao obter colaboração");
     res.status(500).json({ error: "Erro interno." });
   }
 });

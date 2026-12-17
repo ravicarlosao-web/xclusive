@@ -16,6 +16,8 @@ import KycQueue from '@/pages/creators/kyc';
 import Content from '@/pages/content/index';
 import Reports from '@/pages/reports/index';
 import Finance from '@/pages/finance/index';
+import Colaboracoes from '@/pages/colaboracoes/index';
+import ColaboracaoDetalhe from '@/pages/colaboracoes/detalhe';
 import Commissions from '@/pages/commissions/index';
 import Withdrawals from '@/pages/withdrawals/index';
 import Menores from '@/pages/menores/index';
@@ -76,6 +78,8 @@ function Router() {
             <Route path="/content"><ProtectedRoute component={Content} /></Route>
             <Route path="/reports"><ProtectedRoute component={Reports} /></Route>
             <Route path="/finance"><ProtectedRoute component={Finance} /></Route>
+            <Route path="/colaboracoes"><ProtectedRoute component={Colaboracoes} /></Route>
+            <Route path="/colaboracoes/:id"><ProtectedRoute component={ColaboracaoDetalhe} /></Route>
             <Route path="/commissions"><ProtectedRoute component={Commissions} /></Route>
             <Route path="/topups"><ProtectedRoute component={TopUps} /></Route>
             <Route path="/pagamentos"><ProtectedRoute component={Pagamentos} /></Route>

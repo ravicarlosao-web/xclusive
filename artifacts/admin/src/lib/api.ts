@@ -197,4 +197,9 @@ export const adminApi = {
 
   getAuditLog: (params?: Record<string, string>) =>
     adminFetch('/admin/audit-log?' + new URLSearchParams(params)),
+
+  /** PR 27 — Colaborações (só leitura). */
+  getColaboracoes: (params?: Record<string, string>) =>
+    adminFetchMsg('/admin/colaboracoes?' + new URLSearchParams(params)),
+  getColaboracao: (id: number) => adminFetchMsg('/admin/colaboracoes/' + id),
 };

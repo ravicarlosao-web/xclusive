@@ -158,9 +158,17 @@ export default function Dashboard() {
                   { dataKey: 'subscricoes', color: 'hsl(var(--chart-1))', name: 'Subscrições' },
                   { dataKey: 'ppv', color: 'hsl(var(--chart-2))', name: 'Desbloqueios' },
                   { dataKey: 'gorjetas', color: 'hsl(var(--chart-4))', name: 'Gorjetas' },
-                  { dataKey: 'bilhetes', color: 'hsl(var(--chart-5))', name: 'Bilhetes de live' }
+                  { dataKey: 'bilhetes', color: 'hsl(var(--chart-5))', name: 'Bilhetes de live' },
+                  { dataKey: 'prioritarias', color: 'hsl(var(--chart-3))', name: 'Mensagens prioritárias' }
                 ]}
               />
+            )}
+            {/* PR 27: número e valor das mensagens prioritárias nos últimos 30 dias (a série `prioritarias` é o valor por dia; `prioritariasN`, o número) */}
+            {!isLoadingCharts && (
+              <p className="mt-2 px-4 text-xs text-muted-foreground" data-testid="dash-prioritarias-resumo">
+                Mensagens prioritárias (30 dias): <strong className="text-foreground">{(charts?.dias30 ?? []).reduce((a: number, d: any) => a + Number(d.prioritariasN ?? 0), 0).toLocaleString('pt-PT')}</strong>
+                {' '}no valor de <strong className="text-foreground">{(charts?.dias30 ?? []).reduce((a: number, d: any) => a + Number(d.prioritarias ?? 0), 0).toLocaleString('pt-PT')} Kz</strong>.
+              </p>
             )}
           </CardContent>
         </Card>
