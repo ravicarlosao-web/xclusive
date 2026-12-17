@@ -44,6 +44,7 @@ export default function Finance() {
     { 
       header: 'Tipo', 
       cell: (item) => (
+        <div>
         <div className="flex items-center gap-2">
           {item.tipo === 'subscricao' ? (
             <ArrowDownRight className="h-4 w-4 shrink-0 text-green-500" />
@@ -57,6 +58,14 @@ export default function Finance() {
             </span>
           ) : null}
         </div>
+        {item.colabId ? (
+          <div className="mt-1 text-xs leading-tight" data-testid={`tx-colab-info-${item.id}`}>
+            <Link href={`/colaboracoes/${item.colabId}`} className="text-primary hover:underline">Colaboração #{item.colabId}</Link>
+            <div className="text-muted-foreground">{item.colabParceira ? 'Parte da parceira' : 'Parte da autora'} · liga à linha <span className="font-mono" data-testid={`tx-ligada-${item.id}`}>#{item.linhaLigadaId ?? '—'}</span></div>
+            <div className="text-muted-foreground">Pago pelo comprador: <span className="font-mono">{kz(item.valorPago)}</span> (comissão {kz(item.comissaoVenda)})</div>
+          </div>
+        ) : null}
+        </div>
       )
     },
     { 
@@ -67,13 +76,6 @@ export default function Finance() {
         </span>
       )
     },
-    { header: 'Colaboração', cell: (item) => item.colabId ? (
-      <div className="text-xs leading-tight" data-testid={`tx-colab-info-${item.id}`}>
-        <Link href={`/colaboracoes/${item.colabId}`} className="text-primary hover:underline">Colaboração #{item.colabId}</Link>
-        <div className="text-muted-foreground">{item.colabParceira ? 'Parte da parceira' : 'Parte da autora'} · liga à linha <span className="font-mono" data-testid={`tx-ligada-${item.id}`}>#{item.linhaLigadaId ?? '—'}</span></div>
-        <div className="text-muted-foreground">Pago pelo comprador: <span className="font-mono">{kz(item.valorPago)}</span> (comissão {kz(item.comissaoVenda)})</div>
-      </div>
-    ) : <span className="text-muted-foreground">—</span> },
     { header: 'Pagador → Criador', cell: (item) => (
       <div className="leading-tight">
         <div className="text-primary" data-testid={`tx-pagador-${item.id}`}>{item.pagadorUsername ? `@${item.pagadorUsername}` : '—'}</div>
