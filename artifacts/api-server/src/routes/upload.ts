@@ -153,7 +153,7 @@ const videoQueue = new TranscodeQueue();
  */
 /**
  * Tempo-limite da conversão (PR 30): 20 minutos por vídeo, contados desde que o FFmpeg arranca (não conta a espera na fila). Passado esse tempo o processo é MORTO (SIGKILL),
- * o ficheiro de saída parcial é apagado e o envio falha com ErroConversaoVideo (422 em português): um FFmpeg encravado nunca prende a fila nem o CPU da API.
+ * e o envio falha com ErroConversaoVideo (422 em português; `terminar` apaga os temporários, entrada e saída parcial): um FFmpeg encravado nunca prende a fila nem o CPU da API.
  * `VIDEO_TRANSCODE_TIMEOUT_MS` só existe para os testes (aceita 100 ms a 2 h; fora disso vale o padrão).
  */
 const FFMPEG_TIMEOUT_PADRAO_MS = 20 * 60 * 1000;
@@ -178,7 +178,6 @@ function transcodeAndFaststart(inputPath: string, outputPath: string): Promise<b
     const relogio = setTimeout(() => {
       if (terminado) return; terminado = true;
       try { ffmpeg.kill("SIGKILL"); } catch { /* já terminou */ }
-      void fs.promises.unlink(outputPath).catch(() => undefined);   // o parcial nunca fica no disco (o chamador apaga também o de entrada)
       logger.error({ codigo: "ffmpeg_timeout", limiteMs: ffmpegTimeoutMs() }, "FFmpeg: a conversão passou do tempo-limite e o processo foi terminado");
       reject(new ErroConversaoVideo());
     }, ffmpegTimeoutMs());
@@ -315,6 +314,7 @@ const discoStorage: multer.StorageEngine = {
     file.stream.pipe(escrita);
 
     escrita.on("finish", async () => {
+      clearTimeout(relogio);   // PR 30: o corpo já chegou todo; o relógio de inatividade (120 s) só vale ENQUANTO o cliente envia. Sem isto, qualquer conversão ou envio ao CDN com mais de 2 min dava «envio parado» (408) e o tempo-limite de 20 min do FFmpeg nunca chegava a valer.
       if (concluido) { void apagarTemporarios(); return; }
       try {
         const real = detetarTipoReal(await lerCabecalho(entrada));
