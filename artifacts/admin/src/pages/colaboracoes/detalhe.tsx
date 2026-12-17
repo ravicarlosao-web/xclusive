@@ -75,7 +75,7 @@ export default function ColaboracaoDetalhe() {
         </div>
         <p className="mt-2 text-xs text-muted-foreground">Cada venda tem duas linhas (uma por criadora); o pago e a comissão contam-se uma só vez.</p>
         {c.vendas.length > 0 ? (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 overflow-x-auto" role="region" aria-label="Vendas da colaboração" tabIndex={0}>
             <table className="w-full text-sm" data-testid="colab-vendas-tabela">
               <caption className="sr-only">Vendas da colaboração</caption>
               <thead><tr className="border-b border-border text-left text-xs uppercase text-muted-foreground"><th scope="col" className="px-2 py-2">Quando</th><th scope="col" className="px-2 py-2">Tipo</th><th scope="col" className="px-2 py-2">Comprador</th><th scope="col" className="px-2 py-2 text-right">Pago</th><th scope="col" className="px-2 py-2 text-right">Comissão</th><th scope="col" className="px-2 py-2 text-right">Autora</th><th scope="col" className="px-2 py-2 text-right">Parceira</th><th scope="col" className="px-2 py-2">Linhas</th></tr></thead>

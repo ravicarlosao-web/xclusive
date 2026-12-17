@@ -143,6 +143,7 @@ export default function Content() {
                   variant="ghost" 
                   size="icon" 
                   className="h-7 w-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  aria-label="Eliminar publicação"
                   onClick={() => handleDelete(post.id)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

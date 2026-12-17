@@ -180,7 +180,7 @@ export default function Finance() {
           <Card className="border-border"><CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Pagamentos e ticket médio</CardTitle></CardHeader>
             <CardContent><div className="text-xl font-bold font-mono" data-testid="fin-pagamentos">{isLoadingKpis ? '...' : `${(kpis?.pagamentos ?? 0).toLocaleString('pt-PT')} · ${kz(kpis?.ticketMedio)}`}</div><p className="mt-1 text-xs text-muted-foreground">Uma venda em colaboração conta como um pagamento.</p></CardContent></Card>
         </div>
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
+        <div className="overflow-x-auto rounded-md border border-border bg-card" role="region" aria-label="Compras por tipo" tabIndex={0}>
           <table className="w-full text-sm" data-testid="fin-por-tipo">
             <caption className="sr-only">Compras por tipo</caption>
             <thead><tr className="border-b border-border text-left text-xs uppercase text-muted-foreground"><th scope="col" className="px-3 py-2">Tipo</th><th scope="col" className="px-3 py-2 text-right">Pagamentos</th><th scope="col" className="px-3 py-2 text-right">Volume</th><th scope="col" className="px-3 py-2 text-right">Comissão</th></tr></thead>
