@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, boolean, timestamp, pgEnum, numeric, unique, check } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, boolean, timestamp, pgEnum, numeric, unique, check, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 
@@ -27,6 +27,8 @@ export const postsTable = pgTable("posts", {
   estado: text("estado").notNull().default("publicado"),
 }, (t) => [
   check("posts_estado_chk", sql`${t.estado} IN ('publicado', 'retido', 'rascunho', 'encerrado')`),
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("posts_autor_publicado_idx").on(t.autorId).where(sql`${t.estado} = 'publicado'`),
 ]);
 
 export const postMediaTable = pgTable("post_media", {
@@ -35,7 +37,10 @@ export const postMediaTable = pgTable("post_media", {
   url: text("url").notNull(),
   tipo: mediaTipoEnum("tipo").notNull().default("imagem"),
   ordem: integer("ordem").notNull().default(0),
-});
+}, (t) => [
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("post_media_post_ordem_idx").on(t.postId, t.ordem),
+]);
 
 export const likesTable = pgTable("likes", {
   id: serial("id").primaryKey(),
@@ -43,7 +48,12 @@ export const likesTable = pgTable("likes", {
   alvoTipo: text("alvo_tipo").notNull(), // post, comentario
   alvoId: integer("alvo_id").notNull(),
   criadoEm: timestamp("criado_em").notNull().defaultNow(),
-}, (t) => [unique("likes_unique").on(t.utilizadorId, t.alvoTipo, t.alvoId)]);
+}, (t) => [
+  unique("likes_unique").on(t.utilizadorId, t.alvoTipo, t.alvoId),
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("likes_alvo_idx").on(t.alvoTipo, t.alvoId),
+  index("likes_tipo_criado_idx").on(t.alvoTipo, t.criadoEm),
+]);
 
 export const savedPostsTable = pgTable("saved_posts", {
   id: serial("id").primaryKey(),
@@ -63,7 +73,11 @@ export const commentsTable = pgTable("comments", {
   retiradoEm: timestamp("retirado_em"),
   retiradoMotivo: text("retirado_motivo"),
   retiradoPor: integer("retirado_por").references(() => usersTable.id, { onDelete: "set null" }),
-});
+}, (t) => [
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("comments_post_criado_idx").on(t.postId, t.criadoEm),
+  index("comments_criado_idx").on(t.criadoEm).where(sql`${t.retiradoEm} IS NULL`),
+]);
 
 export const hashtagsTable = pgTable("hashtags", {
   id: serial("id").primaryKey(),

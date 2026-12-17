@@ -34,6 +34,8 @@ export const subscriptionsTable = pgTable("subscriptions", {
   uniqueIndex("subscriptions_unica_ativa").on(t.subscriitorId, t.criadorId).where(sql`${t.estado} = 'ativa'`),
   // Consultas "A subscreve B" (inclui 'cancelada' dentro do prazo, que o índice parcial acima não cobre)
   index("subscriptions_subscritor_criador_idx").on(t.subscriitorId, t.criadorId),
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("subscriptions_criador_estado_idx").on(t.criadorId, t.estado),
 ]);
 
 export const purchasesTable = pgTable("purchases", {
@@ -74,6 +76,8 @@ export const purchasesTable = pgTable("purchases", {
   index("purchases_colab_idx").on(t.colabId).where(sql`${t.colabId} IS NOT NULL`),
   index("purchases_colab_origem_idx").on(t.colabOrigemId).where(sql`${t.colabOrigemId} IS NOT NULL`),
   uniqueIndex("purchases_comprador_chave_uq").on(t.compradorId, t.chaveIdempotencia).where(sql`${t.chaveIdempotencia} IS NOT NULL`),
+  // PR 31: declarado SÓ para o `drizzle-kit push` (dev) não o apagar. Em produção cria-se à mão (docs/deploy/pr31-indices/01-indices.sql); esta linha não gera migração.
+  index("purchases_comprador_criado_idx").on(t.compradorId, t.criadoEm),
 ]);
 
 
