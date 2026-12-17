@@ -28,6 +28,7 @@ import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
 import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
 import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
 import { mensagemDeErro } from '@/lib/erroApi';
+import { lerLocal } from '@/lib/armazenamento';
 import { avisoFicheiroGrande, LIMITE_IMAGEM_MB, LIMITE_UPLOAD_MB, limiteDoFicheiroMb, MAX_FICHEIROS_UPLOAD, tamanhoEmMb } from '@/lib/limitesUpload';
 import { LinkAjuda } from '@/components/shared/LinkAjuda';
 import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunhoPublicar';
@@ -249,7 +250,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     if (uploadStage === 'processing' && isUploading) {
       interval = setInterval(async () => {
         try {
-          const res = await fetch(`${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/api/upload/queue-status`);
+          const token = lerLocal('xclusive_token');   // PR 30: a rota passou a exigir sessão
+          const res = await fetch(`${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/api/upload/queue-status`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
           if (res.ok) setQueueStatus(await res.json());
         } catch { /* ignore */ }
       }, 2000);

@@ -233,7 +233,7 @@ router.post("/auth/register", validate(registerSchema), async (req, res): Promis
     return;
   }
 
-  // Limites do registo: SÓ os pedidos válidos que chegam aqui (a validação acima, 400, não gasta quota). 20/hora por IP real e 5/hora por email.
+  // Limites do registo: SÓ os pedidos válidos que chegam aqui (a validação acima, 400, não gasta quota). 100/hora por IP real e 5/hora por email.
   avisarSeSemIpReal(req);
   {
     const [porIp, porEmail] = await Promise.all([consumirAuth(LIMITES_AUTH.registoIp, chaveIpAuth(req)), consumirAuth(LIMITES_AUTH.registoEmail, chaveEmailAuth(emailN))]);
@@ -454,7 +454,7 @@ async function processarRecuperacao(emailN: string, ip: string): Promise<void> {
 }
 
 router.post("/auth/esqueci-password", validate(esqueciSchema), async (req, res): Promise<void> => {
-  // Limite por IP (30/hora, na BD) ANTES de responder: igual para qualquer email, por isso nada revela se a conta existe. Os 3/hora por email continuam em processarRecuperacao.
+  // Limite por IP (60/hora, na BD) ANTES de responder: igual para qualquer email, por isso nada revela se a conta existe. Os 3/hora por email continuam em processarRecuperacao.
   avisarSeSemIpReal(req);
   const lim = await consumirAuth(LIMITES_AUTH.recuperarIp, chaveIpAuth(req));
   if (!lim.permitido) { responder429(res, lim.segundos); return; }

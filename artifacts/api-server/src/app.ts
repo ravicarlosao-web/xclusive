@@ -120,7 +120,7 @@ const tetoInundacao = (windowMs: number, max: number) => rateLimit({
 const loginLimiter = tetoInundacao(15 * 60 * 1000, 600);      // 600 pedidos de login / 15 min / IP
 const registerLimiter = tetoInundacao(60 * 60 * 1000, 200);   // 200 pedidos de registo / hora / IP (válidos ou não)
 
-// Login com o Google: entrar 10 por IP em 15 minutos (como o login); criar conta 5 por hora (como o registo); nonce, ligar/desligar e leitura com limites próprios.
+// Login com o Google: entrar 10 por IP em 15 minutos (como o login); criar conta 60 por hora por IP (CGNAT: as redes móveis partilham o IP; o que protege de verdade é o email/conta do Google); nonce, ligar/desligar e leitura com limites próprios.
 const googleEntrarLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -130,7 +130,7 @@ const googleEntrarLimiter = rateLimit({
 });
 const googleCompletarLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 5,
+  max: 60,
   message: { error: "Demasiados registos a partir deste IP. Tenta novamente em 1 hora." },
   standardHeaders: true,
   legacyHeaders: false,
@@ -150,8 +150,8 @@ const googleConfigLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Recuperação de palavra-passe: teto de inundação (100/15 min/IP, abaixo) + 30/hora por IP na BD (lib/limitesAuth.ts); redefinir: 10 tentativas por IP em 15 minutos.
-const esqueciLimiter = tetoInundacao(15 * 60 * 1000, 100);   // 100 pedidos de recuperação / 15 min / IP (o limite a sério, 30/hora, está em lib/limitesAuth.ts)
+// Recuperação de palavra-passe: teto de inundação (100/15 min/IP, abaixo) + 60/hora por IP na BD (lib/limitesAuth.ts); redefinir: 10 tentativas por IP em 15 minutos.
+const esqueciLimiter = tetoInundacao(15 * 60 * 1000, 100);   // 100 pedidos de recuperação / 15 min / IP (o limite a sério, 60/hora, está em lib/limitesAuth.ts)
 const redefinirLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -295,6 +295,7 @@ const globalAuthLimiter = rateLimit({
     // Só actua se houver um Bearer token — pedidos não autenticados ficam
     // cobertos pelo rate limiter global de IP configurado pelo proxy (Replit).
     const auth = (req as any).headers?.authorization as string | undefined;
+    if (req.path === "/healthz") return true;   // PR 30: o verificador de disponibilidade nunca é limitado (montado em /api: o caminho é relativo)
     return !auth?.startsWith("Bearer ");
   },
   keyGenerator: userIdKey,
@@ -381,11 +382,14 @@ app.use("/api/live/admission", express.raw({ type: "application/json", limit: "1
 app.post("/api/webhooks/kursipay", express.raw({ type: () => true, limit: "64kb" }), kursipayWebhookHandler);
 // Webhook da Sellorapay: o mesmo padrão (corpo CRU para a assinatura, limite pequeno, antes do express.json global, sem limitador por IP).
 app.post("/api/webhooks/sellorapay", express.raw({ type: () => true, limit: "64kb" }), sellorapayWebhookHandler);
-// O pedido de carregamento manual leva um comprovativo PDF (≤ ≈5 MB): corpo de 8 MB SÓ nesta rota (o resto continua com o limite global). Tem de vir ANTES do parser global.
+// O pedido de carregamento manual leva um comprovativo PDF (≤ ≈5 MB): corpo de 8 MB SÓ nesta rota (o resto continua com o limite global de 1 MB). Tem de vir ANTES do parser global.
 app.post("/api/wallet/topup", express.json({ limit: CORPO_MAX }));
-// KYC: 3 imagens JPEG de câmara (~0,2–0,7 MB cada, em base64 ~1,3×). 10 MB dá margem de ~3× ao tamanho real (antes valia o limite global de 50 MB).
+// KYC: 3 imagens JPEG de câmara (~0,2–0,7 MB cada, em base64 ~1,3×). 10 MB dá margem de ~3× ao tamanho real (antes valia o limite global, então de 50 MB).
 app.use("/api/users/me/tornar-criador", express.json({ limit: "10mb" }));
-app.use(express.json({ limit: "50mb" }));
+// PR 30 (auditoria de lançamento): o limite GLOBAL do JSON passa de 50 MB a 1 MB. Antes, qualquer pedido anónimo (login, registo…) podia obrigar o processo a ler 50 MB para a memória.
+// Inventário: nenhuma rota além das duas com limite próprio (acima: comprovativo PDF em base64, 8 MB; fotos do KYC em base64, 10 MB) recebe base64 nem texto grande: o maior campo de texto aceite
+// pelas rotas é de 4000 caracteres (mensagens) e o resto são ids, URLs (≤ 1000) e números. Os ficheiros (imagens e vídeos) vão por /api/upload (multipart, com os seus limites), não em JSON.
+app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: false, limit: "2mb" }));
 app.use(cookieParser());
 

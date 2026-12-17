@@ -131,6 +131,7 @@ import type {
   TopupConfig,
   UnreadCount,
   UpdateMyColabSettings200,
+  UploadQueueStatus,
   UserProfile,
   UserSummary,
   VerificacaoEmailPedido,
@@ -173,6 +174,7 @@ export const getHealthCheckUrl = () => {
 }
 
 /**
+ * Sem autenticação e sem limite de pedidos (para o verificador externo de disponibilidade). Faz uma consulta mínima à base de dados com tempo-limite de 2 s.
  * @summary Health check
  */
 export const healthCheck = async ( options?: Parameters<typeof customFetch>[1]): Promise<HealthStatus> => {
@@ -197,7 +199,7 @@ export const getHealthCheckQueryKey = () => {
     }
 
 
-export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<HealthStatus>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -216,19 +218,96 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type HealthCheckQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheck>>>
-export type HealthCheckQueryError = ErrorType<unknown>
+export type HealthCheckQueryError = ErrorType<HealthStatus>
 
 
 /**
  * @summary Health check
  */
 
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<HealthStatus>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getHealthCheckQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetUploadQueueStatusUrl = () => {
+
+
+
+
+  return `/api/upload/queue-status`
+}
+
+/**
+ * @summary Estado da fila de conversão de vídeo (exige sessão)
+ */
+export const getUploadQueueStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<UploadQueueStatus> => {
+
+  return customFetch<UploadQueueStatus>(getGetUploadQueueStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUploadQueueStatusQueryKey = () => {
+    return [
+    `/api/upload/queue-status`
+    ] as const;
+    }
+
+
+export const getGetUploadQueueStatusQueryOptions = <TData = Awaited<ReturnType<typeof getUploadQueueStatus>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getUploadQueueStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUploadQueueStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUploadQueueStatus>>> = ({ signal }) => getUploadQueueStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUploadQueueStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetUploadQueueStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getUploadQueueStatus>>>
+export type GetUploadQueueStatusQueryError = ErrorType<void>
+
+
+/**
+ * @summary Estado da fila de conversão de vídeo (exige sessão)
+ */
+
+export function useGetUploadQueueStatus<TData = Awaited<ReturnType<typeof getUploadQueueStatus>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getUploadQueueStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetUploadQueueStatusQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

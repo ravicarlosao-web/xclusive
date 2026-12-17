@@ -5,9 +5,9 @@ Código: `artifacts/api-server/src/lib/limitesAuth.ts` (+ tetos em `app.ts`). Os
 ## Valores
 | Rota | O que conta | Limite | Bloqueio |
 |---|---|---|---|
-| `POST /api/auth/login` | só tentativas FALHADAS (login certo não gasta quota e apaga as falhas da conta) | **8 por conta** / 15 min · **30 por IP** / 15 min | 15 min (429 + `Retry-After`) |
-| `POST /api/auth/register` | só pedidos VÁLIDOS que chegam à tentativa (validação 400 não conta; email já registado conta) | **20 por IP** / hora · **5 por email** / hora | até ao fim da janela |
-| `POST /api/auth/esqueci-password` | todos os pedidos do IP | **30 por IP** / hora (+ os 3/hora por email que já existiam, na BD) | até ao fim da janela |
+| `POST /api/auth/login` | só tentativas FALHADAS (login certo não gasta quota e apaga as falhas da conta) | **8 por conta** / 15 min · **150 por IP** / 15 min | 15 min (429 + `Retry-After`) |
+| `POST /api/auth/register` | só pedidos VÁLIDOS que chegam à tentativa (validação 400 não conta; email já registado conta) | **100 por IP** / hora · **5 por email** / hora | até ao fim da janela |
+| `POST /api/auth/esqueci-password` | todos os pedidos do IP | **60 por IP** / hora (+ os 3/hora por email que já existiam, na BD) | até ao fim da janela |
 | `POST /api/auth/verificar-email/pedir` | (inalterado) 10 por IP e 5 por conta / 15 min no Express; 3 por endereço / hora e 60 s entre pedidos na BD | | |
 | tetos de inundação (memória, por IP, contam tudo) | login 600 / 15 min · registo 200 / hora · recuperação 100 / 15 min | | |
 
@@ -23,7 +23,7 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;      # ou, mais for
 - **Sem ela**, o Nginx deixa passar o cabeçalho do cliente: contorna-se o limite por IP **e**, sem cabeçalho, todos os clientes aparecem como `127.0.0.1` (um só limite partilhado por toda a gente). A API avisa uma vez nos registos (`pm2 logs xclusive-api | grep ip_cliente_local`).
 - Se houver uma CDN/proxy à frente do Nginx, o IP visto é o dela: ver o passo 5 de `nginx-limites-admin.md`.
 - A porta da API nunca deve estar acessível de fora (senão o cabeçalho falsifica-se).
-Verificação rápida (sem credenciais): `for i in $(seq 1 35); do curl -s -o /dev/null -w "%{http_code}\n" -X POST -H 'Content-Type: application/json' -H "X-Forwarded-For: 203.0.113.$i" -d '{"email":"x@y.z","password":"errada12345"}' https://xclusive.ao/api/auth/login; done | sort | uniq -c` → com o Nginx certo, 30 × `401` e 5 × `429` (o cabeçalho falso não ajuda). Depois espera 15 min ou liberta o IP (abaixo).
+Verificação rápida (sem credenciais): `for i in $(seq 1 155); do curl -s -o /dev/null -w "%{http_code}\n" -X POST -H 'Content-Type: application/json' -H "X-Forwarded-For: 203.0.113.$i" -d '{"email":"x@y.z","password":"errada12345"}' https://xclusive.ao/api/auth/login; done | sort | uniq -c` → com o Nginx certo, 150 × `401` e 5 × `429` (o cabeçalho falso não ajuda). Depois espera 15 min ou liberta o IP (abaixo).
 
 ## Nginx
 Neste repositório o Nginx só limita `/api/admin/*` (`nginx-limites-admin.exemplo.conf`: 20 pedidos/s com burst 40; login do painel 10/min com burst 5). Não há limite do Nginx para `/api/auth/*`; os do Express são os acima. Nada a alterar. Opcional (NÃO aplicado), um teto de inundação mais cedo: `limit_req_zone $binary_remote_addr zone=xcl_auth:10m rate=10r/s;` e `limit_req zone=xcl_auth burst=40 nodelay;` num `location ~ ^/api/auth/(login|register|esqueci-password)$` (com os mesmos `proxy_pass`/`proxy_set_header`).

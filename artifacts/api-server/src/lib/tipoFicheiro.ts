@@ -50,5 +50,7 @@ export class ErroTamanhoFicheiro extends Error {
 export class ErroInatividade extends Error { readonly status = 408; readonly codigo = "envio_parado"; constructor() { super("envio parado"); this.name = "ErroInatividade"; } }
 /** Sem espaço temporário no servidor: 503 em português (sem detalhes). */
 export class ErroSemEspaco extends Error { readonly status = 503; readonly codigo = "sem_espaco_temporario"; constructor() { super("sem espaço temporário"); this.name = "ErroSemEspaco"; } }
+/** A conversão do vídeo (FFmpeg) passou do tempo-limite e foi terminada: 422 em português (PR 30). */
+export class ErroConversaoVideo extends Error { readonly status = 422; readonly codigo = "conversao_demorou_demais"; constructor() { super("conversão de vídeo demorou demais"); this.name = "ErroConversaoVideo"; } }
 /** Fila de recodificação cheia: 503 em português. */
 export class ErroServidorOcupado extends Error { readonly status = 503; readonly codigo = "servidor_ocupado"; constructor() { super("servidor ocupado"); this.name = "ErroServidorOcupado"; } }
