@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { GRUPO_KZ } from '@/lib/formatarKz';
 import { useGetMyColabSettings, getGetMyColabSettingsQueryKey } from '@workspace/api-client-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -7,20 +6,11 @@ import { useAuth } from '@/contexts/AuthContext';
  * PR 25 — Colab (parte ecrã). Tudo o que é novo só aparece com o interruptor global LIGADO (servidor: platform_settings.colab_ativo); desligado, as rotas respondem 403
  * «funcionalidade_desligada» e nenhum ecrã, botão ou texto de Colab aparece.
  *
- * Como o site sabe o estado do interruptor: não há nenhum endpoint que o diga sem pedir (LACUNA registada no relatório do PR). Segue-se o padrão das mensagens prioritárias: uma
- * ÚNICA pergunta ao servidor (`GET /users/me/colab`), feita SÓ por criadoras verificadas (as únicas que usam o Colab: convidam, recebem convites e mudam a definição). Um fã, uma conta
- * pessoal ou uma criadora por verificar NUNCA faz pedidos de Colab. Quando o servidor diz «desligado», a resposta guarda-se 10 minutos na sessão do navegador (uma só falha por sessão,
- * não uma por página).
+ * Como o site sabe o estado do interruptor (PR 26): a API di-lo na própria resposta do utilizador (`colabAtivo` em GET /auth/me, login, registo e Google), com a mesma validade (cache)
+ * que o resto dessa resposta. Só com `colabAtivo` a true e só para criadoras verificadas o site pede `GET /users/me/colab`; com o interruptor desligado NÃO há pedido nenhum de Colab
+ * (nem sondagem, nem 403), seja fã, criadora verificada ou não verificada.
  */
 export const COLAB_OMISSAO = { percentagemMin: 10, percentagemMax: 90, passo: 5, omissao: 50, validadeDias: 7, maxPendentes: 10 } as const;
-
-const CHAVE_CACHE = 'xc-colab-desligado';
-const VALIDADE_CACHE_MS = 10 * 60_000;
-
-const desligadoEmCache = (): boolean => {
-  try { const v = sessionStorage.getItem(CHAVE_CACHE); return !!v && Date.now() - Number(v) < VALIDADE_CACHE_MS; } catch { return false; }
-};
-const guardarDesligado = (): void => { try { sessionStorage.setItem(CHAVE_CACHE, String(Date.now())); } catch { /* sem armazenamento: só pergunta de novo */ } };
 
 const statusDe = (e: unknown): number | undefined => (e as { status?: number } | null)?.status;
 const codigoDe = (e: unknown): string | undefined => (e as { data?: { codigo?: string } } | null)?.data?.codigo;
@@ -39,14 +29,15 @@ export function useElegivelColab(): boolean {
  */
 export function useColab() {
   const elegivel = useElegivelColab();
+  const { user } = useAuth();
+  const bandeira = !!user?.colabAtivo;   // interruptor global (vem com o utilizador); desligado = nenhum pedido de Colab
   const q = useGetMyColabSettings({
-    query: { queryKey: getGetMyColabSettingsQueryKey(), enabled: elegivel && !desligadoEmCache(), retry: false, staleTime: 5 * 60_000, refetchOnWindowFocus: false },
+    query: { queryKey: getGetMyColabSettingsQueryKey(), enabled: elegivel && bandeira, retry: false, staleTime: 5 * 60_000, refetchOnWindowFocus: false },
   });
-  useEffect(() => { if (q.isError && colabDesligado(q.error)) guardarDesligado(); }, [q.isError, q.error]);
   const l = q.data?.limites;
   return {
-    ligado: elegivel && q.isSuccess,
-    carregando: elegivel && !desligadoEmCache() && q.isLoading,
+    ligado: elegivel && bandeira && q.isSuccess,
+    carregando: elegivel && bandeira && q.isLoading,
     aceitaConvites: q.data?.aceitaConvites ?? true,
     limites: { percentagemMin: l?.percentagemMin ?? COLAB_OMISSAO.percentagemMin, percentagemMax: l?.percentagemMax ?? COLAB_OMISSAO.percentagemMax, passo: l?.passo ?? COLAB_OMISSAO.passo, omissao: l?.omissao ?? COLAB_OMISSAO.omissao, validadeDias: l?.validadeDias ?? COLAB_OMISSAO.validadeDias },
     refazer: () => q.refetch(),

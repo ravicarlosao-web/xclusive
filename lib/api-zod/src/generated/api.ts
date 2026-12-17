@@ -331,7 +331,9 @@ export const GetMeResponse = zod.object({
   "criadoEm": zod.coerce.date()
 }).and(zod.object({
   "emailVerificado": zod.boolean().optional().describe('O email da conta já foi verificado.'),
-  "temPassword": zod.boolean().optional().describe('false = conta criada com o Google que ainda não definiu palavra-passe (não tem palavra-passe atual para alterar).')
+  "temPassword": zod.boolean().optional().describe('false = conta criada com o Google que ainda não definiu palavra-passe (não tem palavra-passe atual para alterar).'),
+  "colabAtivo": zod.boolean().optional().describe('Estado GLOBAL do interruptor das colaborações (platform_settings.colab_ativo). O site só mostra e só consulta o Colab com isto a true; a mesma validade (cache) que o resto desta resposta. Vem também na resposta do login, do registo e do login com Google. Ausente = desligado.'),
+  "mensagensPrioritariasAtivo": zod.boolean().optional().describe('Estado GLOBAL do interruptor das mensagens prioritárias (platform_settings.mensagens_prioritarias_ativo). O site só mostra e só consulta esta funcionalidade com isto a true; mesma validade (cache) que o resto desta resposta. Vem também na resposta do login, do registo e do login com Google. Ausente = desligado.')
 })).describe('O utilizador autenticado (GET \/auth\/me): o perfil mais o estado da verificação do email.')
 
 

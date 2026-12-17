@@ -28,6 +28,7 @@ import { enviarEmail, lerConfigEmail, urlPublico } from "../lib/email";
 import { emailRecuperacao, emailPasswordAlterada, emailVerificacao } from "../lib/emailsConta";
 import { criarTokenRecuperacao, consumirTokenRecuperacao, invalidarTokensRecuperacao, pedidosNaUltimaHora, tokenComFormato, MAX_EMAILS_POR_ENDERECO_HORA, criarTokenVerificacao, consumirTokenVerificacao, verificacoesNaUltimaHora, segundosAteReenvio, descartarToken } from "../lib/tokensEmail";
 import { terminarSessoesDaConta } from "../lib/sessoesConta";
+import { bandeirasGlobais } from "../lib/bandeirasGlobais";
 
 // ── Cookie helpers ────────────────────────────────────────────────────────────
 // Activar Secure em qualquer ambiente que não seja desenvolvimento local.
@@ -309,7 +310,7 @@ router.post("/auth/register", validate(registerSchema), async (req, res): Promis
     agendarSeguirOficial(user.id);   // fora do pedido: nunca espera nem falha o registo
     res.status(201).json({
       token: accessToken,
-      user: formatUser(user, 0, 0, 0),
+      user: { ...formatUser(user, 0, 0, 0), ...(await bandeirasGlobais()) },
     });
   } catch (err) {
     if (err instanceof RegistosFechadosError) {
@@ -400,7 +401,7 @@ router.post("/auth/login", validate(loginSchema), async (req, res): Promise<void
     const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, user.id), utilizadorAtivo(followsTable.seguidoId)));
     const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(usersTable).where(eq(usersTable.id, user.id));
 
-    res.json({ token: accessToken, user: formatUser(user, posts || 0, seguidores || 0, seguindo || 0) });
+    res.json({ token: accessToken, user: { ...formatUser(user, posts || 0, seguidores || 0, seguindo || 0), ...(await bandeirasGlobais()) } });
   } catch (err) {
     (req as any).log?.error(erroSeguro(err), "Login: erro interno");
     res.status(500).json({ error: "Erro interno." });
@@ -744,7 +745,7 @@ router.get("/auth/me", requireAuth, async (req: AuthRequest, res): Promise<void>
     const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, user.id), utilizadorAtivo(followsTable.seguidorId)));
     const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, user.id), utilizadorAtivo(followsTable.seguidoId)));
 
-    res.json(formatUser(user, 0, seguidores || 0, seguindo || 0));
+    res.json({ ...formatUser(user, 0, seguidores || 0, seguindo || 0), ...(await bandeirasGlobais()) });
   } catch (err) {
     (req as any).log?.error(erroSeguro(err), "Auth/me: erro interno");
     res.status(500).json({ error: "Erro interno." });

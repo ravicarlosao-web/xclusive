@@ -13,7 +13,7 @@ import { etiquetaPrioritaria } from '@/lib/mensagensPrioritarias';
  */
 export function usePendentesPrioritarias(gatilho?: string) {
   const { user } = useAuth();
-  const ativo = user?.tipoConta === 'criador' && !!user.verificado;
+  const ativo = user?.tipoConta === 'criador' && !!user.verificado && !!user.mensagensPrioritariasAtivo;   // PR 26: interruptor desligado = nenhum pedido
   const q = useListPendingPriorityMessages({
     query: { queryKey: getListPendingPriorityMessagesQueryKey(), enabled: ativo, retry: false, refetchInterval: (c) => (c.state.status === 'error' ? false : 30_000), refetchOnWindowFocus: (c) => c.state.status !== 'error' },
   });

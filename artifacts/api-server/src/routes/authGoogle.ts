@@ -34,6 +34,7 @@ import { MSG_CONTA_BANIDA, identificadorBloqueado } from "../lib/banimento";
 import { mensagemContaEncerrada, CODIGO_CONTA_ENCERRADA, utilizadorAtivo } from "../lib/encerramento";
 import { erroSeguro } from "../lib/erroSeguro";
 import { validate } from "../lib/validate";
+import { bandeirasGlobais } from "../lib/bandeirasGlobais";
 import { googleClientId, verificarIdToken, GoogleTokenInvalido, GoogleIndisponivel, type IdentidadeGoogle } from "../lib/googleIdToken";
 import {
   LEGAL_DOCS, validarDataNascimento, registerSchema, setRefreshCookie, formatUser, normalizarEmailConta, violacaoUnica,
@@ -128,7 +129,7 @@ async function emitirSessao(req: Request, res: Response, user: typeof usersTable
   const [{ seguidores }] = await db.select({ seguidores: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidoId, user.id), utilizadorAtivo(followsTable.seguidorId)));
   const [{ seguindo }] = await db.select({ seguindo: sql<number>`count(*)::int` }).from(followsTable).where(and(eq(followsTable.seguidorId, user.id), utilizadorAtivo(followsTable.seguidoId)));
   const [{ posts }] = await db.select({ posts: sql<number>`count(*)::int` }).from(usersTable).where(eq(usersTable.id, user.id));   // igual ao login normal
-  res.status(estado).json({ token: accessToken, user: formatUser(user, posts || 0, seguidores || 0, seguindo || 0) });
+  res.status(estado).json({ token: accessToken, user: { ...formatUser(user, posts || 0, seguidores || 0, seguindo || 0), ...(await bandeirasGlobais()) } });
 }
 
 // ── Configuração pública ─────────────────────────────────────────────────────────────────────────

@@ -26,16 +26,12 @@ const statusDe = (e: unknown): number | undefined => (e as { status?: number } |
 export const estaDesligada = (e: unknown): boolean => statusDe(e) === 403 && codigoDe(e) === 'funcionalidade_desligada';
 
 /**
- * O interruptor global está ligado? Pergunta-se ao servidor com a PRÓPRIA conta (a oferta pública de quem não é criadora responde 200 «não disponível»,
- * e com o interruptor desligado responde 403): não há endpoint novo. Sem sessão ou com qualquer erro, conta como desligado.
+ * O interruptor global está ligado? (PR 26) A API di-lo na resposta do utilizador (`mensagensPrioritariasAtivo`, mesma validade que o resto dessa resposta):
+ * não há sondagem nem pedido que dê 403. Sem sessão ou com a bandeira ausente, conta como desligado.
  */
 export function useFuncionalidadePrioritarias(): boolean {
   const { user } = useAuth();
-  const username = user?.username ?? '';
-  const q = useGetPriorityMessageOffer(username, {
-    query: { queryKey: getGetPriorityMessageOfferQueryKey(username), enabled: !!username, retry: false, staleTime: 5 * 60_000, refetchOnWindowFocus: false },
-  });
-  return q.isSuccess;
+  return !!user?.mensagensPrioritariasAtivo;
 }
 
 /**
@@ -43,8 +39,9 @@ export function useFuncionalidadePrioritarias(): boolean {
  * a criadora tem a opção ligada e o utilizador NÃO pode escrever-lhe de graça e não tem outra prioritária pendente.
  */
 export function useOfertaPrioritaria(username: string, enabled: boolean) {
+  const ligada = useFuncionalidadePrioritarias();
   const q = useGetPriorityMessageOffer(username, {
-    query: { queryKey: getGetPriorityMessageOfferQueryKey(username), enabled: enabled && !!username, retry: false, staleTime: 0, refetchOnWindowFocus: false },
+    query: { queryKey: getGetPriorityMessageOfferQueryKey(username), enabled: ligada && enabled && !!username, retry: false, staleTime: 0, refetchOnWindowFocus: false },
   });
   const o = q.data;
   const ativa = q.isSuccess;
