@@ -33,6 +33,13 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface UploadQueueStatus {
+  /** Conversões a decorrer */
+  active: number;
+  /** Conversões em espera */
+  queued: number;
+}
+
 export type RegisterInputTipoConta = typeof RegisterInputTipoConta[keyof typeof RegisterInputTipoConta];
 
 

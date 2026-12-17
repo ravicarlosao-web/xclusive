@@ -9,10 +9,20 @@ import * as zod from 'zod/v4';
 
 
 /**
+ * Sem autenticação e sem limite de pedidos (para o verificador externo de disponibilidade). Faz uma consulta mínima à base de dados com tempo-limite de 2 s.
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
   "status": zod.string()
+})
+
+
+/**
+ * @summary Estado da fila de conversão de vídeo (exige sessão)
+ */
+export const GetUploadQueueStatusResponse = zod.object({
+  "active": zod.int().describe('Conversões a decorrer'),
+  "queued": zod.int().describe('Conversões em espera')
 })
 
 

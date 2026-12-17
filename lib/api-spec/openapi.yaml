@@ -28,6 +28,7 @@ paths:
       operationId: healthCheck
       tags: [health]
       summary: Health check
+      description: Sem autenticação e sem limite de pedidos (para o verificador externo de disponibilidade). Faz uma consulta mínima à base de dados com tempo-limite de 2 s.
       responses:
         "200":
           description: Healthy
@@ -35,6 +36,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+        "503":
+          description: A base de dados não respondeu a tempo (sem detalhes no corpo)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /upload/queue-status:
+    get:
+      operationId: getUploadQueueStatus
+      tags: [creator]
+      summary: Estado da fila de conversão de vídeo (exige sessão)
+      responses:
+        "200":
+          description: Conversões em curso e em espera
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadQueueStatus"
+        "401":
+          description: Não autenticado
 
   # AUTH
   /auth/register:
@@ -2504,6 +2526,13 @@ components:
         status:
           type: string
       required: [status]
+
+    UploadQueueStatus:
+      type: object
+      required: [active, queued]
+      properties:
+        active: { type: integer, description: "Conversões a decorrer" }
+        queued: { type: integer, description: "Conversões em espera" }
 
     # AUTH
     RegisterInput:

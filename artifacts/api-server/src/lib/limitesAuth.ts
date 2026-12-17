@@ -13,18 +13,18 @@ import { erroSeguro } from "./erroSeguro";
  * tem de os listar: migração alargar_admin_login_controlo_tipos.sql) e `chave` = SHA-256 do email normalizado (nunca o email, e igual para contas que existem e que não existem) ou o IP normalizado (IPv6 ao prefixo /56).
  * Sobrevivem aos reinícios do pm2 e valem para todas as instâncias. Os limites em memória do Express (app.ts) ficam só como teto contra inundações.
  *
- *  • LOGIN: só as tentativas FALHADAS contam (um login certo não gasta quota e apaga as falhas da conta). 8 falhas/15 min por conta e 30 falhas/15 min por IP → bloqueio de 15 min.
- *  • REGISTO: só pedidos válidos que chegam à tentativa de criar a conta (a validação, 400, não gasta quota): 20/hora por IP e 5/hora por email.
- *  • RECUPERAR PALAVRA-PASSE: 30 pedidos/hora por IP (além dos 3/hora por email que já existem na BD). A resposta é a mesma para contas que existem e que não existem.
+ *  • LOGIN: só as tentativas FALHADAS contam (um login certo não gasta quota e apaga as falhas da conta). 8 falhas/15 min por conta (o que protege de verdade) e 150 falhas/15 min por IP (generoso: as redes móveis angolanas partilham o mesmo IP, CGNAT) → bloqueio de 15 min.
+ *  • REGISTO: só pedidos válidos que chegam à tentativa de criar a conta (a validação, 400, não gasta quota): 100/hora por IP (CGNAT) e 5/hora por email (o que protege de verdade).
+ *  • RECUPERAR PALAVRA-PASSE: 60 pedidos/hora por IP (CGNAT; além dos 3/hora por email que já existem na BD). A resposta é a mesma para contas que existem e que não existem.
  * SEM FALHA SILENCIOSA: se a BD recusar ou não responder, regista-se um ERRO (nome e código do erro, nunca dados pessoais) e o pedido é limitado por um contador EM MEMÓRIA com os mesmos valores
  * (por processo, perdido no reinício: pior que a BD, mas nunca «sem limite»). No arranque, `verificarLimitesAuthArranque()` testa uma escrita por tipo (transação revertida) e grita se falhar.
  */
 export const LIMITES_AUTH = {
   loginConta: { tipo: "lgc", limite: 8, janelaMin: 15, bloqueioMin: 15 },
-  loginIp: { tipo: "lgi", limite: 30, janelaMin: 15, bloqueioMin: 15 },
-  registoIp: { tipo: "rgi", limite: 20, janelaMin: 60 },
+  loginIp: { tipo: "lgi", limite: 150, janelaMin: 15, bloqueioMin: 15 },
+  registoIp: { tipo: "rgi", limite: 100, janelaMin: 60 },
   registoEmail: { tipo: "rge", limite: 5, janelaMin: 60 },
-  recuperarIp: { tipo: "rci", limite: 30, janelaMin: 60 },
+  recuperarIp: { tipo: "rci", limite: 60, janelaMin: 60 },
 } as const;
 export const TIPOS_LIMITES_AUTH: readonly string[] = Object.values(LIMITES_AUTH).map((l) => l.tipo);
 const TIPOS = TIPOS_LIMITES_AUTH;

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { BYTES_CABECALHO, detetarTipoReal, ErroInatividade, ErroSemEspaco, ErroServidorOcupado, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
+import { BYTES_CABECALHO, detetarTipoReal, ErroConversaoVideo, ErroInatividade, ErroSemEspaco, ErroServidorOcupado, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { db, usersTable } from "@workspace/db";
@@ -151,8 +151,16 @@ const videoQueue = new TranscodeQueue();
  * Transcodes video to H.264, scales to max 1080p, applies CRF compression,
  * and relocates the moov atom with +faststart.
  */
+/**
+ * Tempo-limite da conversão (PR 30): 20 minutos por vídeo, contados desde que o FFmpeg arranca (não conta a espera na fila). Passado esse tempo o processo é MORTO (SIGKILL),
+ * e o envio falha com ErroConversaoVideo (422 em português; `terminar` apaga os temporários, entrada e saída parcial): um FFmpeg encravado nunca prende a fila nem o CPU da API.
+ * `VIDEO_TRANSCODE_TIMEOUT_MS` só existe para os testes (aceita 100 ms a 2 h; fora disso vale o padrão).
+ */
+const FFMPEG_TIMEOUT_PADRAO_MS = 20 * 60 * 1000;
+const ffmpegTimeoutMs = (): number => { const n = Number(process.env.VIDEO_TRANSCODE_TIMEOUT_MS); return Number.isFinite(n) && n >= 100 && n <= 2 * 60 * 60 * 1000 ? n : FFMPEG_TIMEOUT_PADRAO_MS; };
+
 function transcodeAndFaststart(inputPath: string, outputPath: string): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const crf = process.env.VIDEO_TRANSCODE_CRF || "23";
     const ffmpeg = spawn("ffmpeg", [
       "-y",
@@ -166,12 +174,20 @@ function transcodeAndFaststart(inputPath: string, outputPath: string): Promise<b
       outputPath,
     ]);
 
-    let stderr = "";
+    let stderr = "", terminado = false;
+    const relogio = setTimeout(() => {
+      if (terminado) return; terminado = true;
+      try { ffmpeg.kill("SIGKILL"); } catch { /* já terminou */ }
+      logger.error({ codigo: "ffmpeg_timeout", limiteMs: ffmpegTimeoutMs() }, "FFmpeg: a conversão passou do tempo-limite e o processo foi terminado");
+      reject(new ErroConversaoVideo());
+    }, ffmpegTimeoutMs());
+    relogio.unref?.();
     ffmpeg.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
     });
 
     ffmpeg.on("close", (code) => {
+      clearTimeout(relogio); if (terminado) return; terminado = true;
       if (code === 0) {
         resolve(true);
       } else {
@@ -181,6 +197,7 @@ function transcodeAndFaststart(inputPath: string, outputPath: string): Promise<b
     });
 
     ffmpeg.on("error", (err) => {
+      clearTimeout(relogio); if (terminado) return; terminado = true;
       logger.warn({ err: (err as Error).message }, "FFmpeg não disponível no servidor; a enviar vídeo original");
       resolve(false);
     });
@@ -297,6 +314,7 @@ const discoStorage: multer.StorageEngine = {
     file.stream.pipe(escrita);
 
     escrita.on("finish", async () => {
+      clearTimeout(relogio);   // PR 30: o corpo já chegou todo; o relógio de inatividade (120 s) só vale ENQUANTO o cliente envia. Sem isto, qualquer conversão ou envio ao CDN com mais de 2 min dava «envio parado» (408) e o tempo-limite de 20 min do FFmpeg nunca chegava a valer.
       if (concluido) { void apagarTemporarios(); return; }
       try {
         const real = detetarTipoReal(await lerCabecalho(entrada));
@@ -382,6 +400,7 @@ const receberFicheiros: RequestHandler = (req, res, next) => {
       responder(413, { error: textoTamanho(req, nome, mime, (req as any).__upload?.excedeu?.n ?? (req as any).__upload?.n ?? 0, limite), codigo: "ficheiro_demasiado_grande", ficheiro: nomeCurto(nome).slice(0, 120), limiteMb: limite }, "Ficheiro recusado: acima do limite de tamanho");
       return;
     }
+    if (err instanceof ErroConversaoVideo) { responder(422, { error: "O vídeo demorou demasiado a ser processado e o envio foi cancelado. Tenta outra vez com um vídeo mais curto ou mais leve.", codigo: err.codigo }, "Envio recusado: a conversão do vídeo passou do tempo-limite"); return; }
     if (err instanceof ErroInatividade) { responder(408, { error: "O envio ficou parado e foi cancelado. Tenta novamente.", codigo: err.codigo }, "Envio recusado: sem dados durante demasiado tempo"); return; }
     if (err instanceof ErroSemEspaco || err instanceof ErroServidorOcupado) { responder(503, { error: err instanceof ErroServidorOcupado ? "O servidor está ocupado a processar vídeos. Tenta novamente daqui a alguns minutos." : "O servidor não consegue receber ficheiros neste momento. Tenta novamente daqui a pouco.", codigo: err.codigo }, "Envio recusado: servidor sem capacidade"); return; }
     if (e.code === "LIMIT_FILE_COUNT") { responder(400, { error: `Podes enviar no máximo ${MAX_FICHEIROS} ficheiros de cada vez.`, codigo: "demasiados_ficheiros" }, "Envio recusado: demasiados ficheiros"); return; }
@@ -465,7 +484,8 @@ router.post(
   },
 );
 
-router.get("/upload/queue-status", (req, res) => {
+// PR 30: exige sessão (antes era público e mostrava a carga de vídeo do servidor a qualquer pessoa).
+router.get("/upload/queue-status", requireAuth, (req, res) => {
   res.json(videoQueue.getStatus());
 });
 

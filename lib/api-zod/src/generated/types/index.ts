@@ -200,6 +200,7 @@ export * from './transaction';
 export * from './transactionTipo';
 export * from './unreadCount';
 export * from './updateMyColabSettings200';
+export * from './uploadQueueStatus';
 export * from './userProfile';
 export * from './userProfilePreferenciaMais18';
 export * from './userProfileQuemPodeEscrever';
