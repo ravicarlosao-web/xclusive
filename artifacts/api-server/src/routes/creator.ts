@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eContaAdmin } from "../lib/contasPublicas";
 import { db, subscriptionPlansTable, subscriptionsTable, purchasesTable, usersTable, postsTable, followsTable } from "@workspace/db";
-import { eq, and, sql, desc, inArray, isNotNull, lte } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import { z } from "zod/v4";
 import { requireAuth, requireCreator, type AuthRequest } from "../lib/auth";
 import { validate } from "../lib/validate";
@@ -630,7 +630,20 @@ router.get("/creator/subscription-type", requireAuth, requireCreator, async (req
 
 router.patch("/creator/subscription-type", requireAuth, requireCreator, validate(subscriptionTypeSchema), async (req: AuthRequest, res): Promise<void> => {
   const { tipo } = req.body as z.infer<typeof subscriptionTypeSchema>;
-  await db.update(usersTable).set({ tipoSubscricao: tipo }).where(eq(usersTable.id, req.userId!));
+  // PR 24: ao passar a «paga», as subscrições GRATUITAS da criadora terminam (expiradas) na MESMA transação; as pagas não se tocam. A linha da criadora fica bloqueada primeiro, como em
+  // POST /subscriptions (que lê o tipo sob o mesmo bloqueio): uma subscrição gratuita concorrente ou entra antes e termina aqui, ou entra depois e recebe 409 «escolhe um plano».
+  await db.transaction(async (tx) => {
+    await bloquearUtilizadores(tx, [req.userId!]);
+    await tx.update(usersTable).set({ tipoSubscricao: tipo }).where(eq(usersTable.id, req.userId!));
+    if (tipo === "paga") {
+      await tx.update(subscriptionsTable).set({ estado: "expirada" }).where(and(
+        eq(subscriptionsTable.criadorId, req.userId!),
+        eq(subscriptionsTable.estado, "ativa"),
+        isNull(subscriptionsTable.renovacaoEm),
+        isNull(subscriptionsTable.planoId),
+      ));
+    }
+  });
   res.json({ tipo });
 });
 

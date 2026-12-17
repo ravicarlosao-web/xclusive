@@ -2,9 +2,8 @@ import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { criadorPublicoSql } from "./contasPublicas";
 import {
   db, postsTable, postMediaTable, likesTable, savedPostsTable, commentsTable, usersTable, followsTable,
-  subscriptionsTable, purchasesTable,
 } from "@workspace/db";
-import { subscricaoComAcesso } from "./exclusiveAccess";
+import { acessoEmLote } from "./exclusiveAccess";
 import { resolveMediaUrl, urlMedia } from "./storage";
 import { commentVisivel } from "./takedown";
 import { lerVisualizador, postVisivelPara } from "./conteudoMais18";
@@ -136,21 +135,8 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number, opcoes
     lerColaboracoesDePosts(ids, userId),
   ]);
 
-  // Conteúdo exclusivo: acesso do próprio autor, por subscrição com acesso ou por compra PPV (uma consulta cada, em lote).
-  const exclusivos = posts.filter((p) => p.exclusivo && p.autorId !== userId);
-  const comSubscricao = new Set<number>();
-  const comCompra = new Set<string>();
-  const comoParceira = new Set<number>();
-  if (exclusivos.length > 0) {
-    const subs = await db.select({ criadorId: subscriptionsTable.criadorId }).from(subscriptionsTable)
-      .where(and(eq(subscriptionsTable.subscriitorId, userId), inArray(subscriptionsTable.criadorId, [...new Set(exclusivos.map((p) => p.autorId))]), subscricaoComAcesso()));
-    for (const s of subs) comSubscricao.add(s.criadorId);
-    const compras = await db.select({ conteudoId: purchasesTable.conteudoId, vendedorId: purchasesTable.vendedorId }).from(purchasesTable)
-      .where(and(eq(purchasesTable.compradorId, userId), eq(purchasesTable.tipo, "ppv"), inArray(purchasesTable.conteudoId, exclusivos.map((p) => p.id))));
-    for (const c of compras) if (c.conteudoId !== null) comCompra.add(`${c.vendedorId}:${c.conteudoId}`);
-    // PR 23: a parceira de uma colaboração ativa tem acesso à publicação que partilha.
-    for (const e of exclusivos) { const col = colaboracoes.get(e.id); if (col && (col["parceira"] as { id: number }).id === userId) comoParceira.add(e.id); }
-  }
+  // Conteúdo exclusivo: UMA regra para todo o site (lib/exclusiveAccess.ts → decidirAcesso): autora, parceira de colaboração ativa, compra do desbloqueio; a subscrição só abre as exclusivas SEM preço.
+  const comAcesso = await acessoEmLote(userId, posts);
 
   // Infração +18 ativa: só importa nos posts da própria pessoa (esconde "Tirar +18").
   const meus = posts.filter((p) => p.autorId === userId).map((p) => p.id);
@@ -166,7 +152,7 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number, opcoes
 
   return posts.map((post) => {
     const user = autorPor.get(post.autorId);
-    const acesso = !post.exclusivo || post.autorId === userId || (comSubscricao.has(post.autorId) && !colaboracoes.has(post.id)) || comCompra.has(`${post.autorId}:${post.id}`) || comoParceira.has(post.id) || !!opcoes.acessoTotal?.has(post.id);
+    const acesso = comAcesso.has(post.id) || !!opcoes.acessoTotal?.has(post.id);   // acessoTotal: pré-visualização da colaboração (só autora e parceira)
     const media = mediaPor.get(post.id) ?? [];
     const mediaSegura = acesso
       ? media.map((m) => ({ id: m.id, url: resolveMediaUrl(m.url), tipo: m.tipo, ordem: m.ordem }))
@@ -178,7 +164,9 @@ export async function formatarPostsEmLote(posts: Linha[], userId: number, opcoes
         avatarUrl: urlMedia(user.avatarUrl), verificado: user.verificado, tipoConta: user.tipoConta,
         estaASeguir: false, segueVoce: false, totalSeguidores: 0,
       } : null,
-      legenda: post.legenda,
+      // PR 24: publicação exclusiva BLOQUEADA → sem legenda (+ legendaOculta); os contadores continuam visíveis
+      legenda: acesso ? post.legenda : null,
+      ...(acesso ? {} : { legendaOculta: true }),
       localizacao: post.localizacao,
       tipo: post.tipo,
       media: mediaSegura,

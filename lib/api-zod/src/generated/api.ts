@@ -798,7 +798,8 @@ export const GetUserPostsResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -901,7 +902,8 @@ export const GetFeedResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -1021,7 +1023,8 @@ export const CreatePostResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -1109,7 +1112,8 @@ export const GetPostResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -1574,7 +1578,8 @@ export const GetExploreResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -2218,7 +2223,8 @@ export const GetColabResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -2536,7 +2542,8 @@ export const PublishColabDraftResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({
@@ -3118,7 +3125,8 @@ export const GetDestaqueResponse = zod.object({
   "segueVoce": zod.boolean().optional(),
   "totalSeguidores": zod.int().optional()
 }),
-  "legenda": zod.string().nullish(),
+  "legenda": zod.string().nullish().describe('Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).'),
+  "legendaOculta": zod.boolean().optional().describe('PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição.'),
   "localizacao": zod.string().nullish(),
   "tipo": zod.enum(['imagem', 'video', 'carrossel', 'texto']),
   "media": zod.array(zod.object({

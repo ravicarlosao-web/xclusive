@@ -637,8 +637,13 @@ export interface PostColaboracao {
 export interface Post {
   id: number;
   autor: UserSummary;
-  /** @nullable */
+  /**
+     * Nula numa publicação exclusiva BLOQUEADA para quem a vê (ver legendaOculta).
+     * @nullable
+     */
   legenda?: string | null;
+  /** PR 24 - só presente (true) numa publicação exclusiva bloqueada; o servidor não envia a legenda e o site mostra um texto de substituição. */
+  legendaOculta?: boolean;
   /** @nullable */
   localizacao?: string | null;
   tipo: PostTipo;
