@@ -229,6 +229,8 @@ router.get("/creator/transactions", requireAuth, requireCreator, async (req: Aut
       valor: parseFloat(String(p.valor)),
       utilizador: { id: u.id, username: u.username, nomeExibicao: u.nomeExibicao, avatarUrl: urlMedia(u.avatarUrl), verificado: u.verificado, tipoConta: u.tipoConta, estaASeguir: false, segueVoce: false, totalSeguidores: 0 },
       descricao: p.descricao,
+      colabId: p.colabId ?? null,   // PR 28 (aditivo): venda numa colaboração
+      colab: p.colabId !== null && p.colabId !== undefined,
       criadoEm: p.criadoEm.toISOString(),
     })),
     page,

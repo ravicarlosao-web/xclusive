@@ -1660,7 +1660,8 @@ export const searchQueryTypeDefault = `all`;
 
 export const SearchQueryParams = zod.object({
   "q": zod.coerce.string(),
-  "type": zod.enum(['accounts', 'hashtags', 'all']).default(searchQueryTypeDefault)
+  "type": zod.enum(['accounts', 'hashtags', 'all']).default(searchQueryTypeDefault),
+  "paraColab": zod.coerce.boolean().optional().describe('PR 28 (aditivo): `true` = pesquisa para convidar uma parceira de colaboração. As contas só devolvem criadoras verificadas que aceitam convites de colaboração (colab_aceita_convites) e nunca a própria conta. Sem o parâmetro, a pesquisa é a de sempre.')
 })
 
 export const SearchResponse = zod.object({
@@ -3436,6 +3437,8 @@ export const GetCreatorTransactionsResponse = zod.object({
   "totalSeguidores": zod.int().optional()
 }).optional(),
   "descricao": zod.string().nullish(),
+  "colabId": zod.int().nullish().describe('PR 28 (aditivo, opcional): id da colaboração quando a linha é uma venda numa colaboração (cada venda tem duas linhas, uma por criadora, e cada criadora vê só a dela, com a sua parte). Ausente ou null = venda normal.'),
+  "colab": zod.boolean().optional().describe('PR 28 (aditivo, opcional): true se a linha é de uma venda numa colaboração; o ecrã mostra a etiqueta «Venda numa colaboração». Não altera valores nem somas.'),
   "criadoEm": zod.coerce.date()
 })),
   "page": zod.int(),

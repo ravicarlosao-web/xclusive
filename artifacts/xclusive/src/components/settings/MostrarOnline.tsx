@@ -27,10 +27,11 @@ export function MostrarOnline({ atual }: { atual: boolean | undefined }) {
 
   return (
     <section aria-labelledby="mostrar-online-titulo" className="space-y-2" data-testid="mostrar-online">
-      <div className="flex min-h-[44px] items-center justify-between gap-4">
-        <Label htmlFor="mostrar-online-interruptor" id="mostrar-online-titulo" className="text-base font-bold">Mostrar quando estou online</Label>
+      {/* PR 28: a linha inteira é a etiqueta do interruptor (alvo de toque ≥ 44 px; o aspeto do interruptor não muda) */}
+      <Label htmlFor="mostrar-online-interruptor" className="flex min-h-[44px] cursor-pointer items-center justify-between gap-4 text-base font-bold">
+        <span id="mostrar-online-titulo" className="min-w-0">Mostrar quando estou online</span>
         <Switch id="mostrar-online-interruptor" checked={ligado} disabled={gravar.isPending} onCheckedChange={(v) => { void mudar(v); }} aria-describedby="mostrar-online-ajuda" data-testid="mostrar-online-interruptor" />
-      </div>
+      </Label>
       <p id="mostrar-online-ajuda" className="text-sm text-muted-foreground">Mostra um ponto verde no teu perfil quando estás ativa. Desligado, ninguém vê quando estás online.</p>
       <p role={estado?.tipo === 'erro' ? 'alert' : 'status'} data-testid="mostrar-online-estado" className={`min-h-[1.25rem] text-sm ${estado?.tipo === 'erro' ? 'text-destructive' : 'text-muted-foreground'}`}>{estado?.texto ?? ''}</p>
     </section>

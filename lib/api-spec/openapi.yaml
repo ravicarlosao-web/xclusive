@@ -1307,6 +1307,14 @@ paths:
             type: string
             enum: [accounts, hashtags, all]
             default: all
+        - name: paraColab
+          in: query
+          required: false
+          description: >-
+            PR 28 (aditivo): `true` = pesquisa para convidar uma parceira de colaboração. As contas só devolvem criadoras verificadas que aceitam convites de colaboração (colab_aceita_convites) e nunca a própria conta.
+            Sem o parâmetro, a pesquisa é a de sempre.
+          schema:
+            type: boolean
       responses:
         "200":
           description: Resultados de pesquisa
@@ -4421,6 +4429,13 @@ components:
           $ref: "#/components/schemas/UserSummary"
         descricao:
           type: ["string", "null"]
+        colabId:
+          description: >-
+            PR 28 (aditivo, opcional): id da colaboração quando a linha é uma venda numa colaboração (cada venda tem duas linhas, uma por criadora, e cada criadora vê só a dela, com a sua parte). Ausente ou null = venda normal.
+          type: ["integer", "null"]
+        colab:
+          description: "PR 28 (aditivo, opcional): true se a linha é de uma venda numa colaboração; o ecrã mostra a etiqueta «Venda numa colaboração». Não altera valores nem somas."
+          type: boolean
         criadoEm:
           type: string
           format: date-time
