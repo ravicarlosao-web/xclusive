@@ -24,6 +24,7 @@ import { FaixaVerificacaoEmAnalise } from '@/components/shared/FaixaVerificacaoE
 import { AvisoVerificarEmail } from '@/components/settings/AvisoVerificarEmail';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
+import { ColabAtalho } from '@/components/colab/ColabAtalho';
 import { GRUPO_KZ } from '@/lib/formatarKz';
 type Period = '7d' | '30d' | '1y';
 
@@ -391,6 +392,8 @@ export default function Monetization() {
           <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Link>
       )}
+
+      <ColabAtalho />
 
       {/* Chart + Plans */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">

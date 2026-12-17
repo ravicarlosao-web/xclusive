@@ -1,6 +1,6 @@
 import { Post, useLikePost, useUnlikePost, useSavePost, useUnsavePost, useDeletePost, useUpdatePostMais18 } from '@workspace/api-client-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Heart, MessageCircle, Forward, Bookmark, Flag, Play, Trash2, MoreHorizontal, Link2 } from 'lucide-react';
+import { Heart, MessageCircle, Forward, Bookmark, Flag, Play, Trash2, MoreHorizontal, Link2, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { useState, useRef, useEffect } from 'react';
@@ -23,6 +23,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { VerifiedIcon } from '@/components/shared/VerifiedIcon';
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { GRUPO_KZ } from '@/lib/formatarKz';
+import { EtiquetaColab, outraCriadora } from '@/components/colab/EtiquetaColab';
+import { TerminarColabDialog } from '@/components/colab/TerminarColabDialog';
+import { useColab } from '@/lib/colab';
 interface PostCardProps {
   post: Post;
   onLike?: (postId: number) => void;
@@ -31,6 +34,8 @@ interface PostCardProps {
   onUnsave?: (postId: number) => void;
   /** 'feed': publicação contínua (sem cartão: linha divisória entre posts). 'cartao' (por omissão): cartão individual, como no modal de detalhe. */
   variante?: 'feed' | 'cartao';
+  /** Colab: o dono do perfil onde o cartão aparece (a etiqueta «Colab com @…» nomeia a outra criadora do ponto de vista dele). */
+  perfilDe?: string;
 }
 
 /** Altura máxima da media no feed: nunca mais alta do que o ecrã (vídeo 9:16 incluído). */
@@ -44,7 +49,7 @@ export function estiloMedia(proporcao: number, noFeed: boolean): React.CSSProper
   return { aspectRatio: proporcao, width: `min(${larguraMax}, calc(${ALTURA_MAX_MEDIA} * ${proporcao}))`, marginLeft: 'auto', marginRight: 'auto' };
 }
 
-export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 'cartao' }: PostCardProps) {
+export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 'cartao', perfilDe }: PostCardProps) {
   const noFeed = variante === 'feed';
   const { user, isSubscribed, isPostUnlocked } = useAuth();
   // Estado real das minhas subscrições (servidor): faz o cartão reagir a subscrever, renovar, cancelar ou expirar.
@@ -58,6 +63,10 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
   const { mutate: apiUnsave } = useUnsavePost();
   const { mutate: apiDeletePost, isPending: isDeletingPost } = useDeletePost();
   const { mutate: apiUpdateMais18, isPending: isUpdatingMais18 } = useUpdatePostMais18();
+  // Colab: a etiqueta vem dos dados (post.colaboracao); a ação «Terminar» só existe para as duas criadoras e com o Colab ligado.
+  const colab = useColab();
+  const [terminarColabAberto, setTerminarColabAberto] = useState(false);
+  const euNaColab = !!post.colaboracao && !!user && (post.colaboracao.autora?.id === user.id || post.colaboracao.parceira?.id === user.id);
 
   function invalidateFeed() {
     queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
@@ -333,6 +342,11 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                     <Flag className="h-4 w-4" aria-hidden="true" /> Denunciar
                   </DropdownMenuItem>
                 )}
+                {colab.ligado && euNaColab && (
+                  <DropdownMenuItem data-testid="post-terminar-colab" onSelect={() => setTerminarColabAberto(true)} className="min-h-[44px] gap-2 text-destructive focus:text-destructive">
+                    <Users className="h-4 w-4" aria-hidden="true" /> Terminar colaboração
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="post-copiar-ligacao" onSelect={copiarLigacao} className="min-h-[44px] gap-2">
                   <Link2 className="h-4 w-4" aria-hidden="true" /> Copiar ligação
@@ -341,6 +355,8 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
             </DropdownMenu>
           </div>
         </div>
+
+        <EtiquetaColab colab={post.colaboracao} de={perfilDe ?? post.autor.username} className={noFeed ? 'px-4' : 'px-3 sm:px-4'} />
 
         {/* Legenda por cima da imagem (posts de texto já mostram o texto no próprio cartão) */}
         {post.legenda && !isTextPost && (
@@ -560,6 +576,9 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
         onTipSent={handleTipSuccess}
       />
 
+      {euNaColab && post.colaboracao && (
+        <TerminarColabDialog aberto={terminarColabAberto} colabId={post.colaboracao.id} outra={outraCriadora(post.colaboracao, user?.username) ?? ''} onFechar={() => setTerminarColabAberto(false)} />
+      )}
       <ReportDialog open={reportOpen} onClose={() => setReportOpen(false)} targetType="post" targetId={post.id} />
 
       {/* Unlock Modal (pay-per-view) */}
