@@ -51,7 +51,8 @@ const TX_META: Record<string, { icon: React.FC<any>; color: string; label: strin
   subscricao:   { icon: Sparkles,      color: 'text-primary',    label: 'Subscrição'    },
   levantamento: { icon: TrendingDown,  color: 'text-muted-foreground', label: 'Levantamento'  },
   ajuste:       { icon: RefreshCw,     color: 'text-muted-foreground',                label: 'Ajuste de saldo' },
-  mensagem_prioritaria: { icon: MoneyIcon, color: 'text-foreground', label: 'Mensagem prioritária' },   // PR 22: débito do fã; a criadora recebe «Mensagem prioritária recebida» (crédito líquido)
+  mensagem_prioritaria: { icon: MoneyIcon, color: 'text-foreground', label: 'Mensagem prioritária' },
+  colab_venda:  { icon: MoneyIcon, color: 'text-foreground', label: 'Venda numa colaboração' },   // PR 25: crédito da criadora (a sua parte) numa colaboração   // PR 22: débito do fã; a criadora recebe «Mensagem prioritária recebida» (crédito líquido)
 };
 
 // ─── Hook para transações reais ───────────────────────────────────────────────

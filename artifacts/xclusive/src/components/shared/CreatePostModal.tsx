@@ -8,6 +8,8 @@ import { Switch } from '@/components/ui/switch';
 import { useCreatePost } from '@workspace/api-client-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
+import { PassoParceira, type ConviteEscolhido } from '@/components/colab/PassoParceira';
+import { useColab, COLAB_OMISSAO, textoErroColab } from '@/lib/colab';
 import { MobileDataWarningDialog } from './MobileDataWarningDialog';
 import {
   ImagePlus, MapPin, Lock, X, ChevronLeft, ChevronRight,
@@ -142,6 +144,11 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   const [mais18, setMais18] = useState<boolean | null>(null);
   const [preco, setPreco] = useState('');
   const [audiencia, setAudiencia] = useState<Audiencia>('todos');
+  // PR 25 — Colab: convite opcional a outra criadora (só existe com o Colab ligado). A publicação fica retida até ela aceitar.
+  const colab = useColab();
+  const [convite, setConvite] = useState<ConviteEscolhido>({ parceira: null, percentagem: COLAB_OMISSAO.omissao });
+  const comConvite = colab.ligado && !!convite.parceira;
+  const dadosColab = comConvite ? { colab: { parceira: convite.parceira!.username, percentagem: convite.percentagem } } : {};
 
   // Text post state
   const [textoConteudo, setTextoConteudo] = useState('');
@@ -264,6 +271,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setMais18(null);
     setPreco('');
     setAudiencia('todos');
+    setConvite({ parceira: null, percentagem: COLAB_OMISSAO.omissao });
     setTextoConteudo('');
     setTextoLocalizacao('');
     setTextoExclusivo(false);
@@ -450,14 +458,15 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
     setAGuardarPost(true);
     createPost(
-      { data: { legenda: legenda.trim() || undefined, localizacao: localizacao.trim() || undefined, tipo, media: uploadedMedia, exclusivo, mais18, precoDesbloqueio: precoNumerico } },
+      { data: { legenda: legenda.trim() || undefined, localizacao: localizacao.trim() || undefined, tipo, media: uploadedMedia, exclusivo, mais18, precoDesbloqueio: precoNumerico, ...dadosColab } },
       {
         onSuccess: () => {
           setUploadStage('done');
           apagarRascunho();
           midiaEnviadaRef.current = null;
           queryClient.invalidateQueries({ queryKey: ['/api/feed'] });
-          toast.success('Publicação criada com sucesso!');
+          if (comConvite) queryClient.invalidateQueries({ queryKey: ['/api/colab'] });
+          toast.success(comConvite ? `Convite enviado a @${convite.parceira!.username}.` : 'Publicação criada com sucesso!');
           setTimeout(() => { handleClose(true); }, 800);   // forçado: este fecho corre num closure antigo
         },
         onError: (err: any) => {
@@ -494,10 +503,11 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       : undefined;
     enviandoRef.current = true;
     createPost(
-      { data: { legenda: textoConteudo.trim(), localizacao: textoLocalizacao.trim() || undefined, tipo: 'texto', media: [], exclusivo: textoExclusivo, precoDesbloqueio: precoNumerico } },
+      { data: { legenda: textoConteudo.trim(), localizacao: textoLocalizacao.trim() || undefined, tipo: 'texto', media: [], exclusivo: textoExclusivo, precoDesbloqueio: precoNumerico, ...dadosColab } },
       {
-        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); toast.success('Publicação criada!'); apagarRascunho(); handleClose(true); },
-        onError: () => { toast.error('Erro ao criar publicação.'); handleClose(true); },
+        onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['/api/feed'] }); if (comConvite) queryClient.invalidateQueries({ queryKey: ['/api/colab'] }); toast.success(comConvite ? `Convite enviado a @${convite.parceira!.username}.` : 'Publicação criada!'); apagarRascunho(); handleClose(true); },
+        // Com convite o texto não se perde: o erro (limite de convites, parceira indisponível…) diz-se e o assistente fica aberto para corrigir.
+        onError: (err: any) => { if (comConvite) { enviandoRef.current = false; toast.error(textoErroColab(err, 'Erro ao criar publicação.')); return; } toast.error('Erro ao criar publicação.'); handleClose(true); },
       }
     );
   }
@@ -517,6 +527,9 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
 
   const current = mediaFiles[currentIndex];
   const textoRemaining = MAX_TEXTO - textoConteudo.length;
+  // Em colaboração a publicação é gratuita ou com preço: «só subscritores» sem preço não é possível (o servidor recusa-o).
+  const colabSemPreco = comConvite && exclusivo && !(Number(preco) > 0);
+  const colabTextoSemPreco = comConvite && textoExclusivo && !(Number(textoPreco) > 0);
   const hasVideo = mediaFiles.some(m => m.tipo === 'video');
   const mainVideo = mediaFiles.find(m => m.tipo === 'video');
   const hasLongVideo = mediaFiles.some(isLongVideo);
@@ -548,19 +561,19 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2" data-testid={testid}>
       <div className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10"><Lock className="h-4 w-4 text-primary" /></div>
-        <div><p className="text-sm font-semibold">Conteúdo exclusivo</p><p className="text-xs text-muted-foreground">Apenas subscritores ativos</p></div>
+        <div><p className="text-sm font-semibold">Só para subscritores (mensalidade)</p></div>
       </div>
       <Switch checked={marcado} onCheckedChange={mudar} aria-label="Conteúdo exclusivo" />
     </label>
   );
   const campoPreco = (valor: string, set: (v: string) => void, exemplo: string, idc: string) => (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={idc} className={rotulo}>Preço de desbloqueio (Kz) — opcional</Label>
+      <Label htmlFor={idc} className="text-sm font-semibold leading-snug">Vender esta publicação por um preço (todos pagam, subscritores também)</Label>
       <div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Kz</span>
         <Input id={idc} type="number" inputMode="numeric" placeholder={exemplo} min={0} step={100} value={valor} onChange={e => set(e.target.value)} className={cn(campo, 'pl-10')} />
       </div>
-      <p className="text-xs text-muted-foreground">Deixa vazio para mostrar apenas a subscritores ativos</p>
+      <p className="text-xs text-muted-foreground" data-testid="preco-ajuda">{Number(valor) > 0 ? 'Quem ainda não pagou esta publicação paga o preço para a ver, mesmo sendo subscritor.' : 'Sem preço, só quem paga a mensalidade vê esta publicação (opcional).'}</p>
     </div>
   );
   const miniatura = current && (
@@ -579,8 +592,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
           <div className="mb-5 flex h-24 w-24 items-center justify-center rounded-3xl border border-yellow-500/30 bg-yellow-500/10">
             {uploadStage === 'error' ? <AlertCircle className="h-10 w-10 text-destructive" /> : <CheckCircle2 className="h-10 w-10 text-green-700 dark:text-green-400" />}
           </div>
-          <h2 className="mb-1 text-xl font-bold tracking-tight text-foreground">{uploadStage === 'done' ? 'Publicação concluída!' : 'Ocorreu um erro'}</h2>
-          <p className="mb-5 max-w-sm text-sm text-muted-foreground">{uploadStage === 'done' ? 'A tua publicação já está disponível no feed do Xclusive.' : (uploadError || 'Não foi possível completar o envio.')}</p>
+          <h2 className="mb-1 text-xl font-bold tracking-tight text-foreground">{uploadStage === 'done' ? (comConvite ? 'Convite enviado!' : 'Publicação concluída!') : 'Ocorreu um erro'}</h2>
+          <p className="mb-5 max-w-sm text-sm text-muted-foreground">{uploadStage === 'done' ? (comConvite ? `A publicação sai nos vossos perfis quando @${convite.parceira!.username} aceitar o convite. Até lá fica retida.` : 'A tua publicação já está disponível no feed do Xclusive.') : (uploadError || 'Não foi possível completar o envio.')}</p>
         </>
       )}
       {mainVideo && (
@@ -647,10 +660,11 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><Type className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>
         <div><p className="text-sm font-semibold text-foreground">Publicação de texto</p><p className="mt-0.5 text-xs text-muted-foreground">Partilha um pensamento, opinião ou atualização — sem imagens</p></div>
       </button>
-      <button type="button" onClick={() => irPara('enquete')} data-testid="criar-enquete" className="group flex min-h-11 items-center gap-4 rounded-2xl border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/50">
+      <button type="button" onClick={() => irPara('enquete')} data-testid="criar-enquete" disabled={comConvite} aria-describedby={comConvite ? 'enquete-sem-colab' : undefined} className="group flex min-h-11 items-center gap-4 rounded-2xl border border-border p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-transparent">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><BarChart2 className="h-5 w-5 text-primary" strokeWidth={1.5} /></div>
         <div><p className="text-sm font-semibold text-foreground">Enquete</p><p className="mt-0.5 text-xs text-muted-foreground">Faz uma pergunta com 2 a 4 opções para votarem</p></div>
       </button>
+      {comConvite && <p id="enquete-sem-colab" data-testid="enquete-sem-colab" className="-mt-2 text-xs text-muted-foreground">Não há enquetes em colaboração. Tira o convite no último passo para criares uma enquete.</p>}
      </div>
     </div>
   ) : (
@@ -725,6 +739,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     <div className="flex flex-col gap-4 p-4">
       <div className="flex flex-col gap-2">
         <p className={rotulo} id="rotulo-audiencia">Audiência</p>
+        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda">Quem pode ver esta publicação no feed</p>
         {botaoAudiencia(audiencia, v => { setAudiencia(v); setExclusivo(v === 'subscritores'); })}
       </div>
       <div id="escolha-mais18" data-testid="escolha-mais18">
@@ -735,12 +750,14 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         {linhaExclusivo('linha-exclusivo', exclusivo, v => { setExclusivo(v); setAudiencia(v ? 'subscritores' : 'todos'); })}
       </div>
       {exclusivo && campoPreco(preco, setPreco, 'ex: 2990', 'publicar-preco')}
+      {colab.ligado && <PassoParceira valor={convite} onChange={setConvite} exclusivo={exclusivo} preco={Number(preco) > 0 ? Number(preco) : null} disabled={isCreatingPost} />}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground" data-testid="resumo-publicacao">
         {miniatura}
         <span className="rounded-full bg-secondary px-2.5 py-1">{mediaFiles.length} {mediaFiles.length === 1 ? 'ficheiro' : 'ficheiros'}</span>
         {hasVideo && <span className="flex items-center gap-1 rounded-full border border-yellow-500/20 bg-yellow-500/10 px-2.5 py-1 font-medium text-yellow-700 dark:text-yellow-400"><Film className="h-3 w-3" /> Vídeo {mainVideo?.duration ? `(${formatDuration(mainVideo.duration)})` : ''}</span>}
         <span className="rounded-full bg-secondary px-2.5 py-1">{AUDIENCIAS.find(a => a.value === audiencia)?.label}</span>
         {exclusivo && <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary"><Lock className="h-3 w-3" /> Exclusivo{preco && ` · ${Number(preco).toLocaleString('pt-PT')} Kz`}</span>}
+        {comConvite && <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary" data-testid="resumo-colab">Colab com @{convite.parceira!.username} · {convite.percentagem}%</span>}
       </div>
     </div>
   );
@@ -759,10 +776,12 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
       </div>
       <div className="flex flex-col gap-2">
         <p className={rotulo}>Audiência</p>
+        <p className="-mt-1 text-xs text-muted-foreground" data-testid="audiencia-legenda-texto">Quem pode ver esta publicação no feed</p>
         {botaoAudiencia(textoAudiencia, v => { setTextoAudiencia(v); setTextoExclusivo(v === 'subscritores'); })}
       </div>
       {linhaExclusivo('linha-exclusivo-texto', textoExclusivo, v => { setTextoExclusivo(v); setTextoAudiencia(v ? 'subscritores' : 'todos'); })}
       {textoExclusivo && campoPreco(textoPreco, setTextoPreco, 'ex: 990', 'publicar-texto-preco')}
+      {colab.ligado && <PassoParceira valor={convite} onChange={setConvite} exclusivo={textoExclusivo} preco={Number(textoPreco) > 0 ? Number(textoPreco) : null} disabled={isCreatingPost} />}
     </div>
   );
 
@@ -798,12 +817,12 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     rodape = <Button className={principal} onClick={() => irPara('acesso')} data-testid="assistente-principal">Seguinte</Button>;
   } else if (step === 'acesso') {
     titulo = 'Acesso e preço'; corpo = corpoAcesso;
-    aviso = mais18 === null ? <span data-testid="partilhar-motivo">Responde à pergunta «Este conteúdo é +18?» para publicar.</span> : undefined;
-    rodape = <Button className={principal} disabled={isCreatingPost || mediaFiles.length === 0 || mais18 === null} onClick={() => handleSubmit()} data-testid="assistente-principal">Publicar</Button>;
+    aviso = mais18 === null ? <span data-testid="partilhar-motivo">Responde à pergunta «Este conteúdo é +18?» para publicar.</span> : colabSemPreco ? <span data-testid="partilhar-motivo-colab">Com parceira, define um preço de desbloqueio ou desliga «Só para subscritores».</span> : undefined;
+    rodape = <Button className={principal} disabled={isCreatingPost || mediaFiles.length === 0 || mais18 === null || colabSemPreco} onClick={() => handleSubmit()} data-testid="assistente-principal">{comConvite ? 'Enviar convite' : 'Publicar'}</Button>;
   } else if (step === 'texto') {
     corpo = corpoTexto;
-    aviso = !textoConteudo.trim() ? 'Escreve algo para publicar.' : undefined;
-    rodape = <Button className={principal} disabled={isCreatingPost || !textoConteudo.trim()} onClick={handleSubmitTexto} data-testid="assistente-principal">Publicar</Button>;
+    aviso = !textoConteudo.trim() ? 'Escreve algo para publicar.' : colabTextoSemPreco ? <span data-testid="partilhar-motivo-colab">Com parceira, define um preço de desbloqueio ou desliga «Só para subscritores».</span> : undefined;
+    rodape = <Button className={principal} disabled={isCreatingPost || !textoConteudo.trim() || colabTextoSemPreco} onClick={handleSubmitTexto} data-testid="assistente-principal">{comConvite ? 'Enviar convite' : 'Publicar'}</Button>;
   } else {
     titulo = 'Nova enquete';
     corpo = <FormularioEnquete idFormulario="form-enquete" semBotao aPublicar={isCreatingPost} onPublicar={handleSubmitEnquete} aoValidar={setEnqueteValida} />;

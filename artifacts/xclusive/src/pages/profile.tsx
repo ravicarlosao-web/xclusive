@@ -400,7 +400,7 @@ export default function Profile() {
               </div>
             ) : (
               <div className="flex flex-col" data-testid="perfil-lista">
-                {filtradas.map((post) => <PostCard key={post.id} post={post} variante="feed" />)}
+                {filtradas.map((post) => <PostCard key={post.id} post={post} variante="feed" perfilDe={profile.username} />)}
               </div>
             )}
             {!isLoadingPosts && !isPostsError && !(termo && filtradas.length === 0) && carregarMais}
@@ -420,7 +420,7 @@ export default function Profile() {
                 </div>
               )
             ) : celulasFiltradas.length > 0 ? (
-              <GradeMidia posts={celulasFiltradas} onAbrir={setSelectedPost} />
+              <GradeMidia posts={celulasFiltradas} onAbrir={setSelectedPost} dono={profile.username} />
             ) : midia.hasNextPage ? (
               vazio(ImagemIcone, 'Sem resultados na mídia carregada', 'Ainda há publicações por carregar; carrega mais para continuar a procurar.')
             ) : (

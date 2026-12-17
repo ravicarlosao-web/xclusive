@@ -23,6 +23,8 @@ import Explore from '@/pages/explore';
 import MessagesList from '@/pages/messages';
 import MessageThread from '@/pages/message-thread';
 import Notifications from '@/pages/notifications';
+import Colab from '@/pages/colab';
+import ColabDetalhe from '@/pages/colab-detalhe';
 import Settings from '@/pages/settings';
 import Monetization from '@/pages/monetization';
 import BoasVindas from '@/pages/boas-vindas';
@@ -160,6 +162,8 @@ function Router() {
       <Route path="/mensagens">{(params) => <ProtectedRoute component={MessagesList} path="/mensagens" />}</Route>
       <Route path="/mensagens/:id">{(params) => <ProtectedRoute component={MessageThread} path="/mensagens/:id" />}</Route>
       <Route path="/notificacoes">{(params) => <ProtectedRoute component={Notifications} path="/notificacoes" />}</Route>
+      <Route path="/colab">{() => <ProtectedRoute component={Colab} path="/colab" />}</Route>
+      <Route path="/colab/:id">{() => <ProtectedRoute component={ColabDetalhe} path="/colab/:id" />}</Route>
       <Route path="/colecoes">{() => <ProtectedRoute component={Colecoes} path="/colecoes" />}</Route>
       <Route path="/colecoes/assinaturas">{() => <ProtectedRoute component={Colecoes} path="/colecoes/assinaturas" />}</Route>
       <Route path="/colecoes/comprado">{() => <ProtectedRoute component={Colecoes} path="/colecoes/comprado" />}</Route>

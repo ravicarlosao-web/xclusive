@@ -16,7 +16,22 @@ import { getGetNotificationsQueryKey } from '@workspace/api-client-react';
 
 import { MoneyIcon } from '@/components/shared/MoneyIcon';
 import { textoErroCarregar } from '@/lib/textoErro';
-type NotifTipo = 'novo_seguidor' | 'like_post' | 'comentario' | 'nova_subscricao' | 'pagamento_recebido' | 'mencao' | 'sistema' | 'gorjeta_recebida' | 'mensagem_prioritaria';
+import { Users } from 'lucide-react';
+type NotifTipo = 'novo_seguidor' | 'like_post' | 'comentario' | 'nova_subscricao' | 'pagamento_recebido' | 'mencao' | 'sistema' | 'gorjeta_recebida' | 'mensagem_prioritaria'
+  | 'colab_convite' | 'colab_aceite' | 'colab_recusado' | 'colab_expirado' | 'colab_cancelado' | 'colab_terminado' | 'colab_venda' | 'colab_moderacao';
+
+// PR 25 — Colab: o servidor escreve o texto de cada aviso (`mensagem`); estes são os textos de reserva. O id que vem em `postId` é o da COLABORAÇÃO.
+const COLAB_TEXTOS: Record<string, string> = {
+  colab_convite: 'convidou-te para uma colaboração.',
+  colab_aceite: 'aceitou o teu convite de colaboração.',
+  colab_recusado: 'recusou o teu convite de colaboração.',
+  colab_expirado: 'O convite de colaboração expirou sem resposta.',
+  colab_cancelado: 'cancelou o convite de colaboração.',
+  colab_terminado: 'A colaboração terminou.',
+  colab_venda: 'desbloqueou uma publicação em colaboração.',
+  colab_moderacao: 'Uma publicação em colaboração foi removida pela moderação.',
+};
+const ehColab = (t: string) => t in COLAB_TEXTOS;
 
 type FilterType = 'tudo' | 'mencoes';
 
@@ -24,7 +39,7 @@ const MENCAO_TYPES: NotifTipo[] = ['mencao', 'comentario'];
 const FILTROS: { id: FilterType; rotulo: string }[] = [{ id: 'tudo', rotulo: 'Tudo' }, { id: 'mencoes', rotulo: 'Menções' }];
 
 // Notificações de dinheiro: o ícone já traz o círculo, por isso não vai dentro de outro círculo (mantém o tamanho exterior e a cor de antes).
-const COR_DINHEIRO: Record<string, string> = { pagamento_recebido: 'text-emerald-600 dark:text-emerald-500', gorjeta_recebida: 'text-yellow-600 dark:text-yellow-500', mensagem_prioritaria: 'text-yellow-600 dark:text-yellow-500' };
+const COR_DINHEIRO: Record<string, string> = { pagamento_recebido: 'text-emerald-600 dark:text-emerald-500', colab_venda: 'text-emerald-600 dark:text-emerald-500', gorjeta_recebida: 'text-yellow-600 dark:text-yellow-500', mensagem_prioritaria: 'text-yellow-600 dark:text-yellow-500' };
 
 function renderIcon(tipo: NotifTipo) {
   switch (tipo) {
@@ -37,6 +52,9 @@ function renderIcon(tipo: NotifTipo) {
     case 'sistema':            return <Bell className="w-4 h-4 text-purple-500 fill-purple-500" />;
     case 'gorjeta_recebida':   return <MoneyIcon className="w-4 h-4 text-yellow-600 dark:text-yellow-500" />;
     case 'mensagem_prioritaria': return <MoneyIcon className="w-4 h-4 text-yellow-600 dark:text-yellow-500" />;
+    case 'colab_venda':        return <MoneyIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-500" />;
+    case 'colab_convite': case 'colab_aceite': case 'colab_recusado': case 'colab_expirado': case 'colab_cancelado': case 'colab_terminado': case 'colab_moderacao':
+      return <Users className="w-4 h-4 text-primary" />;
     default:                   return null;
   }
 }
@@ -148,6 +166,7 @@ export default function Notifications() {
                 const sistema = tipo === 'sistema';
                 const prioritaria = tipo === 'mensagem_prioritaria';   // PR 22: o texto do servidor já diz «Mensagem prioritária de @utilizador»; leva à conversa (o id vem em postId)
                 const temAtor = !!notif.ator;
+                const colabAviso = ehColab(tipo);
 
                 return (
                   <div
@@ -182,7 +201,12 @@ export default function Notifications() {
                     )}
 
                     <div className="flex-1 min-w-0">
-                      {prioritaria ? (
+                      {colabAviso ? (
+                        <p className="break-words text-sm" data-testid="notif-colab" data-tipo={tipo}>
+                          {temAtor && <><Link href={`/perfil/${username}`} className="font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{username}</Link>{' '}</>}
+                          {notif.postId ? <Link href={`/colab/${notif.postId}`} data-testid="notif-colab-link" className="hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{mensagem || COLAB_TEXTOS[tipo]}</Link> : <span>{mensagem || COLAB_TEXTOS[tipo]}</span>}
+                        </p>
+                      ) : prioritaria ? (
                         <p className="break-words text-sm">
                           <Link href={notif.postId ? `/mensagens/${notif.postId}` : `/perfil/${username}`} data-testid="notif-prioritaria" className="font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{mensagem || `Mensagem prioritária de @${username}`}</Link>
                         </p>

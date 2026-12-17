@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image as ImagemIcone, Lock, Play, Video } from 'lucide-react';
 import type { Post } from '@workspace/api-client-react';
 import { cn } from '@/lib/utils';
+import { EtiquetaColab } from '@/components/colab/EtiquetaColab';
 
 export type FiltroMidia = 'tudo' | 'foto' | 'video';
 
@@ -39,7 +40,7 @@ function rotuloAcessivel(p: Post, bloqueada: boolean): string {
  * Uma célula quadrada por publicação com ficheiros. Bloqueada (exclusiva sem acesso ou sem URL): célula neutra com cadeado e
  * NENHUMA URL de media. Vídeo: primeiro fotograma (não há poster no payload) e, se falhar, célula neutra com play.
  */
-export function CelulaMidia({ post, onAbrir }: { post: Post; onAbrir: (p: Post) => void }) {
+export function CelulaMidia({ post, onAbrir, dono }: { post: Post; onAbrir: (p: Post) => void; dono?: string }) {
   const primeiro = post.media?.[0];
   const bloqueada = !!post.bloqueado || !primeiro?.url;
   const { ref, visto } = useNoEcra<HTMLButtonElement>();
@@ -59,6 +60,7 @@ export function CelulaMidia({ post, onAbrir }: { post: Post; onAbrir: (p: Post) 
         <img src={primeiro!.url ?? ''} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setFalhou(true)} />
       )}
       <span className="pointer-events-none absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/20 motion-reduce:transition-none" aria-hidden="true" />
+      <EtiquetaColab colab={post.colaboracao} de={dono ?? post.autor.username} compacta />
       {!bloqueada && (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/55 to-transparent px-1.5 pb-1 pt-4 text-xs font-semibold text-white" aria-hidden="true">
           {ehVideo ? <Video className="h-3.5 w-3.5" /> : <ImagemIcone className="h-3.5 w-3.5" />}{n}
@@ -68,10 +70,10 @@ export function CelulaMidia({ post, onAbrir }: { post: Post; onAbrir: (p: Post) 
   );
 }
 
-export function GradeMidia({ posts, onAbrir }: { posts: Post[]; onAbrir: (p: Post) => void }) {
+export function GradeMidia({ posts, onAbrir, dono }: { posts: Post[]; onAbrir: (p: Post) => void; dono?: string }) {
   return (
     <div className="grid grid-cols-3 gap-[2px] bg-background" data-testid="midia-grade">
-      {posts.map((p) => <CelulaMidia key={p.id} post={p} onAbrir={onAbrir} />)}
+      {posts.map((p) => <CelulaMidia key={p.id} post={p} onAbrir={onAbrir} dono={dono} />)}
     </div>
   );
 }
