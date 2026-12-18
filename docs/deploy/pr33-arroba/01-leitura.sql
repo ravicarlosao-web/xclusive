@@ -34,11 +34,10 @@ WHERE EXISTS (SELECT 1 FROM rsk r WHERE r.a = c.a OR r.b = c.b OR r.a = c.b OR r
    OR EXISTS (SELECT 1 FROM msk m WHERE position(m.m IN c.a) > 0 OR position(m.m IN c.b) > 0)
 ORDER BY c.role DESC, c.id;
 
--- ── 2) Contas cujo NOME DE APRESENTAÇÃO tem uma palavra reservada (qualquer palavra do nome) ou um símbolo de selo (✔ ✓ ☑ ✅ 🗸 🗹 √) ──
+-- ── 2) Contas cujo NOME DE APRESENTAÇÃO tem uma palavra da lista CURTA de falsificação (qualquer palavra do nome) ou um símbolo de selo (✔ ✓ ☑ ✅ 🗸 🗹 √) ──
 WITH reservados(nome) AS (VALUES
-  ('admin'),('administrador'),('administradora'),('administracao'),('xclusive'),('xclusiveao'),('suporte'),('ajuda'),('support'),('help'),('helpdesk'),('atendimento'),
-  ('staff'),('oficial'),('official'),('pagamentos'),('pagamento'),('kursipay'),('sellorapay'),('moderacao'),('moderador'),('moderadora'),('moderator'),('equipa'),('team'),
-  ('seguranca'),('security'),('verificacao'),('verificado'),('verified'),('sistema'),('system'),('root'),('denuncias'),('legal'),('noreply')),
+  ('admin'),('administrador'),('administradora'),('administracao'),('xclusive'),('xclusiveao'),('suporte'),('support'),('oficial'),('official'),('staff'),
+  ('moderacao'),('moderador'),('moderadora'),('moderator'),('kursipay'),('sellorapay'),('pagamentos'),('verificacao'),('verificado'),('verified')),
 marcas(nome) AS (VALUES ('xclusive'),('kursipay'),('sellorapay')),
 rsk AS (
   SELECT nome,
