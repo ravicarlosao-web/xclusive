@@ -38,7 +38,7 @@ export function PerfilBanner({ capaUrl, nome, verificado, stats, onVoltar, onAbr
   const tem = stats.publicacoes !== null || stats.fas !== null || stats.seguindo !== null;
   return (
     <div className="@container relative aspect-[10/3] w-full bg-secondary" data-testid="perfil-banner">
-      {capaUrl ? <img src={capaUrl} alt="" className="absolute inset-0 h-full w-full object-cover" data-testid="perfil-capa" /> : <div className="absolute inset-0 bg-gradient-to-r from-secondary to-background" data-testid="perfil-sem-capa" />}
+      {capaUrl ? <img src={capaUrl} alt="" className="absolute inset-0 h-full w-full object-cover" decoding="async" data-testid="perfil-capa" /> : <div className="absolute inset-0 bg-gradient-to-r from-secondary to-background" data-testid="perfil-sem-capa" />}
       <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/50 to-black/20" aria-hidden="true" data-testid="perfil-scrim" />
 
       <div className="relative flex min-h-[8.25rem] items-start justify-between gap-x-2 px-1 pt-1 text-white @max-[32rem]:flex-wrap @max-[32rem]:pb-10">

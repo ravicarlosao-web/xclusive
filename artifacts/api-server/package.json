@@ -29,6 +29,7 @@
     "otpauth": "9.6.0",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.3",
     "zod": "catalog:"
   },

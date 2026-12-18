@@ -59,7 +59,7 @@ export function BannerEditor({ username, temCapa, onPreview }: { username: strin
     if (!ficheiro || aGuardar) return;
     setAGuardar(true); setErroGuardar(null);
     try {
-      const { url } = await enviarImagem(ficheiro);
+      const { url } = await enviarImagem(ficheiro, 'capa');
       await updateProfile.mutateAsync({ data: { capaUrl: url } });
       await refrescar();
       limpar();
