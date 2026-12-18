@@ -1,6 +1,6 @@
 import { Post, useLikePost, useUnlikePost, useSavePost, useUnsavePost, useDeletePost, useUpdatePostMais18 } from '@workspace/api-client-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Heart, MessageCircle, Forward, Bookmark, Flag, Play, Trash2, MoreHorizontal, Link2, Users } from 'lucide-react';
+import { Heart, MessageCircle, Forward, Bookmark, Flag, Play, Trash2, MoreHorizontal, Link2, Users, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { useState, useRef, useEffect } from 'react';
@@ -128,13 +128,23 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
   const isOwnPost = user?.username === post.autor.username;
   const canDeletePost = user?.id === post.autor.id;
   const isTextPost = post.tipo === 'texto';
-  const isVideo = !isTextPost && (post.tipo === 'video' || post.media?.[0]?.tipo === 'video');
+  // Carrossel: uma publicação com vários ficheiros mostra um de cada vez (setas, pontos e deslizar). `slide` é o ficheiro visível; com um só ficheiro nada muda.
+  const ficheiros = post.media ?? [];
+  const nSlides = ficheiros.length;
+  const [slide, setSlide] = useState(0);
+  const slideAtual = Math.min(slide, Math.max(0, nSlides - 1));
+  const noCarrossel = !isTextPost && nSlides > 1;
+  const irParaSlide = (i: number) => setSlide(Math.max(0, Math.min(nSlides - 1, i)));
+  const toqueInicio = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => { setSlide(0); }, [post.id]);
+  const isVideo = !isTextPost && (noCarrossel ? ficheiros[slideAtual]?.tipo === 'video' : (post.tipo === 'video' || post.media?.[0]?.tipo === 'video'));
 
   // Adaptive aspect ratio: detected from actual media dimensions
   // Clamped between 9:16 (tall portrait) and 16:9 (wide landscape)
   const [mediaAspect, setMediaAspect] = useState<number | null>(null);
   const handleVideoMeta = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const v = e.currentTarget;
+    if (slideAtual !== 0) return;   // a proporção do cartão é a do 1.º ficheiro; os outros ajustam-se dentro dela
     if (v.videoWidth && v.videoHeight) {
       const ratio = v.videoWidth / v.videoHeight;
       setMediaAspect(Math.min(Math.max(ratio, 9 / 16), 16 / 9));
@@ -142,6 +152,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
   };
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
+    if (slideAtual !== 0) return;
     if (img.naturalWidth && img.naturalHeight) {
       const ratio = img.naturalWidth / img.naturalHeight;
       setMediaAspect(Math.min(Math.max(ratio, 9 / 16), 16 / 9));
@@ -178,7 +189,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
     );
     observer.observe(video);
     return () => observer.disconnect();
-  }, [isVideo, isLocked]);
+  }, [isVideo, isLocked, slideAtual]);
 
   const handleLikeToggle = () => {
     if (isLiked) {
@@ -466,22 +477,59 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
               </div>
             ) : null}
 
-            {post.media && post.media.length > 0 && post.media[0].url ? (
-              isVideo ? (
+            {(() => {
+              const atual = noCarrossel ? ficheiros[slideAtual] : post.media?.[0];
+              if (!(atual && atual.url)) {
+                return (
+                  <div className="w-full h-full bg-gradient-to-br from-secondary to-background flex items-center justify-center">
+                    <span className="text-muted-foreground font-medium">Conteúdo não disponível</span>
+                  </div>
+                );
+              }
+              const ficheiro = isVideo ? (
                 <>
-                  <video ref={feedVideoRef} src={post.media[0].url} className="w-full h-full object-contain pointer-events-none" muted loop playsInline onLoadedMetadata={handleVideoMeta} />
+                  <video key={slideAtual} ref={feedVideoRef} src={atual.url} className="w-full h-full object-contain pointer-events-none" muted loop playsInline onLoadedMetadata={handleVideoMeta} />
                   <div className="absolute bottom-3 right-3 bg-black/60 backdrop-blur-sm rounded-full p-2 pointer-events-none">
                     <Play className="w-4 h-4 text-white fill-white" />
                   </div>
                 </>
               ) : (
-                <img src={post.media[0].url} alt="Post" className="w-full h-full object-contain" onLoad={handleImageLoad} />
-              )
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-secondary to-background flex items-center justify-center">
-                <span className="text-muted-foreground font-medium">Conteúdo não disponível</span>
-              </div>
-            )}
+                <img key={slideAtual} src={atual.url} alt="Post" className="w-full h-full object-contain" onLoad={handleImageLoad} />
+              );
+              if (isLocked || !noCarrossel) return ficheiro;
+              // Carrossel (só publicações com acesso): faixa que desliza, contador, setas de 44 px e pontos. Os cliques nos controlos não contam como duplo toque (gostar).
+              return (
+                <div
+                  className="absolute inset-0 flex items-center justify-center"
+                  data-testid="carrossel-faixa"
+                  style={{ touchAction: 'pan-y' }}
+                  onTouchStart={(e) => { const t = e.touches[0]; toqueInicio.current = t ? { x: t.clientX, y: t.clientY } : null; }}
+                  onTouchEnd={(e) => {
+                    const ini = toqueInicio.current; toqueInicio.current = null;
+                    const t = e.changedTouches[0];
+                    if (!ini || !t) return;
+                    const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
+                    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) irParaSlide(slideAtual + (dx < 0 ? 1 : -1));
+                  }}
+                >
+                  {ficheiro}
+                  <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium tabular-nums text-white" data-testid="carrossel-contador" aria-live="polite">{slideAtual + 1}/{nSlides}</span>
+                  <button type="button" data-testid="carrossel-anterior" aria-label="Ficheiro anterior" disabled={slideAtual === 0} onClick={(e) => { e.stopPropagation(); irParaSlide(slideAtual - 1); }}
+                    className="absolute left-1 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-opacity hover:bg-black/70 disabled:pointer-events-none disabled:opacity-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                    <ChevronLeft className="h-6 w-6" aria-hidden="true" />
+                  </button>
+                  <button type="button" data-testid="carrossel-seguinte" aria-label="Ficheiro seguinte" disabled={slideAtual === nSlides - 1} onClick={(e) => { e.stopPropagation(); irParaSlide(slideAtual + 1); }}
+                    className="absolute right-1 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-opacity hover:bg-black/70 disabled:pointer-events-none disabled:opacity-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                    <ChevronRight className="h-6 w-6" aria-hidden="true" />
+                  </button>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex items-center justify-center gap-1.5" aria-hidden="true">
+                    {ficheiros.map((m, i) => (
+                      <span key={m.id ?? i} data-testid="carrossel-ponto" className={cn('h-1.5 rounded-full bg-white shadow transition-all', i === slideAtual ? 'w-4 opacity-100' : 'w-1.5 opacity-60')} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {post.exclusivo && (
               <div className="absolute top-3 right-3 bg-primary text-white text-xs font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-lg z-20">
