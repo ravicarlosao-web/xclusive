@@ -105,11 +105,18 @@ class TranscodeQueue {
   private active = 0;
   private maxActive = 1;
   private maxQueue = 3;
+  /** Vídeos de cada pedido (`dono`) que estão a converter ou à espera: um pedido já admitido (um carrossel com vários vídeos) não é recusado a meio. */
+  private porDono = new Map<object, number>();
 
-  async enqueue<T>(task: () => Promise<T>): Promise<T> {
-    if (this.queue.length >= this.maxQueue) {
+  /**
+   * `dono` = o pedido de envio. A fila cheia recusa (503) um pedido NOVO; mas um pedido que já tem vídeos na fila (um carrossel de até 10 ficheiros num só envio)
+   * continua a ser aceite: os restantes vídeos esperam a sua vez. Antes, com 5 ou mais vídeos no mesmo envio o 5.º dava «servidor ocupado» mesmo sem mais ninguém a usá-lo.
+   */
+  async enqueue<T>(task: () => Promise<T>, dono?: object): Promise<T> {
+    if (this.queue.length >= this.maxQueue && !(dono && (this.porDono.get(dono) ?? 0) > 0)) {
       throw new ErroServidorOcupado();
     }
+    if (dono) this.porDono.set(dono, (this.porDono.get(dono) ?? 0) + 1);
 
     return new Promise<T>((resolve, reject) => {
       const run = async () => {
@@ -121,6 +128,7 @@ class TranscodeQueue {
           reject(e);
         } finally {
           this.active--;
+          if (dono) { const n = (this.porDono.get(dono) ?? 1) - 1; if (n > 0) this.porDono.set(dono, n); else this.porDono.delete(dono); }
           this.next();
         }
       };
@@ -322,7 +330,7 @@ const discoStorage: multer.StorageEngine = {
 
         let origem = entrada;
         if (eVideo) {
-          const otimizado = await videoQueue.enqueue(() => transcodeAndFaststart(entrada, saida));   // «Servidor ocupado» → 503
+          const otimizado = await videoQueue.enqueue(() => transcodeAndFaststart(entrada, saida), req);   // «Servidor ocupado» → 503
           if (otimizado) origem = saida;
         }
         if (concluido) { void apagarTemporarios(); return; }   // o cliente desistiu enquanto o FFmpeg trabalhava
