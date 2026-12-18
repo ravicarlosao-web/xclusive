@@ -136,25 +136,59 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
   const [slide, setSlide] = useState(0);
   const slideAtual = Math.min(slide, Math.max(0, nSlides - 1));
   const noCarrossel = !isTextPost && nSlides > 1;
-  const irParaSlide = (i: number) => setSlide(Math.max(0, Math.min(nSlides - 1, i)));
-  const toqueInicio = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => { setSlide(0); }, [post.id]);
+  // Deslize natural: faixa horizontal com `scroll-snap` nativo (o conteúdo acompanha o dedo e assenta no ficheiro mais próximo). As setas animam o `scrollLeft`
+  // (~280 ms, ease-out) e, com «reduzir movimento» ligado no sistema, trocam sem animação. O ficheiro visível (`slide`) segue a posição da faixa: contador e pontos
+  // mudam durante o deslize, sem saltos. Todos os ficheiros ficam montados: os vídeos não recarregam ao deslizar.
+  const faixaRef = useRef<HTMLDivElement>(null);
+  const animacaoRef = useRef<number | null>(null);
+  const reduzirMovimento = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const pararAnimacao = () => {
+    if (animacaoRef.current !== null) { cancelAnimationFrame(animacaoRef.current); animacaoRef.current = null; if (faixaRef.current) faixaRef.current.style.scrollSnapType = ''; }
+  };
+  const irParaSlide = (i: number) => {
+    const alvo = Math.max(0, Math.min(nSlides - 1, i));
+    const el = faixaRef.current;
+    if (!el || el.clientWidth === 0) { setSlide(alvo); return; }
+    pararAnimacao();
+    setSlide(alvo);
+    const de = el.scrollLeft, para = alvo * el.clientWidth;
+    if (reduzirMovimento() || Math.abs(para - de) < 1) { el.scrollLeft = para; return; }
+    el.style.scrollSnapType = 'none';   // o «snap» não pode disputar cada passo da animação
+    const t0 = performance.now(), duracao = 280;
+    const passo = (agora: number) => {
+      const p = Math.min(1, (agora - t0) / duracao);
+      el.scrollLeft = de + (para - de) * (1 - Math.pow(1 - p, 3));   // ease-out cúbico
+      if (p < 1) animacaoRef.current = requestAnimationFrame(passo);
+      else { animacaoRef.current = null; el.style.scrollSnapType = ''; el.scrollLeft = para; }
+    };
+    animacaoRef.current = requestAnimationFrame(passo);
+  };
+  /** O dedo (ou a roda) mexeu na faixa: o ficheiro visível passa a ser o mais próximo da posição; durante a animação das setas não se mexe (já está decidido). */
+  const aoDeslizar = () => {
+    const el = faixaRef.current;
+    if (!el || animacaoRef.current !== null || el.clientWidth === 0) return;
+    const i = Math.max(0, Math.min(nSlides - 1, Math.round(el.scrollLeft / el.clientWidth)));
+    setSlide((atual) => (atual === i ? atual : i));
+  };
+  useEffect(() => { setSlide(0); pararAnimacao(); if (faixaRef.current) faixaRef.current.scrollLeft = 0; }, [post.id]);
+  useEffect(() => () => { if (animacaoRef.current !== null) cancelAnimationFrame(animacaoRef.current); }, []);
+  const videosRef = useRef<Map<number, HTMLVideoElement>>(new Map());
   const isVideo = !isTextPost && (noCarrossel ? ficheiros[slideAtual]?.tipo === 'video' : (post.tipo === 'video' || post.media?.[0]?.tipo === 'video'));
 
   // Adaptive aspect ratio: detected from actual media dimensions
   // Clamped between 9:16 (tall portrait) and 16:9 (wide landscape)
   const [mediaAspect, setMediaAspect] = useState<number | null>(null);
-  const handleVideoMeta = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+  const handleVideoMeta = (e: React.SyntheticEvent<HTMLVideoElement>, indice = 0) => {
     const v = e.currentTarget;
-    if (slideAtual !== 0) return;   // a proporção do cartão é a do 1.º ficheiro; os outros ajustam-se dentro dela
+    if (indice !== 0) return;   // a proporção do cartão é a do 1.º ficheiro; os outros ajustam-se dentro dela
     if (v.videoWidth && v.videoHeight) {
       const ratio = v.videoWidth / v.videoHeight;
       setMediaAspect(Math.min(Math.max(ratio, 9 / 16), 16 / 9));
     }
   };
-  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>, indice = 0) => {
     const img = e.currentTarget;
-    if (slideAtual !== 0) return;
+    if (indice !== 0) return;
     if (img.naturalWidth && img.naturalHeight) {
       const ratio = img.naturalWidth / img.naturalHeight;
       setMediaAspect(Math.min(Math.max(ratio, 9 / 16), 16 / 9));
@@ -175,23 +209,21 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
   }
   const feedVideoRef = useRef<HTMLVideoElement>(null);
 
-  // For video previews in the feed: play only when card is visible and post is not locked
+  // Vídeos do feed: tocam (sem som) só quando estão visíveis, o cartão não está bloqueado e, no carrossel, são o ficheiro ATUAL; o que sai de cena pausa.
   useEffect(() => {
-    if (!isVideo || isLocked || !feedVideoRef.current) return;
-    const video = feedVideoRef.current;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          video.play().catch(() => {});
-        } else {
-          video.pause();
-        }
-      },
-      { threshold: 0.5 },
-    );
-    observer.observe(video);
-    return () => observer.disconnect();
-  }, [isVideo, isLocked, slideAtual]);
+    if (isLocked) return;
+    const alvos: Array<[number, HTMLVideoElement]> = noCarrossel ? [...videosRef.current.entries()] : (feedVideoRef.current ? [[0, feedVideoRef.current]] : []);
+    if (alvos.length === 0) return;
+    const observadores = alvos.map(([i, video]) => {
+      const o = new IntersectionObserver(
+        ([entry]) => { if (entry.isIntersecting && i === slideAtual) video.play().catch(() => {}); else video.pause(); },
+        { threshold: 0.5 },
+      );
+      o.observe(video);
+      return o;
+    });
+    return () => observadores.forEach((o) => o.disconnect());
+  }, [isVideo, isLocked, slideAtual, noCarrossel, nSlides]);
 
   const handleLikeToggle = () => {
     if (isLiked) {
@@ -488,33 +520,71 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                   </div>
                 );
               }
-              const ficheiro = isVideo ? (
-                <>
-                  <video key={slideAtual} ref={feedVideoRef} src={atual.url} className="w-full h-full object-contain pointer-events-none" muted loop playsInline onLoadedMetadata={handleVideoMeta} />
-                  <div className="absolute bottom-3 right-3 bg-black/60 backdrop-blur-sm rounded-full p-2 pointer-events-none">
-                    <Play className="w-4 h-4 text-white fill-white" />
-                  </div>
-                </>
-              ) : (
-                <img key={slideAtual} src={atual.url} alt="Post" className="w-full h-full object-contain" loading={primeira && slideAtual === 0 ? undefined : 'lazy'} decoding="async" onLoad={handleImageLoad} />
-              );
-              if (isLocked || !noCarrossel) return ficheiro;
-              // Carrossel (só publicações com acesso): faixa que desliza, contador, setas de 44 px e pontos. Os cliques nos controlos não contam como duplo toque (gostar).
+              if (isLocked || !noCarrossel) {
+                return isVideo ? (
+                  <>
+                    <video key={slideAtual} ref={feedVideoRef} src={atual.url} className="w-full h-full object-contain pointer-events-none" muted loop playsInline onLoadedMetadata={(e) => handleVideoMeta(e, 0)} />
+                    <div className="absolute bottom-3 right-3 bg-black/60 backdrop-blur-sm rounded-full p-2 pointer-events-none">
+                      <Play className="w-4 h-4 text-white fill-white" />
+                    </div>
+                  </>
+                ) : (
+                  <img key={slideAtual} src={atual.url} alt="Post" className="w-full h-full object-contain" loading={primeira && slideAtual === 0 ? undefined : 'lazy'} decoding="async" onLoad={(e) => handleImageLoad(e, 0)} />
+                );
+              }
+              // Carrossel (só publicações com acesso): faixa com deslize nativo, contador, setas de 44 px e pontos. Os cliques nos controlos não contam como duplo toque (gostar).
               return (
                 <div
-                  className="absolute inset-0 flex items-center justify-center"
-                  data-testid="carrossel-faixa"
-                  style={{ touchAction: 'pan-y' }}
-                  onTouchStart={(e) => { const t = e.touches[0]; toqueInicio.current = t ? { x: t.clientX, y: t.clientY } : null; }}
-                  onTouchEnd={(e) => {
-                    const ini = toqueInicio.current; toqueInicio.current = null;
-                    const t = e.changedTouches[0];
-                    if (!ini || !t) return;
-                    const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
-                    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) irParaSlide(slideAtual + (dx < 0 ? 1 : -1));
+                  className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
+                  role="group"
+                  aria-roledescription="carrossel"
+                  aria-label="Ficheiros da publicação"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') { e.preventDefault(); irParaSlide(slideAtual + 1); }
+                    else if (e.key === 'ArrowLeft') { e.preventDefault(); irParaSlide(slideAtual - 1); }
                   }}
                 >
-                  {ficheiro}
+                  <div
+                    ref={faixaRef}
+                    className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden [&::-webkit-scrollbar]:hidden"
+                    data-testid="carrossel-faixa"
+                    style={{ touchAction: 'pan-x pan-y', overscrollBehaviorX: 'contain', scrollbarWidth: 'none' }}
+                    onScroll={aoDeslizar}
+                    onTouchStart={pararAnimacao}
+                    onPointerDown={pararAnimacao}
+                    onWheel={pararAnimacao}
+                  >
+                    {ficheiros.map((m, i) => (
+                      <div
+                        key={m.id ?? i}
+                        className="relative h-full w-full flex-none snap-start snap-always flex items-center justify-center"
+                        data-testid="carrossel-slide"
+                        data-ativo={i === slideAtual ? 'true' : 'false'}
+                        role="group"
+                        aria-roledescription="slide"
+                        aria-label={`${i + 1} de ${nSlides}`}
+                        aria-hidden={i === slideAtual ? undefined : true}
+                      >
+                        {!m.url ? (
+                          <span className="text-muted-foreground font-medium">Conteúdo não disponível</span>
+                        ) : m.tipo === 'video' ? (
+                          <>
+                            <video
+                              ref={(el) => { if (el) videosRef.current.set(i, el); else videosRef.current.delete(i); }}
+                              src={m.url} className="w-full h-full object-contain pointer-events-none" muted loop playsInline preload="metadata"
+                              onLoadedMetadata={(e) => handleVideoMeta(e, i)}
+                            />
+                            <div className="absolute bottom-3 right-3 bg-black/60 backdrop-blur-sm rounded-full p-2 pointer-events-none">
+                              <Play className="w-4 h-4 text-white fill-white" />
+                            </div>
+                          </>
+                        ) : (
+                          <img src={m.url} alt="Post" draggable={false} className="w-full h-full object-contain select-none" loading={primeira && i === 0 ? undefined : 'lazy'} decoding="async" onLoad={(e) => handleImageLoad(e, i)} />
+                        )}
+                      </div>
+                    ))}
+                  </div>
                   <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium tabular-nums text-white" data-testid="carrossel-contador" aria-live="polite">{slideAtual + 1}/{nSlides}</span>
                   <button type="button" data-testid="carrossel-anterior" aria-label="Ficheiro anterior" disabled={slideAtual === 0} onClick={(e) => { e.stopPropagation(); irParaSlide(slideAtual - 1); }}
                     className="absolute left-1 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-opacity hover:bg-black/70 disabled:pointer-events-none disabled:opacity-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
@@ -526,7 +596,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                   </button>
                   <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex items-center justify-center gap-1.5" aria-hidden="true">
                     {ficheiros.map((m, i) => (
-                      <span key={m.id ?? i} data-testid="carrossel-ponto" className={cn('h-1.5 rounded-full bg-white shadow transition-all', i === slideAtual ? 'w-4 opacity-100' : 'w-1.5 opacity-60')} />
+                      <span key={m.id ?? i} data-testid="carrossel-ponto" className={cn('h-1.5 rounded-full bg-white shadow transition-all motion-reduce:transition-none', i === slideAtual ? 'w-4 opacity-100' : 'w-1.5 opacity-60')} />
                     ))}
                   </div>
                 </div>
