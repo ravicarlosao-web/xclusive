@@ -354,7 +354,7 @@ export default function Home() {
             <>
               {posts.map((post, i) => (
                 <ItemFeed key={post.id} id={post.id} autor={post.autor?.username ?? ''} janela={i >= POSTS_PRIMEIRA_PAGINA}>
-                  <PostCard post={post} variante="feed" />
+                  <PostCard post={post} variante="feed" primeira={i === 0} />
                 </ItemFeed>
               ))}
               {!isMockMode && (

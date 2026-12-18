@@ -36,6 +36,8 @@ interface PostCardProps {
   variante?: 'feed' | 'cartao';
   /** Colab: o dono do perfil onde o cartão aparece (a etiqueta «Colab com @…» nomeia a outra criadora do ponto de vista dele). */
   perfilDe?: string;
+  /** Primeira publicação visível do feed: a imagem carrega já (as outras só quando se aproximam do ecrã). */
+  primeira?: boolean;
 }
 
 /** Altura máxima da media no feed: nunca mais alta do que o ecrã (vídeo 9:16 incluído). */
@@ -49,7 +51,7 @@ export function estiloMedia(proporcao: number, noFeed: boolean): React.CSSProper
   return { aspectRatio: proporcao, width: `min(${larguraMax}, calc(${ALTURA_MAX_MEDIA} * ${proporcao}))`, marginLeft: 'auto', marginRight: 'auto' };
 }
 
-export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 'cartao', perfilDe }: PostCardProps) {
+export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 'cartao', perfilDe, primeira = false }: PostCardProps) {
   const noFeed = variante === 'feed';
   const { user, isSubscribed, isPostUnlocked } = useAuth();
   // Estado real das minhas subscrições (servidor): faz o cartão reagir a subscrever, renovar, cancelar ou expirar.
@@ -494,7 +496,7 @@ export function PostCard({ post, onLike, onUnlike, onSave, onUnsave, variante = 
                   </div>
                 </>
               ) : (
-                <img key={slideAtual} src={atual.url} alt="Post" className="w-full h-full object-contain" onLoad={handleImageLoad} />
+                <img key={slideAtual} src={atual.url} alt="Post" className="w-full h-full object-contain" loading={primeira && slideAtual === 0 ? undefined : 'lazy'} decoding="async" onLoad={handleImageLoad} />
               );
               if (isLocked || !noCarrossel) return ficheiro;
               // Carrossel (só publicações com acesso): faixa que desliza, contador, setas de 44 px e pontos. Os cliques nos controlos não contam como duplo toque (gostar).

@@ -52,5 +52,11 @@ export class ErroInatividade extends Error { readonly status = 408; readonly cod
 export class ErroSemEspaco extends Error { readonly status = 503; readonly codigo = "sem_espaco_temporario"; constructor() { super("sem espaço temporário"); this.name = "ErroSemEspaco"; } }
 /** A conversão do vídeo (FFmpeg) passou do tempo-limite e foi terminada: 422 em português (PR 30). */
 export class ErroConversaoVideo extends Error { readonly status = 422; readonly codigo = "conversao_demorou_demais"; constructor() { super("conversão de vídeo demorou demais"); this.name = "ErroConversaoVideo"; } }
+/** A imagem não pôde ser processada (corrompida, formato estranho, tempo-limite): 422 em português. Nunca se guarda o original sem tratar. */
+export class ErroImagemInvalida extends Error { readonly status = 422; readonly codigo = "imagem_invalida"; constructor(readonly motivo = "") { super("imagem não processável"); this.name = "ErroImagemInvalida"; } }
+/** Imagem com pixéis a mais (bomba de descompressão): 413 em português. */
+export class ErroImagemGrande extends Error { readonly status = 413; readonly codigo = "imagem_dimensoes_excessivas"; constructor() { super("imagem com dimensões excessivas"); this.name = "ErroImagemGrande"; } }
+/** O módulo de imagens não está disponível no servidor: 503 (a imagem é recusada, nunca guardada sem tratar). */
+export class ErroImagemIndisponivel extends Error { readonly status = 503; readonly codigo = "imagem_indisponivel"; constructor(readonly causa?: unknown) { super("processamento de imagens indisponível"); this.name = "ErroImagemIndisponivel"; } }
 /** Fila de recodificação cheia: 503 em português. */
 export class ErroServidorOcupado extends Error { readonly status = 503; readonly codigo = "servidor_ocupado"; constructor() { super("servidor ocupado"); this.name = "ErroServidorOcupado"; } }

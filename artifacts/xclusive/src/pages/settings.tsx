@@ -122,7 +122,7 @@ export default function Settings() {
         // Em modo mock não há servidor disponível — usamos um blob URL local
         avatarUrl = URL.createObjectURL(file);
       } else {
-        const enviado = await enviarImagem(file);
+        const enviado = await enviarImagem(file, 'avatar');
         avatarUrl = enviado.url;
         avatarVisualizacao = enviado.urlVisualizacao;
         await updateProfile.mutateAsync({ data: { avatarUrl } });

@@ -11,9 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { BYTES_CABECALHO, detetarTipoReal, ErroConversaoVideo, ErroInatividade, ErroSemEspaco, ErroServidorOcupado, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
+import { BYTES_CABECALHO, detetarTipoReal, ErroConversaoVideo, ErroImagemGrande, ErroImagemIndisponivel, ErroImagemInvalida, ErroInatividade, ErroSemEspaco, ErroServidorOcupado, ErroTamanhoFicheiro, ErroTipoFicheiro, nomeCurto } from "../lib/tipoFicheiro";
 import { requireAuth, type AuthRequest } from "../lib/auth";
 import { logger } from "../lib/logger";
+import { otimizarImagem, type UsoImagem } from "../lib/processarImagem";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import {
@@ -270,6 +271,12 @@ async function lerCabecalho(caminho: string): Promise<Buffer> {
  *  4. envia-se em stream para o armazenamento final (CDN) e o temporário é apagado SEMPRE (sucesso, falha, cancelamento, inatividade).
  * Em erro, o que já estava no destino é apagado (aqui e, para os ficheiros anteriores do mesmo pedido, pelo multer através de `_removeFile`).
  */
+/** `?uso=avatar|capa` escolhe o tamanho máximo da imagem (avatar 512 px); sem isso, 1600 px. */
+function usoDoPedido(req: unknown): UsoImagem {
+  const u = String((req as { query?: Record<string, unknown> }).query?.uso ?? "");
+  return u === "avatar" || u === "capa" ? u : "geral";
+}
+
 const discoStorage: multer.StorageEngine = {
   _handleFile: async (req, file, cb) => {
     const eVideo = file.mimetype.startsWith("video/");
@@ -281,8 +288,11 @@ const discoStorage: multer.StorageEngine = {
     const entrada = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_raw.${extensao.replace(/[^a-z0-9]/gi, "") || "bin"}`);
     const saida = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_faststart.mp4`);
     const privado = isPrivateUpload(req);
-    const chave = createStorageKey(privado ? `paid/${(req as AuthRequest).userId}` : `users/${(req as AuthRequest).userId}/media`, eVideo ? "mp4" : extensao);
-    const apagarTemporarios = () => Promise.allSettled([fs.promises.unlink(entrada), fs.promises.unlink(saida)].map((p) => p.catch(() => undefined)));
+    const otimizada = path.join(UPLOAD_TMP_DIR, `xclusive_${uuid}_otimizada.webp`);
+    const prefixoChave = privado ? `paid/${(req as AuthRequest).userId}` : `users/${(req as AuthRequest).userId}/media`;
+    let chave = createStorageKey(prefixoChave, eVideo ? "mp4" : extensao);   // imagens otimizadas passam a `.webp` (mais abaixo)
+    const uso = usoDoPedido(req);
+    const apagarTemporarios = () => Promise.allSettled([fs.promises.unlink(entrada), fs.promises.unlink(saida), fs.promises.unlink(otimizada)].map((p) => p.catch(() => undefined)));
 
     const escrita = fs.createWriteStream(entrada);
     let bytes = 0, concluido = false, noDestino = false, relogio: ReturnType<typeof setTimeout> | undefined;
@@ -333,10 +343,16 @@ const discoStorage: multer.StorageEngine = {
           const otimizado = await videoQueue.enqueue(() => transcodeAndFaststart(entrada, saida), req);   // «Servidor ocupado» → 503
           if (otimizado) origem = saida;
         }
-        if (concluido) { void apagarTemporarios(); return; }   // o cliente desistiu enquanto o FFmpeg trabalhava
+        let tipoMime = eVideo ? "video/mp4" : file.mimetype;
+        if (!eVideo) {
+          // Imagens: orientação EXIF aplicada, metadados (EXIF/GPS) removidos, máx. 1600 px (avatar 512), WebP. Falha → recusa (nunca se guarda o original sem tratar).
+          const r = await otimizarImagem(entrada, otimizada, uso);
+          if (!r.mantida) { origem = otimizada; tipoMime = "image/webp"; chave = createStorageKey(prefixoChave, "webp"); }
+          else if (real.familia === "imagem") { tipoMime = real.mime; chave = createStorageKey(prefixoChave, real.mime.split("/")[1]!); }   // GIF / WebP / PNG animados: tal e qual, com o tipo REAL
+        }
+        if (concluido) { void apagarTemporarios(); return; }   // o cliente desistiu enquanto o FFmpeg/a otimização trabalhava
         const tamanho = (await fs.promises.stat(origem)).size;
         const leitura = fs.createReadStream(origem);
-        const tipoMime = eVideo ? "video/mp4" : file.mimetype;
         noDestino = true;   // a partir daqui um erro tem de apagar o destino
         if (privado) await uploadPrivateStream(leitura, chave, tipoMime, undefined, tamanho); else await uploadFileStream(leitura, chave, tipoMime, undefined, tamanho);
         if (concluido) { void removeObject(chave).catch(() => undefined); void apagarTemporarios(); return; }
@@ -409,6 +425,9 @@ const receberFicheiros: RequestHandler = (req, res, next) => {
       return;
     }
     if (err instanceof ErroConversaoVideo) { responder(422, { error: "O vídeo demorou demasiado a ser processado e o envio foi cancelado. Tenta outra vez com um vídeo mais curto ou mais leve.", codigo: err.codigo }, "Envio recusado: a conversão do vídeo passou do tempo-limite"); return; }
+    if (err instanceof ErroImagemInvalida) { responder(422, { error: "Não foi possível processar a imagem. Tenta outra.", codigo: err.codigo }, "Imagem recusada: não foi possível processar"); return; }
+    if (err instanceof ErroImagemGrande) { responder(413, { error: "A imagem tem dimensões demasiado grandes. Tenta outra mais pequena.", codigo: err.codigo }, "Imagem recusada: demasiados pixéis"); return; }
+    if (err instanceof ErroImagemIndisponivel) { (req as any).log?.error({ rota: "/upload" }, "Processamento de imagens indisponível no servidor"); responder(503, { error: "O servidor não consegue processar imagens neste momento. Tenta novamente daqui a pouco.", codigo: err.codigo }, "Imagem recusada: processamento indisponível"); return; }
     if (err instanceof ErroInatividade) { responder(408, { error: "O envio ficou parado e foi cancelado. Tenta novamente.", codigo: err.codigo }, "Envio recusado: sem dados durante demasiado tempo"); return; }
     if (err instanceof ErroSemEspaco || err instanceof ErroServidorOcupado) { responder(503, { error: err instanceof ErroServidorOcupado ? "O servidor está ocupado a processar vídeos. Tenta novamente daqui a alguns minutos." : "O servidor não consegue receber ficheiros neste momento. Tenta novamente daqui a pouco.", codigo: err.codigo }, "Envio recusado: servidor sem capacidade"); return; }
     if (e.code === "LIMIT_FILE_COUNT") { responder(400, { error: `Podes enviar no máximo ${MAX_FICHEIROS} ficheiros de cada vez.`, codigo: "demasiados_ficheiros" }, "Envio recusado: demasiados ficheiros"); return; }
