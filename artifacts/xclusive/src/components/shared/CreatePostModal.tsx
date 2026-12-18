@@ -25,7 +25,8 @@ import { FormularioEnquete, type DadosEnquete } from './FormularioEnquete';
 import { UploadProgressCircle } from './UploadProgressCircle';
 import { ShellAssistente } from './publicar/ShellAssistente';
 import { usarHistoricoPassos } from './publicar/usarHistoricoPassos';
-import { enviarFicheiros, ErroEnvio } from './publicar/enviarFicheiros';
+import { enviarEmSequencia, ErroEnvio, type FicheiroEnviado } from './publicar/enviarFicheiros';
+import { reduzirImagem } from './publicar/reduzirImagem';
 import { converterHeic, ehHeic, MSG_HEIC_FALHOU } from './publicar/converterHeic';
 import { mensagemDeErro } from '@/lib/erroApi';
 import { lerLocal } from '@/lib/armazenamento';
@@ -107,14 +108,18 @@ function isLongVideo(m?: MediaFile): boolean {
 function textoDoErroEnvio(err: unknown): string {
   if (err instanceof ErroEnvio) {
     if (err.tipo === 'offline') return 'Sem ligação à internet. A legenda, as escolhas e os ficheiros continuam aqui: toca em «Tentar de novo» quando a ligação voltar.';
-    if (err.tipo === 'tempo') return err.message.startsWith('O servidor') ? 'O servidor demorou demasiado a processar os ficheiros. Os teus dados continuam aqui: toca em «Tentar de novo».' : 'O envio parou: passou 1 minuto sem avançar. A legenda, as escolhas e os ficheiros continuam aqui: toca em «Tentar de novo».';
+    if (err.tipo === 'tempo') return err.message.startsWith('O servidor') ? 'O servidor demorou demasiado a processar os ficheiros. Os teus dados continuam aqui: toca em «Tentar de novo».' : 'O envio parou: passou 2 minutos sem avançar. A legenda, as escolhas e os ficheiros continuam aqui: toca em «Tentar de novo».';
     if (err.tipo === 'sessao') return MSG_SESSAO_EXPIROU;
-    if (err.tipo === 'rede') return 'A ligação falhou durante o envio. Os teus dados continuam aqui: toca em «Tentar de novo».';
+    if (err.tipo === 'rede' || (err.tipo === 'servidor' && (err.status === 502 || err.status === 503 || err.status === 504))) return MSG_ENVIO_FALHOU;   // 502/503/504 ou ligação cortada, já esgotadas as repetições automáticas
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Sem ligação à internet. Os teus dados continuam aqui: toca em «Tentar de novo» quando a ligação voltar.';
   if ((err as { status?: number } | null)?.status === 401) return MSG_SESSAO_EXPIROU;
   return mensagemDeErro(err);
 }
+/** Durante as repetições automáticas (502/503/504 ou ligação cortada). */
+const MSG_A_REPETIR = 'O servidor está ocupado ou a reiniciar. Vamos tentar de novo.';
+/** Depois de esgotadas as repetições. */
+const MSG_ENVIO_FALHOU = 'Não foi possível enviar. Toca em Tentar de novo.';
 const MSG_SESSAO_EXPIROU = 'A tua sessão expirou. Entra novamente para continuares; guardámos a legenda e as escolhas como rascunho.';
 const MSG_RASCUNHO = 'Recuperámos o teu rascunho. Escolhe de novo os ficheiros para continuar.';
 
@@ -165,6 +170,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   const [uploadLoadedBytes, setUploadLoadedBytes] = useState(0);
   const [uploadTotalBytes, setUploadTotalBytes] = useState(0);
   const [uploadStage, setUploadStage] = useState<'uploading' | 'processing' | 'done' | 'error'>('uploading');
+  const [aPreparar, setAPreparar] = useState<{ i: number; n: number } | null>(null);   // «A preparar as imagens (k de N)»: redução no telemóvel, uma de cada vez
+  const [avisoRepeticao, setAvisoRepeticao] = useState<string | null>(null);              // «O servidor está ocupado ou a reiniciar. Vamos tentar de novo.»
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [queueStatus, setQueueStatus] = useState<{ active: number, queued: number } | null>(null);
 
@@ -181,6 +188,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const { user } = useAuth();
   const abortRef = useRef<AbortController | null>(null);
+  const parcialRef = useRef<{ privado: boolean; itens: Map<File, FicheiroEnviado> } | null>(null);   // ficheiros JÁ enviados nesta tentativa (por ficheiro): «Tentar de novo» só reenvia os que faltam
+  const reduzidasRef = useRef<WeakMap<File, File>>(new WeakMap());                                     // imagens já reduzidas (não se reduz outra vez numa repetição)
   const midiaEnviadaRef = useRef<{ url: string; tipo: 'imagem' | 'video' }[] | null>(null);   // ficheiros já enviados: «Tentar de novo» só repete a criação da publicação (sem reenviar nem duplicar)
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -295,7 +304,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setAConverter(0);
     setRascunhoRecuperado(false);
     abortRef.current?.abort(); abortRef.current = null;
-    midiaEnviadaRef.current = null;
+    midiaEnviadaRef.current = null; parcialRef.current = null; setAPreparar(null); setAvisoRepeticao(null);
     onClose();
   }
 
@@ -402,6 +411,7 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     setUploadTotalBytes(mediaFiles.reduce((acc, m) => acc + m.file.size, 0));
     setUploadStage('uploading');
     setUploadError(null);
+    setAvisoRepeticao(null);
 
     const uid = user?.id;
     const guardarRascunhoAgora = () => { if (uid) guardarRascunho(uid, { passo: 'acesso', legenda, localizacao, audiencia, mais18, exclusivo, preco }); };
@@ -415,31 +425,55 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
     if (uploadedMedia) cabecalhosPost['X-Reenvio'] = '1'; else delete cabecalhosPost['X-Reenvio'];
     if (!uploadedMedia) {
       try {
-        const formData = new FormData();
-        mediaFiles.forEach(m => formData.append('files', m.file));
         const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
-        // Tempo por INATIVIDADE (60 s sem avançar), cancelável (`sinal`), offline antes/durante e 401 → renovar e repetir uma vez: tudo em `enviarFicheiros`.
-        const uploadJson = await enviarFicheiros(
-          `${base}/api/upload${exclusivo ? "?privado=1" : ""}`,
-          formData,
-          (loaded, total) => {
-            const pct = Math.min(99, Math.round((loaded / total) * 100));
-            setUploadPercent(pct); setUploadLoadedBytes(loaded); setUploadTotalBytes(total);
-            if (pct >= 99) setUploadStage('processing');
+        const privado = !!exclusivo;
+        if (parcialRef.current && parcialRef.current.privado !== privado) parcialRef.current = null;   // mudou a audiência: os já enviados iriam para a zona errada
+        const parcial = (parcialRef.current ??= { privado, itens: new Map() });
+        // 1) Imagens reduzidas no telemóvel ANTES de enviar (JPEG/PNG/WebP grandes → WebP ≤ 1600 px), uma de cada vez; qualquer falha segue o original.
+        const prontos: File[] = [];
+        for (let i = 0; i < mediaFiles.length; i++) {
+          const m = mediaFiles[i];
+          let f = reduzidasRef.current.get(m.file);
+          if (!f) {
+            if (m.tipo === 'imagem' && !parcial.itens.has(m.file)) {
+              if (sinal.aborted) throw new ErroEnvio('cancelado', 'Envio cancelado.');
+              setAPreparar({ i: i + 1, n: mediaFiles.length });
+              f = (await reduzirImagem(m.file)).file;
+            } else f = m.file;
+            reduzidasRef.current.set(m.file, f);
+          }
+          prontos.push(f);
+        }
+        setAPreparar(null);
+        if (sinal.aborted) throw new ErroEnvio('cancelado', 'Envio cancelado.');
+        setUploadTotalBytes(prontos.reduce((acc, f) => acc + f.size, 0));
+        // 2) Um ficheiro de cada vez: repetição automática por ficheiro (rede/502/503/504), e o que já chegou ao servidor não se repete.
+        const enviados = await enviarEmSequencia({
+          url: `${base}/api/upload${privado ? '?privado=1' : ''}`,
+          ficheiros: prontos,
+          jaEnviados: mediaFiles.map(m => parcial.itens.get(m.file)),
+          onProgress: (loaded, total) => {
+            setUploadPercent(prev => Math.max(prev, Math.min(99, Math.round((loaded / (total || 1)) * 100))));
+            setUploadLoadedBytes(prev => Math.max(prev, loaded)); setUploadTotalBytes(total);
           },
-          { signal: sinal },
-        );
+          aoEnviarFicheiro: (i, r) => { parcial.itens.set(mediaFiles[i].file, r); setAvisoRepeticao(null); },
+          aoRepetir: () => setAvisoRepeticao(MSG_A_REPETIR),
+          aoEnviarTudo: () => setUploadStage('processing'),
+          signal: sinal,
+        });
+        setAvisoRepeticao(null);
         setUploadPercent(100);
         setUploadStage('processing');
-        uploadedMedia = uploadJson.files.map(f => ({
+        uploadedMedia = enviados.map(f => ({
           url: new URL(f.url, window.location.origin).href,
           tipo: f.tipo === 'video' ? 'video' as const : 'imagem' as const,
         }));
+        parcialRef.current = null;
         midiaEnviadaRef.current = uploadedMedia;
       } catch (err: any) {
         enviandoRef.current = false;
         if (err instanceof ErroEnvio && err.tipo === 'cancelado') {   // «Cancelar envio»: volta ao passo 3 com tudo preservado
-          setIsUploading(false); setUploadStage('uploading'); setUploadPercent(0);
+          setIsUploading(false); setUploadStage('uploading'); setUploadPercent(0); setAPreparar(null); setAvisoRepeticao(null);
           toast.info('Envio cancelado. Os teus dados continuam aqui.');
           return;
         }
@@ -452,6 +486,11 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
           const i = mediaFiles.findIndex(m => m.file.name === nome || (nome.endsWith('…') && m.file.name.startsWith(nome.slice(0, -1))));
           if (i >= 0) { removeFile(i); setRecusados(prev => [...prev, { nome, motivo: texto }]); }
         }
+        if (err instanceof ErroEnvio && typeof err.indice === 'number' && mediaFiles.length > 1 && mediaFiles[err.indice]) {   // qual falhou, e que os outros ficam guardados
+          const feitos = parcialRef.current?.itens.size ?? 0;
+          texto += ` Ficheiro com problema: ${mediaFiles[err.indice].file.name} (${err.indice + 1} de ${mediaFiles.length})${feitos > 0 ? `; ${feitos === 1 ? 'o outro já foi enviado' : `os outros ${feitos} já foram enviados`} e não se repetem` : ''}.`;
+        }
+        setAvisoRepeticao(null); setAPreparar(null);
         setUploadStage('error');
         setUploadError(texto);
         toast.error(texto.length <= 120 ? texto : 'Erro ao enviar ficheiros. Tenta novamente.');
@@ -617,6 +656,8 @@ export function CreatePostModal({ open, onClose, defaultStep, initialFiles }: Cr
         </div>
       )}
       {uploadStage === 'processing' && queueStatus && queueStatus.queued > 0 && <p className="text-xs text-muted-foreground">Fila de processamento: {queueStatus.queued} à frente.</p>}
+      {aPreparar && <p className="text-xs text-muted-foreground" role="status" data-testid="envio-a-preparar">A preparar as imagens ({aPreparar.i} de {aPreparar.n})…</p>}
+      {avisoRepeticao && <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status" data-testid="envio-a-repetir">{avisoRepeticao}</p>}
       {uploadStage === 'uploading' && uploadTotalBytes > 0 && <p className="text-xs text-muted-foreground">{formatFileSize(uploadLoadedBytes)} de {formatFileSize(uploadTotalBytes)}</p>}
     </div>
   );
