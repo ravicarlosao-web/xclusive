@@ -1,4 +1,5 @@
 import { agendarSeguirOficial } from "../lib/seguirOficial";
+import { usernameReservado, nomeApresentacaoRecusado, MSG_USERNAME_INDISPONIVEL, MSG_NOME_INDISPONIVEL } from "../lib/nomesReservados";
 import { redesPublicas } from "../lib/redesSociais";
 import { linkSeguro } from "../lib/linkSeguro";
 import { Router, type Response } from "express";
@@ -245,6 +246,9 @@ router.post("/auth/register", validate(registerSchema), async (req, res): Promis
     // consulta indexada, como as outras recusas deste ponto. Sem BAN_HASH_PEPPER a verificação fica desligada (aviso seguro).
     // Username PRIMEIRO (é público: aparece nos perfis) e só depois o email, para a resposta do username nunca dizer nada sobre o email.
     const usernameN = username.toLowerCase();
+    // PR 33: nomes reservados (esqueleto contra a lista fixa; nunca contra outros utilizadores) e nome de apresentação sem palavras reservadas nem símbolos de selo. Mensagem genérica, sem revelar a lista.
+    if (usernameReservado(usernameN)) { res.status(409).json({ error: MSG_USERNAME_INDISPONIVEL, codigo: CODIGO_USERNAME_EM_USO }); return; }
+    if (nomeApresentacaoRecusado(nomeCompleto)) { res.status(400).json({ error: MSG_NOME_INDISPONIVEL, codigo: "nome_indisponivel" }); return; }
     const [existingUsername] = await db.select({ id: usersTable.id }).from(usersTable).where(sql`lower(${usersTable.username}) = ${usernameN}`).limit(1);
     if (existingUsername) {
       res.status(409).json({ error: MSG_USERNAME_EM_USO, codigo: CODIGO_USERNAME_EM_USO });
