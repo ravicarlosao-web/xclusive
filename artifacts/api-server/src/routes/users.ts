@@ -1,4 +1,5 @@
 import { onlineParaVisualizador } from "../lib/presenca";
+import { usernameReservado, nomeApresentacaoRecusado, MSG_USERNAME_INDISPONIVEL, MSG_NOME_INDISPONIVEL } from "../lib/nomesReservados";
 import { linkSeguro, LINK_PERFIL_MAX } from "../lib/linkSeguro";
 import { Router } from "express";
 import { db, usersTable, userMais18ChoicesTable, followsTable, postsTable, notificationsTable, likesTable, kycSubmissionsTable, creatorTermsAcceptancesTable } from "@workspace/db";
@@ -254,7 +255,13 @@ router.patch("/users/me", requireAuth, validate(updateProfileSchema), async (req
   const { nomeExibicao, bio, link, avatarUrl, capaUrl, privado, quemPodeEscrever, redesSociais } = req.body;
 
   const updates: Record<string, any> = {};
-  if (nomeExibicao !== undefined) updates.nomeExibicao = nomeExibicao;
+  if (nomeExibicao !== undefined) {
+    // PR 33: só quando o nome MUDA e só para quem não é administrador: sem palavras reservadas nem símbolos de selo (✔ ✓ ☑ ✅). Quem guarda o perfil com o nome que já tinha nunca é recusado.
+    const [atual] = await db.select({ nomeExibicao: usersTable.nomeExibicao, role: usersTable.role }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+    const eAdmin = atual?.role === "admin" || atual?.role === "superadmin";
+    if (!eAdmin && atual && nomeExibicao.trim() !== atual.nomeExibicao.trim() && nomeApresentacaoRecusado(nomeExibicao)) { res.status(400).json({ error: MSG_NOME_INDISPONIVEL, codigo: "nome_indisponivel" }); return; }
+    updates.nomeExibicao = nomeExibicao;
+  }
   if (bio !== undefined) updates.bio = bio;
   if (link !== undefined) updates.link = link;
   // Avatar e capa: só ficheiros do nosso CDN (guardados sem token) ou vazio para remover.

@@ -241,7 +241,7 @@ router.get("/creator/transactions", requireAuth, requireCreator, async (req: Aut
 // Plano activo de um criador — exige sessão (requireAuth). O frontend do fã resolve
 // o planoId antes de chamar POST /subscriptions.
 router.get("/users/:username/subscription-plan", requireAuth, async (req: AuthRequest, res): Promise<void> => {
-  const username = Array.isArray(req.params.username) ? req.params.username[0] : req.params.username;
+  const username = String((Array.isArray(req.params.username) ? req.params.username[0] : req.params.username) ?? "").toLowerCase();   // PR 33: o @ guarda-se em minúsculas (como nas outras rotas de perfil)
 
   const [user] = await db
     .select({ id: usersTable.id, tipoSubscricao: usersTable.tipoSubscricao, role: usersTable.role })

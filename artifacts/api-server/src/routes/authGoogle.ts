@@ -21,6 +21,7 @@
  * mesmo bilhete nunca cria duas contas.
  */
 import { agendarSeguirOficial } from "../lib/seguirOficial";
+import { usernameReservado, nomeApresentacaoRecusado, MSG_USERNAME_INDISPONIVEL, MSG_NOME_INDISPONIVEL } from "../lib/nomesReservados";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -224,6 +225,7 @@ router.post("/auth/google/completar", exigirGoogle, validate(completarSchema), a
     ) { res.status(400).json({ error: "Os documentos legais foram atualizados. Recarrega a página e aceita as versões atuais." }); return; }
 
     const usernameN = username.toLowerCase();
+    if (usernameReservado(usernameN)) { res.status(409).json({ error: MSG_USERNAME_INDISPONIVEL, codigo: CODIGO_USERNAME_EM_USO }); return; }   // PR 33: nomes reservados (mensagem genérica)
     const emailN = normalizarEmailConta(bilhete.email);
     const [existingUsername] = await db.select({ id: usersTable.id }).from(usersTable).where(sql`lower(${usersTable.username}) = ${usernameN}`).limit(1);
     if (existingUsername) { res.status(409).json({ error: MSG_USERNAME_EM_USO, codigo: CODIGO_USERNAME_EM_USO }); return; }
@@ -241,7 +243,7 @@ router.post("/auth/google/completar", exigirGoogle, validate(completarSchema), a
     const user = await db.transaction(async (tx) => {
       if (!(await lerRegistosAbertosBloqueando(tx))) throw new RegistosFechadosError();
       const [created] = await tx.insert(usersTable).values({
-        nomeExibicao: nomeBase.length >= 2 ? nomeBase : usernameN,
+        nomeExibicao: nomeBase.length >= 2 && !nomeApresentacaoRecusado(nomeBase) ? nomeBase : usernameN,   // PR 33: o nome vem da Google; se tiver palavra reservada ou selo, fica o @
         email: emailN,
         username: usernameN,
         passwordHash,

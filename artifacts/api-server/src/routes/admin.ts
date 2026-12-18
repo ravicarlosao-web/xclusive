@@ -10,6 +10,7 @@ import { LIMITE_APROVACAO_ADMIN } from "../lib/carregamento";
  *   - Todas as acções destrutivas escrevem no audit_log.
  */
 
+import { usernameReservado } from "../lib/nomesReservados";
 import { Router } from "express";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin.js";
 import { signAdminToken, ADMIN_TOKEN_TTL_SEGUNDOS, DUMMY_HASH, hashPassword } from "../lib/auth.js";
@@ -447,7 +448,9 @@ router.post("/admin/administradores", async (req: AdminRequest, res): Promise<vo
       return u;
     });
     res.setHeader("Cache-Control", "no-store");
-    res.status(201).json({ id: novo.id, username: usernameN, email: emailN, role: "admin", trocaPasswordObrigatoria: true, ...(inicial.gerada ? { passwordGerada: inicial.password } : {}) });
+    // PR 33: os administradores PODEM usar nomes reservados (é assim que existem «admin», «suporte»…); a resposta avisa.
+    const aviso = usernameReservado(usernameN) ? "Atenção: este nome de utilizador está na lista de nomes reservados. Só contas criadas por administradores o podem usar; fica criado." : undefined;
+    res.status(201).json({ id: novo.id, username: usernameN, email: emailN, role: "admin", trocaPasswordObrigatoria: true, ...(inicial.gerada ? { passwordGerada: inicial.password } : {}), ...(aviso ? { aviso } : {}) });
   } catch (err: any) {
     if (err?.code === "23505" || err?.cause?.code === "23505") { res.status(409).json({ error: "O email ou o nome de utilizador foram ocupados entretanto.", codigo: "duplicado" }); return; }
     (req as any).log?.error({ err: err instanceof Error ? err.name : "erro" }, "Erro ao criar administrador");

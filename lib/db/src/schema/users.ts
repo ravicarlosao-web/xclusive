@@ -11,6 +11,8 @@ export const tipoSubscricaoEnum = pgEnum("tipo_subscricao", ["gratuita", "paga"]
 
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
+  // O @ é IMUTÁVEL e NUNCA se liberta (decisão de produto, PR 33): contas encerradas, banidas ou apagadas continuam a ocupar o @; não existe mudança de @ nem fluxo que apague esta linha.
+  // Sempre em minúsculas (CHECK users_username_minusculas_chk). Nomes reservados: artifacts/api-server/src/lib/nomesReservados.ts. Ver docs/deploy/pr33-arroba/LEIA-ME.md.
   username: varchar("username", { length: 50 }).notNull().unique(),
   email: varchar("email", { length: 255 }).notNull().unique(),
   passwordHash: text("password_hash").notNull(),
