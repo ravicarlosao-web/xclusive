@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 
@@ -22,7 +23,7 @@ interface EstadoFornecedor {
   minimo: { valor: number; piso: number; editavel: boolean };
 }
 interface Visao {
-  fornecedorAtivo: Fornecedor; souSuperadmin: boolean;
+  fornecedorAtivo: Fornecedor; souSuperadmin: boolean; recargasAtivas: boolean;
   fornecedores: Record<Fornecedor, EstadoFornecedor>;
   sellorapay: { minimo: number; maximo: number; piso: number; listaTeste: { id: number; username: string | null }[]; listaTesteVazia: boolean };
   trocas: { id: number; em: string; admin: string | null; antes: string | null; depois: string | null; abertoATodos: boolean }[];
@@ -75,6 +76,16 @@ export default function Pagamentos() {
     mutationFn: () => adminApi.trocarFornecedorAtivo({ fornecedor: destino!, confirmo: true, ...(abrirATodos ? { confirmoAbrirATodos: true } : {}) }),
     onSuccess: () => { toast({ title: `Fornecedor ativo: ${NOME[destino!]}` }); fecharTroca(); recarregar(); },
     onError: (e) => setErroTroca(msg(e, 'Não foi possível trocar o fornecedor.')),
+  });
+
+  // ── Carregamento de saldo (interruptor) ──
+  const [pedidoRecargas, setPedidoRecargas] = useState<boolean | null>(null);   // o estado PARA que o admin quer passar (a janela de confirmação)
+  const [erroRecargas, setErroRecargas] = useState('');
+  const fecharRecargas = () => { setPedidoRecargas(null); setErroRecargas(''); };
+  const alterarRecargas = useMutation({
+    mutationFn: (ativo: boolean) => adminApi.alterarRecargasPagamentos(ativo),
+    onSuccess: (_r, ativo) => { toast({ title: ativo ? 'Carregamento de saldo ativo' : 'Carregamento de saldo em manutenção' }); fecharRecargas(); recarregar(); },
+    onError: (e) => setErroRecargas(msg(e, 'Não foi possível alterar o carregamento de saldo.')),
   });
 
   // ── Teste de ligação ──
@@ -144,6 +155,23 @@ export default function Pagamentos() {
         <p className="text-muted-foreground">Fornecedor dos carregamentos automáticos, estado de cada fornecedor e pagamentos a rever.</p>
       </div>
       {!super_ && <p className="rounded-md border border-border bg-card/50 p-3 text-sm" role="note" data-testid="pagamentos-so-superadmin">Só o superadmin pode alterar os pagamentos. Podes ver o estado e os pagamentos a rever.</p>}
+
+      <Card className="border-border" data-testid="cartao-recargas">
+        <CardHeader>
+          <CardTitle>Carregamento de saldo</CardTitle>
+          <CardDescription>Quando está em manutenção, os utilizadores veem um aviso ao carregar saldo. O saldo existente continua a funcionar.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card/50 p-4">
+            <div className="min-w-0 space-y-0.5">
+              <Label className="text-base" htmlFor="recargas-interruptor">Carregamento de saldo</Label>
+              <p className="text-sm text-muted-foreground" id="recargas-estado" data-testid="recargas-estado">{v.recargasAtivas ? 'Ativo' : 'Em manutenção'}</p>
+            </div>
+            <Switch id="recargas-interruptor" data-testid="recargas-interruptor" className="h-8 w-12 border-[6px] p-[2px] bg-clip-padding" checked={v.recargasAtivas} disabled={!super_ || alterarRecargas.isPending} aria-describedby="recargas-estado"
+              onCheckedChange={(c) => { setErroRecargas(''); gatilho.current = 'recargas-interruptor'; setPedidoRecargas(c); }} />
+          </div>
+        </CardContent>
+      </Card>
 
       <Card className="border-border" data-testid="cartao-ativo">
         <CardHeader>
@@ -320,6 +348,20 @@ export default function Pagamentos() {
           <DialogFooter className="gap-2">
             <Button type="button" variant="ghost" onClick={fecharTroca}>Cancelar</Button>
             <Button type="button" disabled={!confirmo || (abrirATodos && !confirmoTodos) || trocar.isPending} onClick={() => trocar.mutate()} data-testid="troca-confirmar">{trocar.isPending ? 'A trocar…' : 'Trocar fornecedor'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pedidoRecargas !== null} onOpenChange={(o) => { if (!o) fecharRecargas(); }}>
+        <DialogContent data-testid="dialogo-recargas" onCloseAutoFocus={devolverFoco}>
+          <DialogHeader>
+            <DialogTitle>{pedidoRecargas ? 'Ligar o carregamento de saldo?' : 'Desligar o carregamento de saldo?'}</DialogTitle>
+            <DialogDescription>{pedidoRecargas ? 'Os utilizadores voltam a poder carregar.' : 'Os utilizadores deixam de poder carregar.'}</DialogDescription>
+          </DialogHeader>
+          {erroRecargas && <p role="alert" className="text-sm text-destructive" data-testid="recargas-erro">{erroRecargas}</p>}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" onClick={fecharRecargas} data-testid="recargas-cancelar">Cancelar</Button>
+            <Button type="button" variant={pedidoRecargas ? 'outline' : 'default'} className={pedidoRecargas ? 'border-primary' : ROJO} disabled={alterarRecargas.isPending} onClick={() => alterarRecargas.mutate(pedidoRecargas === true)} data-testid="recargas-confirmar">{alterarRecargas.isPending ? 'A guardar…' : pedidoRecargas ? 'Ligar' : 'Desligar'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

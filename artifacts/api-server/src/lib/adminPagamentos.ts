@@ -22,6 +22,7 @@ import { notificarSistema } from "./takedown";
 import {
   FORNECEDOR_ATIVO_KEY, SELLORAPAY_UTILIZADORES_TESTE_KEY, FORNECEDORES, ehFornecedor, interpretarFornecedorAtivo, MINIMO_SELLORAPAY_KZ, type FornecedorId,
 } from "./pagamentos";
+import { CHAVE_RECARGAS, recargasAtivas, valorDesligaRecargas } from "./recargas";
 import { normalizarSellorapay } from "./pagamentos/sellorapayAdaptador";
 import { VALOR_MIN_SELLORAPAY_KEY, VALOR_MAX_SELLORAPAY_KEY, VALOR_MAX_PADRAO_KZ, repoCacheSellorapay } from "./sellorapayServico";
 
@@ -32,6 +33,7 @@ export const ACAO_TROCA = "pagamentos_fornecedor_ativo_update";
 export const ACAO_MINIMO = "pagamentos_minimo_update";
 export const ACAO_LISTA_TESTE = "pagamentos_lista_teste_update";
 export const ACAO_TESTE_LIGACAO = "pagamentos_teste_ligacao";
+export const ACAO_RECARGAS = "pagamentos_recargas_update";
 export const ACAO_CREDITAR = "pagamento_revisao_creditado";
 export const ACAO_REJEITAR = "pagamento_revisao_rejeitado";
 
@@ -177,6 +179,7 @@ export async function visaoGeral() {
   const [aRever] = await db.select({ n: sql<number>`count(*)::int` }).from(topupRequestsTable).where(and(eq(topupRequestsTable.status, "revisao_manual"), inArray(topupRequestsTable.paymentMethod, [...FORNECEDORES])));
   return {
     fornecedorAtivo: ativo,
+    recargasAtivas: await recargasAtivas(),   // interruptor global do carregamento de saldo (só `{"value": false}` o desliga)
     fornecedores: { kursipay: kp, sellorapay: sp },
     sellorapay: { minimo: minKz, maximo: maxKz, piso: MINIMO_SELLORAPAY_KZ, listaTeste: ids.map((id) => ({ id, username: porId.get(id) ?? null })), listaTesteVazia: ids.length === 0 },
     trocas: trocas.map((t) => { const d = (t.details ?? {}) as { antes?: unknown; depois?: unknown; abertoATodos?: unknown }; return { id: t.id, em: t.em.toISOString(), admin: t.admin ?? null, antes: d.antes ?? null, depois: d.depois ?? null, abertoATodos: d.abertoATodos === true }; }),
@@ -226,6 +229,22 @@ export async function alterarMinimo(adminId: number, ip: string | null, valor: u
   });
   repoCacheSellorapay();
   return r;
+}
+
+/**
+ * Liga/desliga o carregamento de saldo (platform_settings.recargas_ativas = {"value": true|false}; o mesmo SQL do #239). Só aceita um booleano.
+ * Efeito imediato (o servidor lê a cada pedido). Idempotente: o mesmo estado duas vezes não dá erro; a auditoria só se escreve quando o estado muda (quem, quando e de que estado para que estado).
+ */
+export async function alterarRecargas(adminId: number, ip: string | null, ativo: unknown): Promise<{ antes: boolean; depois: boolean; alterado: boolean }> {
+  if (typeof ativo !== "boolean") throw new ErroPagamentos(400, "valor_invalido", "«ativo» tem de ser verdadeiro ou falso.");
+  return db.transaction(async (tx) => {
+    await bloquearAlteracoes(tx);
+    const [r] = await tx.select({ value: platformSettingsTable.value }).from(platformSettingsTable).where(eq(platformSettingsTable.key, CHAVE_RECARGAS)).limit(1);
+    const antes = !valorDesligaRecargas(r?.value);
+    await gravarValor(tx, CHAVE_RECARGAS, ativo, adminId);
+    if (antes !== ativo) await auditar(tx, adminId, ip, ACAO_RECARGAS, "platform", 0, { antes, depois: ativo });
+    return { antes, depois: ativo, alterado: antes !== ativo };
+  });
 }
 
 const RE_USERNAME = /^[A-Za-z0-9_]{1,50}$/;
