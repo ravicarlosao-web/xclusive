@@ -2,6 +2,7 @@
  * Ala «Pagamentos» do painel de administração (PR 4 de 5): /api/admin/pagamentos/*.
  *   GET   /admin/pagamentos                         estado dos fornecedores («pronto» com os motivos), definições, últimas trocas e contagens (admin e superadmin)
  *   POST  /admin/pagamentos/:fornecedor/testar      teste de ligação SÓ de leitura (superadmin)
+ *   PUT   /admin/pagamentos/recargas                {ativo: boolean} liga/desliga o carregamento de saldo (superadmin; platform_settings.recargas_ativas)
  *   PATCH /admin/pagamentos/fornecedor-ativo        {fornecedor, confirmo, confirmoAbrirATodos?} (superadmin)
  *   PATCH /admin/pagamentos/:fornecedor/minimo      {valor} (superadmin)
  *   PATCH /admin/pagamentos/sellorapay/lista-teste  {ids?, usernames?, confirmoAbrirATodos?} (superadmin)
@@ -14,7 +15,7 @@ import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin.js"
 import { paginacaoDe, MSG_PAGINACAO_INVALIDA } from "../lib/params.js";
 import { erroSeguro } from "../lib/erroSeguro.js";
 import {
-  ErroPagamentos, ehFornecedor, visaoGeral, executarTesteSellorapay, registarTeste, trocarFornecedor, alterarMinimo, alterarListaTeste, listarARever, detalheARever, creditarRevisao, rejeitarRevisao, estadoDe,
+  ErroPagamentos, ehFornecedor, visaoGeral, alterarRecargas, executarTesteSellorapay, registarTeste, trocarFornecedor, alterarMinimo, alterarListaTeste, listarARever, detalheARever, creditarRevisao, rejeitarRevisao, estadoDe,
 } from "../lib/adminPagamentos.js";
 
 const router = Router();
@@ -83,6 +84,15 @@ router.post("/admin/pagamentos/a-rever/:id/rejeitar", requireAdmin, async (req: 
   if (id === null) { res.status(400).json({ error: "ID inválido." }); return; }
   try { semCache(res); res.json(await rejeitarRevisao(req.adminId!, req.ip ?? null, id, corpo(req)["justificacao"])); }
   catch (err) { falhou(req, res, err, "Pagamentos: erro ao rejeitar"); }
+});
+
+// Interruptor do carregamento de saldo: {ativo: boolean} (superadmin, com o mesmo limite de alterações). Só o corpo exato; nunca devolve nada além do estado.
+router.put("/admin/pagamentos/recargas", requireAdmin, async (req: AdminRequest, res): Promise<void> => {
+  if (!exigirSuperadmin(req, res)) return;
+  const b = corpo(req);
+  if (Object.keys(b).length !== 1 || typeof b["ativo"] !== "boolean") { res.status(400).json({ error: "Indica apenas «ativo»: verdadeiro ou falso.", codigo: "valor_invalido" }); return; }
+  try { semCache(res); const r = await alterarRecargas(req.adminId!, req.ip ?? null, b["ativo"]); res.json({ recargasAtivas: r.depois, antes: r.antes, alterado: r.alterado }); }
+  catch (err) { falhou(req, res, err, "Pagamentos: erro ao alterar o carregamento de saldo"); }
 });
 
 router.patch("/admin/pagamentos/fornecedor-ativo", requireAdmin, async (req: AdminRequest, res): Promise<void> => {

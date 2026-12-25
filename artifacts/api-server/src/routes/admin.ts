@@ -780,6 +780,7 @@ function formatAuditMessage(action: string, admin: string, targetType: string | 
   const target = targetId ? ` #${targetId}` : "";
   switch (action) {
     case "conta_oficial_update": return `${admin} alterou a conta oficial (seguir automático: ${details?.anterior?.ativo ? "ligado" : "desligado"} → ${details?.novo?.ativo ? "ligado" : "desligado"}; conta: ${details?.anterior?.username ?? "—"} → ${details?.novo?.username ?? "—"})`;
+    case "pagamentos_recargas_update": return `${admin} ${details?.depois ? "ligou" : "desligou"} o carregamento de saldo (${details?.antes ? "ativo" : "em manutenção"} → ${details?.depois ? "ativo" : "em manutenção"})`;
     case "registos_update": return `${admin} ${details?.novo ? "abriu" : "fechou"} os registos de novas contas`;
     case "user_suspend": return `${admin} suspendeu utilizador${target}`;
     case "user_reactivate": return `${admin} reactivou utilizador${target}`;

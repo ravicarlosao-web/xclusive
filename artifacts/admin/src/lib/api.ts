@@ -177,6 +177,8 @@ export const adminApi = {
   /** Ala «Pagamentos» (PR 4 de 5). Alterações só do superadmin (o servidor recusa os outros com 403); nunca devolve chaves nem segredos. */
   getPagamentos: () => adminFetchMsg('/admin/pagamentos'),
   testarLigacaoPagamentos: (fornecedor: string) => adminFetchMsg('/admin/pagamentos/' + fornecedor + '/testar', { method: 'POST', body: '{}' }),
+  alterarRecargasPagamentos: (ativo: boolean) =>
+    adminFetchMsg('/admin/pagamentos/recargas', { method: 'PUT', body: JSON.stringify({ ativo }) }),
   trocarFornecedorAtivo: (data: { fornecedor: string; confirmo: boolean; confirmoAbrirATodos?: boolean }) =>
     adminFetchMsg('/admin/pagamentos/fornecedor-ativo', { method: 'PATCH', body: JSON.stringify(data) }),
   alterarMinimoPagamentos: (fornecedor: string, valor: number) =>
