@@ -9,6 +9,7 @@ import { Router } from "express";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, topupRequestsTable, kursipayPagamentosTable } from "@workspace/db";
 import { requireAuth, type AuthRequest } from "../lib/auth";
+import { exigirRecargasAtivas } from "../lib/recargas";
 import { lerConfigKursipay } from "../lib/kursipay";
 import { criarCarregamentoKursipay, PRAZO_PEDIDO_H, elegivel, elegivelDireto, elegivelEmbutido, elegivelHospedado, lerSettingsKursipay, type ResultadoCriar } from "../lib/kursipayServico";
 import { VALOR_MIN } from "../lib/carregamento";
@@ -60,7 +61,7 @@ function responder(res: import("express").Response, r: ResultadoCriar): void {
 }
 
 // Checkout hospedado («Pagar online»): a kursiPay mostra a página de pagamento. A cobrança direta tem endpoints próprios (abaixo); aqui `method` não existe.
-router.post("/wallet/topup/kursipay", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup/kursipay", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   const cfg = lerConfigKursipay();
   if (!cfg) { res.status(503).json(INDISPONIVEL); return; }
   if (req.body?.method !== undefined) { res.status(400).json({ error: "Método de pagamento inválido.", codigo: "metodo_invalido" }); return; }
@@ -72,13 +73,13 @@ router.post("/wallet/topup/kursipay", requireAuth, async (req: AuthRequest, res)
 });
 
 // Cobrança DIRETA (sem sair do site). Express: {valor, telefone}; Referência: {valor}. Corpos e erros nunca incluem o telefone.
-router.post("/wallet/topup/kursipay/express", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup/kursipay/express", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   const cfg = lerConfigKursipay();
   if (!cfg) { res.status(503).json(INDISPONIVEL); return; }
   try { responder(res, await criarCarregamentoKursipay(cfg, req.userId!, req.body?.valor, { metodo: "multicaixa_express", telefone: req.body?.telefone })); }
   catch (err) { req.log?.error(erroSeguro(err), "kursiPay: erro ao criar o pagamento Express"); res.status(500).json({ error: "Erro ao criar o pedido de carregamento." }); }
 });
-router.post("/wallet/topup/kursipay/referencia", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup/kursipay/referencia", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   const cfg = lerConfigKursipay();
   if (!cfg) { res.status(503).json(INDISPONIVEL); return; }
   try { responder(res, await criarCarregamentoKursipay(cfg, req.userId!, req.body?.valor, { metodo: "reference" })); }

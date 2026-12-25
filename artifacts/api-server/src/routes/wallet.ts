@@ -11,6 +11,7 @@ import { lerConfigTopup, formatarNib, MSG_METODO_INDISPONIVEL } from "../lib/top
 import { lerMetodosDiretos } from "../lib/metodosDiretos";
 import { randomInt } from "node:crypto";
 import { requireAuth, requireCreator, type AuthRequest } from "../lib/auth";
+import { exigirRecargasAtivas } from "../lib/recargas";
 import { validate } from "../lib/validate";
 import { emailLegal } from "../lib/encerramento";
 import { createGpoCharge, createRefCharge } from "../lib/appypay";
@@ -219,7 +220,7 @@ router.get("/wallet/topup/config", requireAuth, async (_req: AuthRequest, res): 
  * POST /api/wallet/topup
  * Submete um pedido de carregamento (fica pendente até aprovação do admin).
  */
-router.post("/wallet/topup", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   const parsed = topupSchema.safeParse(req.body);
   if (!parsed.success) {
     const msg = parsed.error.issues[0]?.message ?? "Dados inválidos.";
@@ -293,7 +294,7 @@ const gpoSchema = z.object({
  * Inicia uma cobrança Multicaixa Express via AppyPay.
  * O utilizador aprova no telemóvel — confirmação chega via webhook.
  */
-router.post("/wallet/topup/appypay/gpo", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup/appypay/gpo", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   // Métodos automáticos «Brevemente»: o servidor recusa mesmo por pedido direto (a definição topup_metodos_automaticos_ativos liga-os).
   if (!(await lerConfigTopup()).automaticos) { res.status(403).json({ error: MSG_METODO_INDISPONIVEL, codigo: "metodo_indisponivel" }); return; }
   const parsed = gpoSchema.safeParse(req.body);
@@ -384,7 +385,7 @@ const refSchema = z.object({
  * Devolve Entidade + Referência + Validade.
  * O saldo é creditado automaticamente via webhook quando o utilizador pagar.
  */
-router.post("/wallet/topup/appypay/ref", requireAuth, async (req: AuthRequest, res): Promise<void> => {
+router.post("/wallet/topup/appypay/ref", requireAuth, exigirRecargasAtivas, async (req: AuthRequest, res): Promise<void> => {
   // Métodos automáticos «Brevemente»: o servidor recusa mesmo por pedido direto (a definição topup_metodos_automaticos_ativos liga-os).
   if (!(await lerConfigTopup()).automaticos) { res.status(403).json({ error: MSG_METODO_INDISPONIVEL, codigo: "metodo_indisponivel" }); return; }
   const parsed = refSchema.safeParse(req.body);

@@ -19,4 +19,6 @@ export type CurrentUser = UserProfile & {
   colabAtivo?: boolean;
   /** Estado GLOBAL do interruptor das mensagens prioritárias (platform_settings.mensagens_prioritarias_ativo). O site só mostra e só consulta esta funcionalidade com isto a true; mesma validade (cache) que o resto desta resposta. Vem também na resposta do login, do registo e do login com Google. Ausente = desligado. */
   mensagensPrioritariasAtivo?: boolean;
+  /** Estado GLOBAL das recargas de saldo (platform_settings.recargas_ativas). Ao contrário dos outros interruptores é LIGADO por omissão: só false (manutenção do gateway) faz o site mostrar o aviso de manutenção em vez de abrir o pagamento; o servidor recusa então a criação de novas recargas com 503 `recargas_indisponiveis`. Vem também na resposta do login, do registo e do login com Google. Ausente = ligado. */
+  recargasAtivas?: boolean;
 };

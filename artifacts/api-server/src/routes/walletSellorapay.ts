@@ -10,6 +10,7 @@ import { Router, type Response } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { db, topupRequestsTable, pagamentosExternosTable } from "@workspace/db";
 import { requireAuth, type AuthRequest } from "../lib/auth";
+import { exigirRecargasAtivas } from "../lib/recargas";
 import { lerConfigSellorapay, type MetodoSellorapay } from "../lib/sellorapay";
 import { criarCarregamentoSellorapay, elegivelSellorapay, lerSettingsSellorapay, metodosDisponiveis, MSG_INDISPONIVEL, type ResultadoCriarSellorapay } from "../lib/sellorapayServico";
 import { erroSeguro } from "../lib/erroSeguro";
@@ -56,8 +57,8 @@ const criar = (metodo: MetodoSellorapay) => async (req: AuthRequest, res: Respon
   try { responder(res, await criarCarregamentoSellorapay(cfg, req.userId!, req.body?.valor, { metodo, telefone: req.body?.telefone })); }
   catch (err) { req.log?.error(erroSeguro(err), "Sellorapay: erro ao criar o carregamento"); res.status(500).json({ error: "Erro ao criar o pedido de carregamento." }); }
 };
-router.post("/wallet/topup/sellorapay/express", requireAuth, criar("multicaixa_express"));
-router.post("/wallet/topup/sellorapay/referencia", requireAuth, criar("reference"));
+router.post("/wallet/topup/sellorapay/express", requireAuth, exigirRecargasAtivas, criar("multicaixa_express"));
+router.post("/wallet/topup/sellorapay/referencia", requireAuth, exigirRecargasAtivas, criar("reference"));
 
 /** Estado do pedido (só o dono): para o ecrã consultar de ~3 em 3 s. `resultado`: pago | recusado | pendente | revisao. Só lê a nossa base de dados. */
 router.get("/wallet/topup/sellorapay/:id/estado", requireAuth, async (req: AuthRequest, res): Promise<void> => {
