@@ -14,6 +14,7 @@ import { copiarTexto, MENSAGEM_COPIAR_FALHOU } from '@/lib/copiarTexto';
 import { usarCamadaVoltar } from '@/components/mensagens/camadasHistorico';
 import { CheckoutKursipayEmbutido } from '@/components/wallet/CheckoutKursipayEmbutido';
 import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 interface TopUpModalProps {
   open: boolean;
   onClose: () => void;
@@ -90,7 +91,7 @@ function mensagemSp(status: number, data: { error?: unknown; codigo?: unknown; r
   return typeof data.error === 'string' && data.error ? data.error : 'Não foi possível criar o pagamento. Tenta de novo.';
 }
 
-export function TopUpModal({ open, onClose }: TopUpModalProps) {
+function TopUpModalInterno({ open, onClose }: TopUpModalProps) {
   const { topUp, saldo, refreshSaldo } = useAuth();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>('amount');
@@ -1580,4 +1581,22 @@ export function TopUpModal({ open, onClose }: TopUpModalProps) {
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Aviso (e só aviso) quando as recargas estão em manutenção: o gateway está fora do ar e o servidor recusa novas recargas. */
+export const MSG_RECARGAS_EM_MANUTENCAO = 'O carregamento de saldo está em manutenção. Voltamos em breve. O teu saldo atual continua a funcionar.';
+
+/**
+ * Único ponto por onde TODOS os botões de carregar saldo abrem o pagamento (carteira, menu, «saldo insuficiente» das gorjetas e das mensagens prioritárias).
+ * Com `recargasAtivas === false` (vem em GET /auth/me; ligado por omissão) o fluxo de pagamento nem chega a abrir: mostra-se o aviso e fecha-se, sem qualquer pedido de pagamento.
+ */
+export function TopUpModal(props: TopUpModalProps) {
+  const { user } = useAuth();
+  const emManutencao = user?.recargasAtivas === false;
+  const { open, onClose } = props;
+  useEffect(() => {
+    if (open && emManutencao) { toast.info(MSG_RECARGAS_EM_MANUTENCAO, { id: 'recargas-em-manutencao', duration: 6000 }); onClose(); }
+  }, [open, emManutencao]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (emManutencao) return null;
+  return <TopUpModalInterno {...props} />;
 }
